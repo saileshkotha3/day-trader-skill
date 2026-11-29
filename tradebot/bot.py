@@ -1,0 +1,666 @@
+#!/usr/bin/env python3
+"""TradeBot: runs on YOUR computer. Telegram is the remote control.
+
+  python bot.py
+
+Telegram commands (only from chat ids listed in config.json):
+  /login            Kite sign-in link (tap, log in with Zerodha, done)
+  /token <url>      paste the redirected URL if the automatic callback can't reach this PC
+  /signal           call, put or no trade right now (active strategy)
+  /today            today's day type: PUT day or CALL day (Put/Call-day mode)
+  /status           login, today's paper trades, open position
+  /backtest A B     backtest dates A..B (YYYY-MM-DD), sends the Excel
+  /pause /resume    stop / restart live paper trading (buttons Stop / Start)
+  /levels           open position's entry, stop, target (button Levels)
+  /config           show all settings
+  /hours            pick trading hours with buttons (button Hours)
+  /set name value   change a setting, e.g. /set max_lots 5  (saved, active at once)
+  send a .csv       your virtual-trade statement -> daily review scorecard
+Paper trading only: this program never places an order.
+"""
+import csv
+import io
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+import traceback
+import datetime as dt
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import urlparse, parse_qs
+
+import pandas as pd
+import requests
+
+try:
+    from zoneinfo import ZoneInfo
+    IST = ZoneInfo("Asia/Kolkata")
+except Exception:  # pragma: no cover
+    IST = None
+
+import strategy as S
+import regime
+from backtest import backtest, load_cfg, summarize
+from kite_io import Kite, NIFTY_TOKEN
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DATA = os.path.join(HERE, "data")
+os.makedirs(DATA, exist_ok=True)
+TRADES_CSV = os.path.join(DATA, "paper_trades.csv")
+
+
+def now():
+    t = dt.datetime.now(IST) if IST else dt.datetime.now()
+    return t.replace(tzinfo=None)
+
+
+# ---------------- Telegram ----------------
+class Telegram:
+    def __init__(self, token, chat_ids):
+        self.base = f"https://api.telegram.org/bot{token}"
+        self.file_base = f"https://api.telegram.org/file/bot{token}"
+        self.chats = [int(c) for c in chat_ids if int(c)]
+        self.offset = 0
+
+    KEYBOARD = {"keyboard": [["\u25b6\ufe0f Start", "\u23f9 Stop", "\U0001f4c5 Today"],
+                             ["\U0001f4ca Status", "\u2699\ufe0f Settings"],
+                             ["\U0001f511 Login", "\U0001f4d0 Levels", "\U0001f4e1 Signal"],
+                             ["\u23f0 Hours", "\U0001f9ea Backtest", "\u2753 Help"]],
+                "resize_keyboard": True, "is_persistent": True}
+    COMMANDS = [("today", "PUT day or CALL day today"), ("signal", "Call, put or no trade right now"), ("status", "Kite login, today's paper trades"),
+                ("login", "Kite sign-in link"), ("token", "Finish login: /token <page address>"),
+                ("config", "Show settings"), ("set", "Change a setting: /set name value"),
+                ("backtest", "Backtest: /backtest 2026-11-24 2026-11-27"), ("pause", "Pause live paper trading"),
+                ("resume", "Resume live paper trading"), ("help", "All commands"), ("hours", "Pick trading hours")]
+
+    def send(self, text, chat=None, keyboard=False, inline=None):
+        for c in ([chat] if chat else self.chats):
+            data = {"chat_id": c, "text": text[:4000], "disable_web_page_preview": True}
+            if keyboard:
+                data["reply_markup"] = json.dumps(self.KEYBOARD)
+            if inline:
+                data["reply_markup"] = json.dumps({"inline_keyboard": inline})
+            try:
+                requests.post(self.base + "/sendMessage", timeout=15, data=data)
+            except requests.RequestException as e:
+                print("telegram send failed:", e)
+
+    def setup_menu(self):
+        """Replace the bot's old command menu (blue Menu button) with TradeBot's commands."""
+        try:
+            requests.post(self.base + "/setMyCommands", timeout=15,
+                          data={"commands": json.dumps([{"command": c, "description": d} for c, d in self.COMMANDS])})
+            requests.post(self.base + "/setChatMenuButton", timeout=15,
+                          data={"menu_button": json.dumps({"type": "commands"})})
+        except requests.RequestException as e:
+            print("menu setup failed:", e)
+
+    def answer_callback_quiet(self, cq_id):
+        try:
+            requests.post(self.base + "/answerCallbackQuery", timeout=15, data={"callback_query_id": cq_id})
+        except requests.RequestException:
+            pass
+
+    def answer_callback(self, cq_id, text):
+        try:
+            requests.post(self.base + "/answerCallbackQuery", timeout=15,
+                          data={"callback_query_id": cq_id, "text": text, "show_alert": True})
+        except requests.RequestException:
+            pass
+
+    def send_file(self, path, caption="", chat=None):
+        for c in ([chat] if chat else self.chats):
+            with open(path, "rb") as f:
+                requests.post(self.base + "/sendDocument", data={"chat_id": c, "caption": caption},
+                              files={"document": f}, timeout=60)
+
+    def updates(self, timeout=2):
+        try:
+            r = requests.get(self.base + "/getUpdates", timeout=timeout + 10,
+                             params={"offset": self.offset, "timeout": timeout}).json()
+        except (requests.RequestException, ValueError):
+            return []
+        out = []
+        for u in r.get("result", []):
+            self.offset = u["update_id"] + 1
+            cq = u.get("callback_query")
+            if cq and str(cq.get("data", "")).startswith("tb:"):  # TradeBot's own buttons
+                out.append({"_cb": cq, "chat": (cq.get("message") or {}).get("chat", {})})
+                continue
+            if cq:  # inline buttons left on old messages by a previous app
+                self.answer_callback(u["callback_query"]["id"],
+                                     "That button belongs to the old app. Use the buttons at the bottom of the chat.")
+                continue
+            m = u.get("message") or {}
+            out.append(m)
+        return out
+
+    def download(self, file_id, dest):
+        info = requests.get(self.base + "/getFile", params={"file_id": file_id}, timeout=15).json()
+        data = requests.get(self.file_base + "/" + info["result"]["file_path"], timeout=60).content
+        with open(dest, "wb") as f:
+            f.write(data)
+        return dest
+
+
+# ---------------- Kite login callback (works over Tailscale or on the same PC) ----------------
+def start_callback_server(port, on_token):
+    class H(BaseHTTPRequestHandler):
+        def do_GET(self):
+            q = parse_qs(urlparse(self.path).query)
+            tok = (q.get("request_token") or [None])[0]
+            msg = "TradeBot: no request_token in this URL."
+            if tok:
+                msg = on_token(tok)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(msg.encode())
+
+        def log_message(self, *a):
+            pass
+
+    srv = HTTPServer(("0.0.0.0", port), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+# ---------------- live paper engine ----------------
+class Live:
+    def __init__(self, cfg, kite, tg):
+        self.cfg, self.kite, self.tg = cfg, kite, tg
+        self.paused = False
+        self.reset_day(now().date())
+
+    def reset_day(self, day):
+        self.day = day
+        self.pos = None
+        self.trades = []
+        self.day_net = 0.0
+        self.last_dir = None
+        self.armed = {"CE": False, "PE": False}
+        self.opt = None          # dict(symbol, token, prev_high, minute)
+        self.last_eval = None
+        self.login_nagged = False
+
+    def nifty(self):
+        n = now()
+        return self.kite.candles(NIFTY_TOKEN, n - dt.timedelta(days=6), n)
+
+    def evaluate(self):
+        n = now().replace(second=0, microsecond=0)
+        df = self.nifty()
+        df = df[df.index < n]
+        return S.evaluate(df, pd.Timestamp(n), self.cfg)
+
+    def tick(self):
+        cfg, n = self.cfg, now()
+        if n.date() != self.day:
+            self.reset_day(n.date())
+        if n.weekday() >= 5:
+            return
+        t = n.time()
+        if dt.time(8, 45) <= t < dt.time(9, 15) and not self.login_nagged:
+            self.login_nagged = True
+            if not self.kite.logged_in():
+                self.tg.send("Good morning. Kite is not logged in for today. Send /login and tap the link before 09:15.")
+        first, last, flat = S.hhmm(cfg["first_entry"]), S.hhmm(cfg["last_entry"]), S.hhmm(cfg["flat_by"])
+        flat_end = (dt.datetime.combine(self.day, flat) + dt.timedelta(minutes=1)).time()
+        if not (first <= t <= flat_end) or self.paused:
+            return
+        # 5-min boundary: refresh signal (5 s after the bar closes)
+        mark = n.replace(second=0, microsecond=0)
+        if mark.minute % 5 == 0 and n.second >= 5 and self.last_eval != mark and t < dt.time(flat.hour, flat.minute):
+            self.last_eval = mark
+            ev = self.evaluate()
+            d = ev.get("dir")
+            if d and self.last_dir != d:
+                self.armed[d] = True
+            if d != self.last_dir and cfg.get("send_signal_alerts", True):
+                self.alert_signal(ev, d)
+            self.last_dir = d
+            if self.pos and cfg["runner"] and self.pos.half_done and d != self.pos.side:
+                self.close(self.ltp(self.pos.symbol), "signal off (runner)")
+            if d and not self.pos and self.armed[d] and self.can_trade():
+                o = self.kite.option(S.atm_strike(ev["spot"]), d, self.day)
+                self.opt = dict(o, side=d, prev_high=None, minute=None) if o else None
+            elif not d:
+                self.opt = None
+        # open position: manage on every poll
+        if self.pos:
+            px = self.ltp(self.pos.symbol)
+            if px:
+                self.pos.on_tick(n, px)
+                if not self.pos.closed and t >= flat:
+                    self.close(px, "time (flat by)")
+                elif self.pos.closed:
+                    self.finish()
+            return
+        # waiting for entry: option must break its previous completed 1-min high
+        if self.opt and self.armed.get(self.opt["side"]) and t < last and self.can_trade():
+            minute = n.replace(second=0, microsecond=0)
+            if self.opt["minute"] != minute:
+                c = self.kite.candles(self.opt["token"], minute - dt.timedelta(minutes=5), minute)
+                c = c[c.index < minute]
+                self.opt["prev_high"] = float(c.high.iloc[-1]) if len(c) else None
+                self.opt["minute"] = minute
+            px = self.ltp(self.opt["symbol"])
+            if px and cfg.get("entry_mode", "breakout") == "pullback":
+                if self.opt.get("ref") is None:
+                    self.opt["ref"] = px
+                if not self.opt.get("dipped"):
+                    if px <= self.opt["ref"] - cfg.get("pullback_pts", 3):
+                        self.opt["dipped"] = True
+                        self.tg.send(f"{self.opt['symbol']} pulled back to {px:.2f}. Waiting for it to break the previous 1-min high.")
+                    return
+            if px and self.opt["prev_high"] and px > self.opt["prev_high"]:
+                entry = px + cfg["slippage"]
+                lots = S.cap_lots_by_premium(S.lots_for(cfg), entry, cfg)
+                self.pos = S.Position(self.opt["side"], self.opt["symbol"], entry, lots * cfg["lot_size"], n, cfg)
+                self.armed[self.opt["side"]] = False
+                self.tg.send(f"PAPER BUY {lots} lots ({lots * cfg['lot_size']}) {self.opt['symbol']} @ {entry:.2f}\n"
+                             f"Stop {self.pos.stop:.2f} | breakeven at {entry + cfg['be_trigger_pts']:.2f} | "
+                             f"target {entry + cfg['target_pts']:.2f}" + (" (half), runner to signal-off" if cfg["runner"] else ""))
+
+    def can_trade(self):
+        return len(self.trades) < self.cfg["max_trades_per_day"] and \
+            self.day_net > -self.cfg["capital"] * self.cfg["daily_loss_pct"] / 100
+
+    def ltp(self, sym):
+        try:
+            return float(self.kite.ltp([sym])[sym])
+        except Exception:
+            return None
+
+    def close(self, px, why):
+        if self.pos and px:
+            self.pos.force_exit(now(), px, why)
+            self.finish()
+
+    def finish(self):
+        g, ch, net = self.pos.pnl()
+        self.day_net += net
+        row = {"date": self.day.isoformat(), "symbol": self.pos.symbol, "side": self.pos.side,
+               "entry_time": self.pos.t_in.strftime("%H:%M:%S"), "entry": round(self.pos.entry, 2),
+               "qty": self.pos.qty, "exits": "; ".join(f"{t:%H:%M:%S} {w} @{p:.2f} x{q}" for t, p, q, w in self.pos.exits),
+               "gross": round(g), "charges": round(ch), "net": round(net)}
+        self.trades.append(row)
+        new = not os.path.exists(TRADES_CSV)
+        with open(TRADES_CSV, "a", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=list(row))
+            if new:
+                w.writeheader()
+            w.writerow(row)
+        self.tg.send(f"PAPER EXIT {row['symbol']}: {row['exits']}\nNet {net:+,.0f} (charges {ch:,.0f}) | day {self.day_net:+,.0f}")
+        if self.day_net <= -self.cfg["capital"] * self.cfg["daily_loss_pct"] / 100:
+            self.tg.send("Daily loss limit reached. No more paper trades today.")
+        self.pos = None
+
+    def alert_signal(self, ev, d):
+        if d:
+            self.tg.send(f"{ev['bar'][11:16]} SIGNAL {d} ON | trend {ev[d]['align']}/6, StochRSI {ev[d]['stoch_dir']:.0f}, "
+                         f"ADX {ev['adx5']:.0f} | NIFTY {ev['spot']:.0f}, ATM {S.atm_strike(ev['spot'])}\n"
+                         f"Enter on break of the option's previous 1-min high. Stop -{self.cfg['stop_pts']}, "
+                         f"target +{self.cfg['target_pts']}, {S.lots_for(self.cfg)} lots.")
+        else:
+            self.tg.send(f"{ev.get('bar', '')[11:16]} signal OFF - no new entries.")
+
+    def status(self):
+        lines = [f"Paper trades today: {len(self.trades)}, net {self.day_net:+,.0f}"]
+        for r in self.trades:
+            lines.append(f" {r['entry_time'][:5]} {r['symbol']} @{r['entry']} -> {r['net']:+}")
+        if self.pos:
+            lines.append(f"OPEN {self.pos.symbol} {self.pos.open_qty} @ {self.pos.entry:.2f}, stop {self.pos.stop:.2f}")
+        lines.append("Paused" if self.paused else "Running")
+        return "\n".join(lines)
+
+
+# ---------------- commands ----------------
+def handle(m, cfg, kite, tg, live):
+    chat = (m.get("chat") or {}).get("id")
+    if chat not in tg.chats:
+        if m.get("text", "").startswith("/start"):
+            tg.send(f"Not authorised. Your chat id is {chat}. Put it in config.json -> telegram_chat_ids.", chat)
+        return
+    if m.get("_cb"):
+        cq = m["_cb"]
+        data = cq["data"][3:]
+        tg.answer_callback_quiet(cq["id"])
+        if data.startswith("hours:"):
+            tg.send(set_hours(cfg, data.split(":", 1)[1]), chat, inline=settings_menu(cfg))
+        elif data == "back":
+            tg.send("Settings - tap one to change it:", chat, inline=settings_menu(cfg))
+        elif data.startswith("menu:"):
+            label, key, choices = MENU[int(data.split(":")[1])]
+            if choices is None:
+                tg.send(f"Entries start {cfg['first_entry']}. Tap the LAST ENTRY time (positions close 15 min later):",
+                        chat, inline=hours_buttons(cfg))
+            else:
+                b = [{"text": t + (" \u2705" if cfg.get(key) == v else ""), "callback_data": f"tb:val:{data.split(':')[1]}:{j}"}
+                     for j, (v, t) in enumerate(choices)]
+                tg.send(f"{label} - now {fmt_val(key, cfg.get(key))}. Choose:", chat,
+                        inline=grid(b) + [[{"text": "\u2b05 Back", "callback_data": "tb:back"}]])
+        elif data.startswith("val:"):
+            _, i, j = data.split(":")
+            label, key, choices = MENU[int(i)]
+            v = choices[int(j)][0]
+            tg.send(set_config(cfg, [key, json.dumps(v) if isinstance(v, bool) else str(v)]), chat, inline=settings_menu(cfg))
+        elif data.startswith("bt:"):
+            a, b = trading_days_back(int(data.split(":")[1]))
+            handle({"chat": m["chat"], "text": f"/backtest {a} {b}"}, cfg, kite, tg, live)
+        return
+    text = (m.get("text") or "").strip()
+    if m.get("document"):
+        doc = m["document"]
+        dest = os.path.join(DATA, "statements", doc.get("file_name", "statement.csv"))
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        tg.download(doc["file_id"], dest)
+        files = sorted(os.path.join(os.path.dirname(dest), f) for f in os.listdir(os.path.dirname(dest)) if f.endswith(".csv"))
+        out = subprocess.run([sys.executable, os.path.join(HERE, "review.py")] + files, capture_output=True, text=True)
+        tg.send("Statement saved.\n" + (out.stdout or out.stderr)[-3900:], chat)
+        return
+    if "request_token=" in text and not text.lower().startswith("/token"):
+        text = "/token " + text.split()[-1]  # pasted the login page address directly
+    word = "".join(ch for ch in text.lower() if ch.isalpha() or ch == " ").strip()
+    if not text.startswith("/") and word in BUTTONS:  # keyboard buttons (and plain words) -> commands
+        text = BUTTONS[word]
+    cmd, *args = text.split() or [""]
+    cmd = cmd.lower().split("@")[0]
+    if cmd in ALIASES:
+        cmd = ALIASES[cmd]
+    if cmd in ("/start", "/help", "/menu"):
+        tg.send(__doc__, chat, keyboard=True)
+    elif cmd == "/hours":
+        tg.send(f"Trading hours now: entries {cfg['first_entry']} to {cfg['last_entry']}, closed by {cfg['flat_by']}.\n"
+                "Tap the LAST ENTRY time (positions close 15 min later). 12:00 = your morning rule.", chat, inline=hours_buttons(cfg))
+    elif cmd == "/ok":
+        tg.send("\U0001f44d", chat)
+    elif cmd == "/today":
+        tg.send(live.day_text() if hasattr(live, "day_text") else "Today's day type is used by the Put/Call-day strategy. "
+                "Switch: Settings -> Strategy -> Put/Call day.", chat)
+    elif cmd == "/levels" and hasattr(live, "levels_text"):
+        tg.send(live.levels_text(), chat)
+    elif cmd == "/levels":
+        if live.pos:
+            p = live.pos
+            tg.send(f"OPEN {p.symbol} {p.open_qty} qty\nEntry {p.entry:.2f} | stop {p.stop:.2f} | breakeven at "
+                    f"{p.entry + cfg['be_trigger_pts']:.2f} | target {p.entry + cfg['target_pts']:.2f}"
+                    + (" (half done, runner on)" if p.half_done else ""), chat)
+        else:
+            try:
+                ev = live.evaluate()
+                atm = S.atm_strike(ev["spot"])
+                tg.send(f"No open position. NIFTY {ev['spot']:.0f}, ATM {atm}.\n"
+                        f"Plan per trade: stop -{cfg['stop_pts']}, breakeven at +{cfg['be_trigger_pts']}, "
+                        f"target +{cfg['target_pts']}" + (" (half), runner to signal-off" if cfg['runner'] else "")
+                        + f", {S.lots_for(cfg)} lots. Entries {cfg['first_entry']}-{cfg['last_entry']}, flat by {cfg['flat_by']}.", chat)
+            except Exception as e:
+                tg.send(f"Could not read levels: {e}", chat)
+    elif cmd == "/backtest" and len(args) < 2:
+        tg.send("Backtest which days? (or type /backtest 2026-11-24 2026-11-27)", chat, inline=backtest_buttons())
+    elif cmd == "/login":
+        tg.send("Tap to sign in to Zerodha (Kite):\n" + kite.login_url() +
+                "\nIf the page after login doesn't load, copy its address and send: /token <address>", chat)
+    elif cmd == "/token" and args:
+        a = args[0]
+        tok = parse_qs(urlparse(a).query).get("request_token", [a])[0]
+        tg.send(do_login(kite, tok), chat)
+    elif cmd == "/signal" and hasattr(live, "signal_text"):
+        tg.send(live.signal_text(), chat)
+    elif cmd == "/signal":
+        try:
+            ev = live.evaluate()
+            d = ev.get("dir")
+            tg.send(f"{'CALL' if d == 'CE' else 'PUT' if d == 'PE' else 'NO TRADE'} | NIFTY {ev['spot']:.0f} | "
+                    f"CE {ev['CE']['align']}/6 stoch {ev['CE']['stoch_dir']:.0f} | PE {ev['PE']['align']}/6 stoch {ev['PE']['stoch_dir']:.0f} | "
+                    f"ADX {ev['adx5']:.0f} | Supertrend {ev['st']}", chat)
+        except Exception as e:
+            tg.send(f"Could not check: {e}. Logged in? Send /login.", chat)
+    elif cmd == "/status":
+        tg.send(("Kite: logged in" if kite.logged_in() else "Kite: NOT logged in (/login)") + "\n" + live.status(), chat)
+    elif cmd == "/config":
+        tg.send(f"Settings - tap one to change it. Lots per trade now: {S.lots_for(cfg)}", chat, inline=settings_menu(cfg))
+    elif cmd == "/set":
+        tg.send(set_config(cfg, args), chat)
+    elif cmd == "/pause":
+        live.paused = True
+        tg.send("Live paper trading paused.", chat)
+    elif cmd == "/resume":
+        live.paused = False
+        tg.send("Live paper trading resumed.", chat)
+    elif cmd == "/backtest" and len(args) >= 2:
+        tg.send(f"Backtesting {args[0]} to {args[1]}...", chat)
+        logs = []
+        try:
+            xl = os.path.join(DATA, f"backtest_{args[0]}_{args[1]}.xlsx")
+            df, summ = backtest(args[0], args[1], cfg, kite, out_xlsx=xl, log=logs.append)
+            tg.send(summ + "\n\nLog:\n" + "\n".join(str(x) for x in logs[-40:]), chat)
+            if os.path.exists(xl) and summ != "No trades.":
+                tg.send_file(xl, "Backtest trades", chat)
+        except Exception as e:
+            tg.send(f"Backtest failed: {type(e).__name__}: {e}\n" + "\n".join(str(x) for x in logs[-15:]), chat)
+    else:
+        tg.send("Unknown command. Send /help.", chat)
+
+
+BUTTONS = {"today": "/today", "start": "/resume", "stop": "/pause", "status": "/status", "settings": "/config",
+           "login": "/login", "levels": "/levels", "signal": "/signal", "backtest": "/backtest",
+           "help": "/help", "menu": "/help", "hours": "/hours", "ok": "/ok", "paper": "/status"}
+ALIASES = {"/paper": "/status", "/settings": "/config", "/stop": "/pause", "/menu": "/help"}
+
+SECRET_KEYS = {"telegram_bot_token", "telegram_chat_ids", "kite_api_key", "kite_api_secret", "kite_redirect_port"}
+
+
+def set_config(cfg, args):
+    """/set name value -> validate, apply immediately, save to config.json. Secrets can't be set from chat."""
+    if len(args) < 2:
+        return "Usage: /set name value   e.g. /set max_lots 5   (send /config to see names)"
+    key, raw = args[0], " ".join(args[1:]).strip()
+    if key in SECRET_KEYS:
+        return f"{key} can only be changed in config.json on the PC (it is a secret)."
+    if key not in cfg:  # settings added in newer versions: take the default from config.example.json
+        with open(os.path.join(HERE, "config.example.json")) as f:
+            ex = json.load(f)
+        if key in ex and not key.startswith("_"):
+            cfg[key] = ex[key]
+    if key not in cfg or key.startswith("_"):
+        return f"Unknown setting '{key}'. Send /config to see the names."
+    old = cfg[key]
+    try:
+        if isinstance(old, bool):
+            if raw.lower() not in ("true", "false", "on", "off", "yes", "no", "1", "0"):
+                raise ValueError("use true or false")
+            new = raw.lower() in ("true", "on", "yes", "1")
+        elif isinstance(old, int):
+            new = int(float(raw))
+        elif isinstance(old, float):
+            new = float(raw)
+        else:
+            new = raw
+            if key in ("first_entry", "last_entry", "flat_by"):
+                S.hhmm(new)  # raises if not HH:MM
+        if isinstance(new, (int, float)) and not isinstance(new, bool) and new < 0:
+            raise ValueError("must not be negative")
+        if key in ("stoch_low", "stoch_high") and not 0 <= new <= 100:
+            raise ValueError("must be 0-100")
+        if key == "min_align" and not 1 <= new <= 6:
+            raise ValueError("must be 1-6")
+        if key in ("first_entry", "last_entry", "flat_by"):
+            t = dict((k, S.hhmm(cfg[k])) for k in ("first_entry", "last_entry", "flat_by"))
+            t[key] = S.hhmm(new)
+            if not (S.dt.time(9, 15) <= t["first_entry"] < t["last_entry"] < t["flat_by"] <= S.dt.time(15, 30)):
+                raise ValueError("use 24-hour time between 09:15 and 15:30, with first_entry < last_entry < flat_by "
+                                 f"(now {t['first_entry']:%H:%M} / {t['last_entry']:%H:%M} / {t['flat_by']:%H:%M}). "
+                                 "Example: 3:30 PM is 15:30")
+    except ValueError as e:
+        return f"Not changed: {key} {raw!r} is not valid ({e})."
+    cfg[key] = new
+    path = os.path.join(HERE, "config.json")
+    with open(path) as f:
+        disk = json.load(f)
+    disk[key] = new
+    with open(path, "w") as f:
+        json.dump(disk, f, indent=2)
+    return f"{key}: {json.dumps(old)} -> {json.dumps(new)} (saved, active now). Lots per trade: {S.lots_for(cfg)}"
+
+
+# label, config key, choices (value, button text)
+MENU = [
+    ("\U0001f9e0 Strategy", "strategy", [("v6", "v6 pattern"), ("regime", "Put/Call day")]),
+    ("\U0001f4e6 Put/Call-day lots", "rg_lots", [(1, "1"), (2, "2"), (3, "3"), (5, "5"), (10, "10")]),
+    ("\U0001f6d1 Put/Call-day stop (pts)", "rg_stop_pts", [(6, "6"), (8, "8"), (10, "10"), (12, "12"), (15, "15")]),
+    ("\U0001f4c9 Put/Call-day trail (pts)", "rg_trail_pts", [(4, "4"), (6, "6"), (8, "8"), (10, "10"), (12, "12")]),
+    ("\U0001f522 Put/Call-day max trades", "rg_max_trades", [(1, "1"), (2, "2"), (3, "3")]),
+    ("\u23f0 Trading hours", "last_entry", None),
+    ("\u23f1 First entry time", "first_entry", [("09:20", "09:20"), ("09:45", "09:45"), ("10:00", "10:00"), ("10:15", "10:15")]),
+    ("\U0001f3af Entry style", "entry_mode", [("breakout", "Breakout"), ("pullback", "Pullback")]),
+    ("\u2198\ufe0f Pullback size (points)", "pullback_pts", [(2, "2"), (3, "3"), (4, "4"), (5, "5")]),
+    ("\U0001f4b0 Capital", "capital", [(50000, "50k"), (100000, "1 lakh"), (200000, "2 lakh"), (300000, "3 lakh"), (500000, "5 lakh")]),
+    ("\u2696\ufe0f Risk per trade %", "risk_per_trade_pct", [(1.0, "1%"), (1.5, "1.5%"), (2.0, "2%"), (2.5, "2.5%"), (3.0, "3%")]),
+    ("\U0001f4e6 Max lots", "max_lots", [(1, "1"), (2, "2"), (3, "3"), (5, "5"), (8, "8"), (10, "10")]),
+    ("\U0001f6d1 Stop (points)", "stop_pts", [(4, "4"), (5, "5"), (6, "6"), (8, "8"), (10, "10")]),
+    ("\U0001f3af Target (points)", "target_pts", [(0, "Off"), (6, "6"), (8, "8"), (9, "9"), (12, "12"), (15, "15")]),
+    ("\U0001f6e1 Breakeven at (points)", "be_trigger_pts", [(999, "Off"), (3, "+3"), (4, "+4"), (5, "+5"), (6, "+6")]),
+    ("\U0001f4c9 Trailing stop (points)", "trail_pts", [(0, "Off"), (3, "3"), (4, "4"), (5, "5"), (6, "6"), (8, "8")]),
+    ("\U0001f3c3 Runner (half out at target)", "runner", [(True, "On"), (False, "Off")]),
+    ("\U0001f4ca Trend checks needed", "min_align", [(3, "3/6"), (4, "4/6"), (5, "5/6"), (6, "6/6")]),
+    ("\U0001f4c8 StochRSI upper limit", "stoch_high", [(70, "70"), (75, "75"), (80, "80"), (85, "85"), (90, "90")]),
+    ("\U0001f4c8 StochRSI lower limit", "stoch_low", [(30, "30"), (35, "35"), (40, "40"), (45, "45"), (50, "50")]),
+    ("\U0001f522 Max trades a day", "max_trades_per_day", [(2, "2"), (3, "3"), (5, "5"), (8, "8"), (10, "10")]),
+    ("\U0001f6a8 Daily loss limit %", "daily_loss_pct", [(2.0, "2%"), (3.0, "3%"), (4.5, "4.5%"), (6.0, "6%"), (10.0, "10%")]),
+    ("\U0001f514 Signal alerts", "send_signal_alerts", [(True, "On"), (False, "Off")]),
+]
+
+
+def grid(buttons, per_row=3):
+    return [buttons[i:i + per_row] for i in range(0, len(buttons), per_row)]
+
+
+def fmt_val(key, v):
+    if v is True:
+        return "On"
+    if v is False:
+        return "Off"
+    if key in ("target_pts", "trail_pts") and v == 0 or key == "be_trigger_pts" and v >= 999:
+        return "Off"
+    return str(v)
+
+
+def settings_menu(cfg):
+    rows = []
+    for i, (label, key, _) in enumerate(MENU):
+        cur = f"{cfg['first_entry']}-{cfg['last_entry']}" if key == "last_entry" else fmt_val(key, cfg.get(key))
+        rows.append([{"text": f"{label}: {cur}", "callback_data": f"tb:menu:{i}"}])
+    return rows
+
+
+def hours_buttons(cfg):
+    b = [{"text": t + (" \u2705" if cfg["last_entry"] == t else ""), "callback_data": "tb:hours:" + t}
+         for t in ["10:00", "10:30", "11:00", "11:30", "12:00", "12:30", "13:00", "13:30", "14:00", "14:30", "15:00"]]
+    return grid(b) + [[{"text": "\u2b05 Back to settings", "callback_data": "tb:back"}]]
+
+
+def backtest_buttons():
+    return grid([{"text": t, "callback_data": f"tb:bt:{n}"} for t, n in
+                 [("Today", 1), ("Last 2 days", 2), ("Last 3 days", 3), ("Last 5 days", 5), ("Last 10 days", 10)]], 2)
+
+
+def trading_days_back(n):
+    d, out = now().date(), []
+    while len(out) < n:
+        if d.weekday() < 5:
+            out.append(d)
+        d -= dt.timedelta(days=1)
+    return out[-1], out[0]
+
+
+def set_hours(cfg, last):
+    """Set last_entry and flat_by (= last + 15 min) together, so their order never blocks the change."""
+    t = S.hhmm(last)
+    flat = (dt.datetime.combine(dt.date.today(), t) + dt.timedelta(minutes=15)).time()
+    if not (S.hhmm(cfg["first_entry"]) < t and flat <= dt.time(15, 30)):
+        return f"Not changed: {last} must be after {cfg['first_entry']} and close by 15:30."
+    old = (cfg["last_entry"], cfg["flat_by"])
+    cfg["last_entry"], cfg["flat_by"] = last, flat.strftime("%H:%M")
+    path = os.path.join(HERE, "config.json")
+    with open(path) as f:
+        disk = json.load(f)
+    disk["last_entry"], disk["flat_by"] = cfg["last_entry"], cfg["flat_by"]
+    with open(path, "w") as f:
+        json.dump(disk, f, indent=2)
+    return (f"Trading hours set: entries {cfg['first_entry']} to {cfg['last_entry']}, all closed by {cfg['flat_by']} "
+            f"(was {old[0]} / {old[1]}). Saved and active now.")
+
+
+def make_live(cfg, kite, tg):
+    if cfg.get("strategy", "v6") == "regime":
+        return regime.RegimeLive(cfg, kite, tg, now, DATA)
+    return Live(cfg, kite, tg)
+
+
+def do_login(kite, tok):
+    try:
+        user = kite.complete_login(tok)
+        return f"Kite login OK ({user}). Ready for today."
+    except Exception as e:
+        return f"Kite login failed: {e}. Send /login and try again (the link works once, within a few minutes)."
+
+
+def main():
+    # running hidden (pythonw / Task Scheduler) has no console: send output to data/bot.log
+    if sys.stdout is None or "--background" in sys.argv:
+        log = open(os.path.join(DATA, "bot.log"), "a", buffering=1, encoding="utf-8")
+        sys.stdout = sys.stderr = log
+        print(f"\n==== TradeBot start {dt.datetime.now():%Y-%m-%d %H:%M:%S} ====")
+    # only one copy may run (two copies would fight over the Telegram bot)
+    import socket
+    global _lock
+    _lock = socket.socket()
+    try:
+        _lock.bind(("127.0.0.1", 47653))
+    except OSError:
+        print("TradeBot is already running. Exiting this copy.")
+        return
+    cfg = load_cfg()
+    tg = Telegram(cfg["telegram_bot_token"], cfg["telegram_chat_ids"])
+    kite = Kite(cfg)
+    live = make_live(cfg, kite, tg)
+    mode = cfg.get("strategy", "v6")
+
+    def on_token(tok):
+        msg = do_login(kite, tok)
+        tg.send(msg)
+        return msg + " You can close this page."
+
+    start_callback_server(cfg.get("kite_redirect_port", 5005), on_token)
+    tg.setup_menu()
+    tg.send("TradeBot started on your computer. Strategy: " + ("Put/Call day" if mode == "regime" else "v6 pattern")
+            + ". Paper trading only. Use the buttons below or send /help.", keyboard=True)
+    last_err = 0
+    while True:
+        try:
+            for m in tg.updates(timeout=1):
+                lines = [x.strip() for x in (m.get("text") or "").splitlines() if x.strip()]
+                if len(lines) > 1 and all(x.startswith("/") for x in lines):
+                    for x in lines:  # several commands in one message: run each in order
+                        handle(dict(m, text=x), cfg, kite, tg, live)
+                else:
+                    handle(m, cfg, kite, tg, live)
+            if cfg.get("strategy", "v6") != mode and not live.pos:  # strategy switched from Settings
+                paused = live.paused
+                live, mode = make_live(cfg, kite, tg), cfg.get("strategy", "v6")
+                live.paused = paused
+                tg.send("Strategy now: " + ("Put/Call day" if mode == "regime" else "v6 pattern") + ". Paper trading only.")
+            live.tick()
+        except Exception as e:
+            traceback.print_exc()
+            if time.time() - last_err > 300:
+                tg.send(f"TradeBot error (still running): {e}")
+                last_err = time.time()
+        time.sleep(max(1, cfg.get("live_poll_seconds", 5) - 2))
+
+
+if __name__ == "__main__":
+    main()

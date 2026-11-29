@@ -1,0 +1,72 @@
+# TradeBot: NIFTY 4-rule paper trader, run on your PC, controlled from Telegram
+
+Paper trading only. It never places an order. Not investment advice.
+
+## What it does
+- **Live paper trading** of the 4-rule pattern (09:20 to 12:00, flat by 12:15), with Telegram alerts for every signal ON/OFF, entry and exit.
+- **/signal**: "call, put or no trade" right now.
+- **/backtest 2026-11-01 2026-11-27**: replays any date range on real Kite 1-min candles and sends you the Excel.
+- **Send a statement CSV** to the bot and it replies with the daily review scorecard (corrected 2026 charges).
+- **/login**: Kite sign-in link in Telegram. Tap it, log in with Zerodha, done.
+
+## Rules (v2, with the modifications)
+| Rule | Setting (config.json) |
+|---|---|
+| Trend: 4+ of 6 checks agree (RSI, MACD 5m, DI, EMA21, Supertrend, MACD 15m) | `min_align` 4 |
+| StochRSI 5-min 40-80 in trade direction | `stoch_low` 40, `stoch_high` 80 |
+| ATM weekly option, never the same-day-expiry contract | `skip_expiry_day` true |
+| Entries 09:20-12:00, flat by 12:15 | `first_entry`, `last_entry`, `flat_by` |
+| Entry: option breaks its previous 1-min high; one entry per signal | built in |
+| Stop -6 pts; stop to entry once +5; book half at +9; runner exits when the signal turns off | `stop_pts`, `be_trigger_pts`, `target_pts`, `runner` |
+| Size from risk: 2% of capital per trade -> 5 lots on Rs 1 lakh (never more premium than capital) | `capital`, `risk_per_trade_pct`, `max_lots` |
+| Max 5 trades a day; stop for the day at -4.5% of capital (Rs 4,500) | `max_trades_per_day`, `daily_loss_pct` |
+| Charges at 2026 rates (STT 0.15% sell, NSE 0.03553%, GST, stamp, Rs 20/order) + 0.5 slippage | `slippage` |
+
+## One-time setup (about 20 minutes)
+1. **Python 3.10+** on your PC. In this folder: `pip install -r requirements.txt`
+2. **Telegram bot**: in Telegram open **@BotFather** -> `/newbot` -> copy the token.
+3. **Kite Connect app**: go to https://developers.kite.trade -> create an app (Zerodha charges for Kite Connect
+   with historical data; check the current price there). Copy the **API key** and **API secret**.
+   Set the **Redirect URL** to one of:
+   - `http://127.0.0.1:5005/kite/callback` if you will log in from the same PC, or
+   - `http://<your-pc-name>.<your-tailnet>.ts.net:5005/kite/callback` to log in from your **phone over Tailscale**
+     (phone and PC both signed in to Tailscale; MagicDNS on).
+   Either way, if the page after login doesn't open, copy its address and send `/token <address>` to the bot.
+4. Copy `config.example.json` to `config.json` and fill in the bot token, API key and API secret.
+   Keep `config.json` private (it is in .gitignore). Never paste it into a chat.
+5. Run `python bot.py` (Windows: double-click `start_bot.bat`). Send `/start` to your bot: it replies
+   with your chat id. Put that number in `telegram_chat_ids`, restart the bot. Only listed chats are obeyed.
+6. Every morning before 09:15: send `/login`, tap the link, log in. At 08:45 it reminds you if you haven't.
+
+Keep it running: Windows Task Scheduler "At log on" -> `start_bot.bat`, or leave the window open. The PC must be on
+and awake 09:15-12:15 for live paper trading.
+
+## Tailscale
+Not required. The bot talks to Telegram over the internet and needs no inbound port. Tailscale is only
+useful for the Kite login redirect from your phone (step 3), or to SSH into the PC remotely.
+
+## Files
+- `bot.py`: Telegram bot + live paper engine + Kite login callback
+- `strategy.py`: indicators, 4-rule signal, sizing, charges, stop/breakeven/half/runner management
+- `backtest.py`: date-range backtest (`python backtest.py 2026-11-20 2026-11-27` also works without Telegram)
+- `kite_io.py`: Kite Connect login, instruments, candles, LTP
+- `review.py`: virtual statement scorecard
+- `data/`: paper_trades.csv, statements, backtest Excel files, today's Kite token
+
+## Known limits
+- Kite only serves history for option contracts that have **not expired**. For older days the backtest models
+  the option price with Black-Scholes from NIFTY and India VIX and marks those trades `model`. Treat them as estimates.
+- Backtests use 1-minute bars. If a stop and a target fall in the same minute, the stop is assumed first.
+- Live paper fills are at LTP + 0.5. Real fills can be worse in fast markets.
+
+
+## Put/Call-day strategy (new, default)
+Settings -> Strategy -> "Put/Call day" (or "v6 pattern" for the old one). Button "Today" shows the day type.
+- PUT day = yesterday's NIFTY close below its 20-day average -> failed-rally ATM PE on 1m (first signal only, 09:30-15:10).
+- CALL day = otherwise -> ATM CE on dips on 5m/15m (09:20-12:00, flat 12:15).
+- Stop -10 option pts, trail 8 once +8, max 2 trades, stop after 2 losses. Trades go to data/regime_trades.csv.
+Paper trading only - no orders are ever placed.
+
+## Updating E:\tradebot from GitHub
+Run `update_from_github.bat` in E:\tradebot. It downloads the latest TradeBot code from this repository
+and replaces the program files, keeping your config.json and data folder, then restarts the bot.
