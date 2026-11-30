@@ -34,7 +34,15 @@ DEFAULTS = {
     "rg_call_first": "09:20", "rg_call_last": "12:00", "rg_call_flat": "12:15",
     "rg_put_first": "09:30", "rg_put_last": "15:10", "rg_put_flat": "15:20",
     "rg_sma_days": 20, "rg_slippage": 0.5,
+    "rg_use_breadth": True, "rg_breadth_put": 50,
 }
+
+# Top-20 NIFTY stocks (about 80% of the index) with approximate weights (%), Kite instrument tokens.
+STOCKS = {"HDFCBANK": (341249, 13.0), "ICICIBANK": (1270529, 9.0), "RELIANCE": (738561, 8.5), "INFY": (408065, 5.0),
+          "BHARTIARTL": (2714625, 4.7), "LT": (2939649, 4.0), "ITC": (424961, 3.4), "TCS": (2953217, 3.0),
+          "SBIN": (779521, 3.2), "AXISBANK": (1510401, 3.0), "KOTAKBANK": (492033, 2.8), "M&M": (519937, 2.6),
+          "BAJFINANCE": (81153, 2.3), "HINDUNILVR": (356865, 1.9), "SUNPHARMA": (857857, 1.6), "MARUTI": (2815745, 1.6),
+          "HCLTECH": (1850625, 1.4), "TITAN": (897537, 1.3), "NTPC": (2977281, 1.3), "ULTRACEMCO": (2952193, 1.2)}
 
 
 def C(cfg, k):
@@ -70,6 +78,29 @@ def day_type(daily, day, cfg):
         return None, None, None
     pc, sma = float(prev.close.iloc[-1]), float(prev.close.tail(n).mean())
     return ("PUT" if pc < sma else "CALL"), pc, sma
+
+
+def breadth(kite, day, n=20, sleep=0.35):
+    """Weighted % of the top-20 stocks whose PREVIOUS close is above their own n-day SMA.
+    Returns (pct, list of stocks below)."""
+    import time
+    tot, up, below = 0.0, 0.0, []
+    end = pd.Timestamp(day)
+    for sym, (tok, w) in STOCKS.items():
+        try:
+            x = kite.candles(tok, end - pd.Timedelta(days=60), end, interval="day")
+            x = x[x.index.date < day]
+            if len(x) < n:
+                continue
+            tot += w
+            if x.close.iloc[-1] > x.close.tail(n).mean():
+                up += w
+            else:
+                below.append(sym)
+        except Exception:
+            pass
+        time.sleep(sleep)
+    return (round(up / tot * 100, 1) if tot else None), below
 
 
 def bearish(x):
@@ -147,6 +178,7 @@ class RegimeLive:
     def reset_day(self, day):
         self.day, self.pos, self.day_trades, self.day_net = day, None, [], 0.0
         self.losses, self.kind, self.pc, self.sma, self.announced = 0, None, None, None, False
+        self.idx_kind, self.br, self.br_below, self.br_kind, self.choice = None, None, [], None, None
         self.pending, self.put_done, self.last_1m, self.last_5m, self.login_nagged = None, False, None, None, False
 
     def _n1(self):
@@ -158,9 +190,39 @@ class RegimeLive:
         return self.kite.candles(S_NIFTY, n - dt.timedelta(days=60), n, interval="day")
 
     def ensure_day_type(self):
+        """Index rule + stock-breadth rule. Agree -> that side. Disagree -> MIXED: you choose in Telegram."""
         if self.kind is None:
-            self.kind, self.pc, self.sma = day_type(self._daily(), self.day, self.cfg)
+            self.idx_kind, self.pc, self.sma = day_type(self._daily(), self.day, self.cfg)
+            if self.idx_kind is None:
+                return None
+            kind = self.idx_kind
+            if C(self.cfg, "rg_use_breadth"):
+                self.br, self.br_below = breadth(self.kite, self.day)
+                if self.br is not None:
+                    self.br_kind = "PUT" if self.br < C(self.cfg, "rg_breadth_put") else "CALL"
+                    if self.br_kind != self.idx_kind:
+                        kind = "MIXED"
+            self.kind = kind
         return self.kind
+
+    def set_choice(self, v):
+        """Your decision on a MIXED day: CALL, PUT or NONE (no trade)."""
+        if self.kind is None:
+            self.ensure_day_type()
+        self.choice = v
+        self.kind = v
+        self.pending = None
+        return {"CALL": "OK - today traded as a CALL day (ATM CE on dips).",
+                "PUT": "OK - today traded as a PUT day (failed-rally ATM PE).",
+                "NONE": "OK - no trades today."}[v]
+
+    def tradable(self):
+        return self.kind in ("CALL", "PUT")
+
+    def choice_buttons(self):
+        return [[{"text": "\U0001f4c8 CALL day", "callback_data": "tb:day:CALL"},
+                 {"text": "\U0001f4c9 PUT day", "callback_data": "tb:day:PUT"},
+                 {"text": "\u23f8 No trade", "callback_data": "tb:day:NONE"}]]
 
     def window(self):
         k = "call" if self.kind == "CALL" else "put"
@@ -195,13 +257,22 @@ class RegimeLive:
             self.login_nagged = True
             if not self.kite.logged_in():
                 self.tg.send("Good morning. Kite is not logged in for today. Tap Login before 09:15.")
-        if self.paused or t < dt.time(9, 16) or t > dt.time(15, 25):
-            return
-        if self.ensure_day_type() is None:
+        if t < dt.time(9, 5) or t > dt.time(15, 25):
             return
         if not self.announced:
+            try:
+                if self.ensure_day_type() is None:
+                    return
+            except Exception as e:  # not logged in yet / network: retry next tick
+                self.kind = None
+                if t >= dt.time(9, 16) and not getattr(self, "_dt_warned", False):
+                    self._dt_warned = True
+                    self.tg.send(f"Could not work out today's day type yet ({e}). Logged in to Kite?")
+                return
             self.announced = True
-            self.tg.send(self.day_text() + "\nPaper trading only.")
+            self.tg.send(self.day_text() + "\nPaper trading only.", inline=self.choice_buttons() if self.kind == "MIXED" else None)
+        if self.paused or t < dt.time(9, 16) or not (self.tradable() or self.pos):
+            return
         first, last, flat = self.window()
         minute = n.replace(second=0, microsecond=0)
         # ---- open position ----
@@ -322,15 +393,25 @@ class RegimeLive:
                 return f"Day type unknown ({e}). Logged in?"
         if self.kind is None:
             return "Day type unknown (not enough daily data)."
-        rel = "below" if self.kind == "PUT" else "above"
-        plan = ("failed-rally ATM PE on 1m (first signal only)" if self.kind == "PUT"
-                else "ATM CE on dips (5m/15m)")
-        return (f"Today: {self.kind} DAY - yesterday's close {self.pc:,.0f} is {rel} the 20-day average "
-                f"{self.sma:,.0f}.\nPlan: {plan}.")
+        rel = "below" if self.idx_kind == "PUT" else "above"
+        lines = [f"1) NIFTY: yesterday's close {self.pc:,.0f} is {rel} the 20-day average {self.sma:,.0f} -> {self.idx_kind}"]
+        if self.br is not None:
+            lines.append(f"2) Breadth: {self.br:.0f}% of top-20 weight above their 20-day average "
+                         f"(PUT if below {C(self.cfg, 'rg_breadth_put')}%) -> {self.br_kind}"
+                         + (f"\n   below: {', '.join(self.br_below[:8])}" if self.br_below else ""))
+        plan = {"PUT": "failed-rally ATM PE on 1m (first signal only)", "CALL": "ATM CE on dips (5m/15m)",
+                "NONE": "no trades today (your choice)",
+                "MIXED": "the two rules DISAGREE - you decide: tap CALL day, PUT day or No trade. No trades until you choose"}
+        head = {"MIXED": "Today: MIXED DAY", "NONE": "Today: NO TRADE"}.get(self.kind, f"Today: {self.kind} DAY")
+        if self.choice:
+            head += " (your choice)"
+        return head + "\n" + "\n".join(lines) + f"\nPlan: {plan[self.kind]}."
 
     def signal_text(self):
         n = pd.Timestamp(self.now().replace(second=0, microsecond=0))
         out = [self.day_text()]
+        if not self.tradable():
+            return "\n".join(out)
         try:
             n1 = self._n1()
             sig = put_signal(n1, n) if self.kind == "PUT" else call_signal(n1, n - pd.Timedelta(minutes=n.minute % 5))

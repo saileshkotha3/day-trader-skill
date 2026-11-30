@@ -62,11 +62,8 @@ useful for the Kite login redirect from your phone (step 3), or to SSH into the 
 
 ## Put/Call-day strategy (new, default)
 Settings -> Strategy -> "Put/Call day" (or "v6 pattern" for the old one). Button "Today" shows the day type.
+- Day type uses TWO rules: (1) NIFTY close vs its 20-day average, (2) stock breadth = weighted % of the top-20 NIFTY stocks above their own 20-day average (PUT if below 50%, setting). Both agree -> that day type; they disagree -> MIXED day: the bot asks you (CALL / PUT / No trade buttons) and does not trade until you choose.
 - PUT day = yesterday's NIFTY close below its 20-day average -> failed-rally ATM PE on 1m (first signal only, 09:30-15:10).
 - CALL day = otherwise -> ATM CE on dips on 5m/15m (09:20-12:00, flat 12:15).
 - Stop -10 option pts, trail 8 once +8, max 2 trades, stop after 2 losses. Trades go to data/regime_trades.csv.
 Paper trading only - no orders are ever placed.
-
-## Updating E:\tradebot from GitHub
-Run `update_from_github.bat` in E:\tradebot. It downloads the latest TradeBot code from this repository
-and replaces the program files, keeping your config.json and data folder, then restarts the bot.

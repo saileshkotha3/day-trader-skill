@@ -48,5 +48,7 @@
   "rg_put_last": "15:10",
   "rg_put_flat": "15:20",
   "rg_sma_days": 20,
-  "rg_slippage": 0.5
+  "rg_slippage": 0.5,
+  "rg_use_breadth": true,
+  "rg_breadth_put": 50
 }

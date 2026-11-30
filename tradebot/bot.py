@@ -7,7 +7,8 @@ Telegram commands (only from chat ids listed in config.json):
   /login            Kite sign-in link (tap, log in with Zerodha, done)
   /token <url>      paste the redirected URL if the automatic callback can't reach this PC
   /signal           call, put or no trade right now (active strategy)
-  /today            today's day type: PUT day or CALL day (Put/Call-day mode)
+  /today            today's day type (NIFTY rule + stock breadth); buttons to override
+  /callday /putday /notrade   your decision on a MIXED day
   /status           login, today's paper trades, open position
   /backtest A B     backtest dates A..B (YYYY-MM-DD), sends the Excel
   /pause /resume    stop / restart live paper trading (buttons Stop / Start)
@@ -328,7 +329,12 @@ def handle(m, cfg, kite, tg, live):
         cq = m["_cb"]
         data = cq["data"][3:]
         tg.answer_callback_quiet(cq["id"])
-        if data.startswith("hours:"):
+        if data.startswith("day:"):
+            if hasattr(live, "set_choice"):
+                tg.send(live.set_choice(data.split(":", 1)[1]) + "\n" + live.day_text(), chat)
+            else:
+                tg.send("Day choice is used by the Put/Call-day strategy only.", chat)
+        elif data.startswith("hours:"):
             tg.send(set_hours(cfg, data.split(":", 1)[1]), chat, inline=settings_menu(cfg))
         elif data == "back":
             tg.send("Settings - tap one to change it:", chat, inline=settings_menu(cfg))
@@ -377,6 +383,10 @@ def handle(m, cfg, kite, tg, live):
                 "Tap the LAST ENTRY time (positions close 15 min later). 12:00 = your morning rule.", chat, inline=hours_buttons(cfg))
     elif cmd == "/ok":
         tg.send("\U0001f44d", chat)
+    elif cmd in ("/callday", "/putday", "/notrade") and hasattr(live, "set_choice"):
+        tg.send(live.set_choice({"/callday": "CALL", "/putday": "PUT", "/notrade": "NONE"}[cmd]) + "\n" + live.day_text(), chat)
+    elif cmd == "/today" and hasattr(live, "choice_buttons"):
+        tg.send(live.day_text() + "\n(Change today's choice:)", chat, inline=live.choice_buttons())
     elif cmd == "/today":
         tg.send(live.day_text() if hasattr(live, "day_text") else "Today's day type is used by the Put/Call-day strategy. "
                 "Switch: Settings -> Strategy -> Put/Call day.", chat)
@@ -513,6 +523,8 @@ MENU = [
     ("\U0001f6d1 Put/Call-day stop (pts)", "rg_stop_pts", [(6, "6"), (8, "8"), (10, "10"), (12, "12"), (15, "15")]),
     ("\U0001f4c9 Put/Call-day trail (pts)", "rg_trail_pts", [(4, "4"), (6, "6"), (8, "8"), (10, "10"), (12, "12")]),
     ("\U0001f522 Put/Call-day max trades", "rg_max_trades", [(1, "1"), (2, "2"), (3, "3")]),
+    ("\U0001f465 Use stock breadth", "rg_use_breadth", [(True, "On"), (False, "Off")]),
+    ("\U0001f4ca Breadth PUT below %", "rg_breadth_put", [(30, "30%"), (40, "40%"), (50, "50%")]),
     ("\u23f0 Trading hours", "last_entry", None),
     ("\u23f1 First entry time", "first_entry", [("09:20", "09:20"), ("09:45", "09:45"), ("10:00", "10:00"), ("10:15", "10:15")]),
     ("\U0001f3af Entry style", "entry_mode", [("breakout", "Breakout"), ("pullback", "Pullback")]),
