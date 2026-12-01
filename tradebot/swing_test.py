@@ -84,6 +84,7 @@ def main():
             continue
         try:
             x = kite.candles(int(tok[s]), end - pd.Timedelta(days=760), end, interval="day")
+            x = x[~x.index.duplicated(keep="last")]
         except Exception:
             missing.append(s)
             continue

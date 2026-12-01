@@ -100,6 +100,7 @@ def main():
         if s in tok:
             try:
                 x = kite.candles(int(tok[s]), start, end, interval="day")
+                x = x[~x.index.duplicated(keep="last")]
                 if len(x) >= 150:
                     data[s] = x
             except Exception:
@@ -108,6 +109,7 @@ def main():
         if n % 50 == 0:
             print(f"  {n}/{len(syms)}")
     nifty = kite.candles(NIFTY_TOKEN, start, end, interval="day")
+    nifty = nifty[~nifty.index.duplicated(keep="last")]
     closes = pd.DataFrame({s: x.close for s, x in data.items()})
     breadth = (closes > closes.rolling(20).mean()).sum(axis=1) / closes.notna().sum(axis=1) * 100
     gate = ((nifty.close > nifty.close.rolling(20).mean()).reindex(breadth.index).fillna(False) & (breadth >= 50))

@@ -92,7 +92,9 @@ class Kite:
             return pd.DataFrame(columns=["open", "high", "low", "close"])
         df = pd.DataFrame(out)
         df["date"] = pd.to_datetime(df["date"]).dt.tz_localize(None)
-        return df.set_index("date")[["open", "high", "low", "close"]].sort_index()
+        df = df.set_index("date")[["open", "high", "low", "close"]].sort_index()
+        # chunk boundaries repeat a bar (for daily candles the boundary day comes back twice): keep one
+        return df[~df.index.duplicated(keep="last")]
 
     def ltp(self, symbols):
         q = self.kc.ltp(["NFO:" + s for s in symbols])

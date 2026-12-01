@@ -21,18 +21,18 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 os.chdir(HERE)
 
-# fingerprints of the latest files (30 Nov 2026), line endings ignored
+# fingerprints of the latest files (02 Dec 2026), line endings ignored
 LATEST = {
     "backtest.py": "b1041c8bca02c434",
     "bot.py": "6de17ea8cf7f4a04",
     "config.example.json": "63f961605c363498",
     "diag.py": "1f7b913c3800fcdf",
     "install_autostart.bat": "d98028ffad3d5ff8",
-    "kite_io.py": "6b9198848973d106",
+    "kite_io.py": "a25bca3fc8bbaf80",
     "remove_autostart.bat": "cbbaa36fb22ddd77",
     "requirements.txt": "7737eab70d4deb3e",
     "restart_bot.bat": "7101937436056ffe",
-    "review.py": "05dbe4f09356205e",
+    "review.py": "d427a66e4a167b03",
     "start_bot.bat": "f8bd9c885b3ee391",
     "stop_bot.bat": "e465eb6d9eb23617",
     "strategy.py": "f13bcd4d5a8b49f6",
@@ -67,7 +67,7 @@ for name, want in LATEST.items():
     if not os.path.exists(name):
         say("FIX", f"{name} is missing - copy it from C:\\tradebot_old or the latest zip")
     elif fp(name) != want:
-        say("WARN", f"{name} differs from the 30-Nov version (older copy, or edited on purpose?)")
+        say("WARN", f"{name} differs from the 02-Dec version (older copy, or edited on purpose?)")
     else:
         say("OK", f"{name} is the latest version")
 for name in LATEST:
