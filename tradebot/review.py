@@ -16,6 +16,21 @@ RULES = {
     "min_gap_s": 60,                # pause after each exit
 }
 
+
+FORMATS = ("%m/%d/%Y %I:%M:%S %p",   # app export: 11/30/2026 01:08:02 pm
+           "%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M",   # re-saved in Excel (India): 1/12/2026 13:00
+           "%Y-%m-%d %H:%M:%S", "%m/%d/%Y %H:%M")
+
+
+def parse_time(s):
+    s = s.strip()
+    for f in FORMATS:
+        try:
+            return dt.datetime.strptime(s, f)
+        except ValueError:
+            pass
+    raise ValueError(s)
+
 def load(paths):
     seen, rows = set(), []
     for f in paths:
@@ -29,8 +44,8 @@ def load(paths):
             try:
                 for k in ["Qty", "Avg Price", "Exit Price", "P&L", "Charges", "Net P&L"]:
                     d[k] = float(d[k])
-                d["et"] = dt.datetime.strptime(d["Entry Time"], "%m/%d/%Y %I:%M:%S %p")
-                d["xt"] = dt.datetime.strptime(d["Exit Time"], "%m/%d/%Y %I:%M:%S %p")
+                d["et"] = parse_time(d["Entry Time"])
+                d["xt"] = parse_time(d["Exit Time"])
             except (ValueError, KeyError):
                 continue
             key = (d["Symbol"], d["Entry Time"], d["Qty"])
