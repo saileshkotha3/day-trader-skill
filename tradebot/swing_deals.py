@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""NSE block + bulk deals for the stock swing desk.
+"""NSE block deals (bulk deals optional: setting sw_deal_kinds "all") for the stock swing desk.
 
 Sources (public NSE data, published after the close):
   today      https://nsearchives.nseindia.com/content/equities/block.csv  and  bulk.csv
@@ -77,12 +77,14 @@ def parse_api(js, kind):
     return rows
 
 
-def fetch_today(session=None):
+def fetch_today(session=None, kinds=("block",)):
     """Download today's block.csv / bulk.csv and archive them by their trade date."""
     s = session or requests.Session()
     out = []
     os.makedirs(ARCH, exist_ok=True)
     for kind, url in TODAY_CSV.items():
+        if kind not in kinds:
+            continue
         try:
             r = s.get(url, headers=UA, timeout=25)
             r.raise_for_status()
@@ -96,38 +98,41 @@ def fetch_today(session=None):
     return out
 
 
-def fetch_history(days=30, session=None):
+def fetch_history(days=30, session=None, kinds=("block",)):
     s = session or requests.Session()
     out = []
     try:
         s.get("https://www.nseindia.com/", headers=UA, timeout=15)
-        b = dt.date.today()
-        a = b - dt.timedelta(days=days)
-        for kind in ("block", "bulk"):
-            r = s.get(HIST_API.format(kind=kind, a=a.strftime("%d-%m-%Y"), b=b.strftime("%d-%m-%Y")), headers=UA, timeout=25)
-            r.raise_for_status()
-            out += parse_api(r.json(), kind)
+        end = dt.date.today()
+        for kind in kinds:
+            b = end
+            while (end - b).days < days:  # 90-day windows (NSE refuses long ranges)
+                a = max(b - dt.timedelta(days=89), end - dt.timedelta(days=days))
+                r = s.get(HIST_API.format(kind=kind, a=a.strftime("%d-%m-%Y"), b=b.strftime("%d-%m-%Y")), headers=UA, timeout=25)
+                r.raise_for_status()
+                out += parse_api(r.json(), kind)
+                b = a - dt.timedelta(days=1)
     except Exception as e:
         print("NSE deal history not available (using the local archive):", e)
     return out
 
 
-def load_archive(days=30):
+def load_archive(days=30, kinds=("block",)):
     out = []
     cut = (dt.date.today() - dt.timedelta(days=days)).isoformat()
     if not os.path.isdir(ARCH):
         return out
     for fn in os.listdir(ARCH):
         m = re.match(r"(block|bulk)_(\d{4}-\d{2}-\d{2})\.csv$", fn)
-        if m and m.group(2) >= cut:
+        if m and m.group(2) >= cut and m.group(1) in kinds:
             with open(os.path.join(ARCH, fn), encoding="utf-8") as fh:
                 out += parse_csv(fh.read(), m.group(1))
     return out
 
 
-def load_recent(days=30):
+def load_recent(days=30, kinds=("block",)):
     s = requests.Session()
-    rows = fetch_today(s) + fetch_history(days, s) + load_archive(days)
+    rows = fetch_today(s, kinds) + fetch_history(days, s, kinds) + load_archive(days, kinds)
     seen, out = set(), []
     cut = (dt.date.today() - dt.timedelta(days=days)).isoformat()
     for r in rows:
@@ -162,18 +167,32 @@ def summarize(rows, days=None):
     return out
 
 
+def last_deal(rows, sym):
+    """Note on the most recent investor block deal in sym (round trips skipped), or None."""
+    rs = [r for r in rows if r["symbol"] == sym]
+    trip = {(x["date"], x["client"]) for x in rs if x["side"] == "BUY"} & {(x["date"], x["client"]) for x in rs if x["side"] == "SELL"}
+    rs = [x for x in rs if (x["date"], x["client"]) not in trip]
+    if not rs:
+        return None
+    day = max(x["date"] for x in rs)
+    same = sorted([x for x in rs if x["date"] == day], key=lambda x: -x["cr"])
+    ago = (dt.date.today() - dt.date.fromisoformat(day)).days
+    parts = [f"{x['side']} {x['client'][:32]} Rs {x['cr']:,.1f} cr @ {x['price']:,.2f}" for x in same[:2]]
+    return f"Last {same[0]['kind']} deal: {day} ({ago} days ago): " + "; ".join(parts) + (f" (+{len(same)-2} more)" if len(same) > 2 else "")
+
+
 def one_line(d):
     if not d:
         return ""
     tag = "NET BUY" if d["net_cr"] > 0 else "NET SELL" if d["net_cr"] < 0 else "traders only"
-    s = f"Deals 30d: {tag} Rs {abs(d['net_cr']):,.1f} cr (buy {d['buy_cr']:,.1f} / sell {d['sell_cr']:,.1f}), last {d['last']}"
+    s = f"Block deals 30d: {tag} Rs {abs(d['net_cr']):,.1f} cr (buy {d['buy_cr']:,.1f} / sell {d['sell_cr']:,.1f}), last {d['last']}"
     if d["round_trips"]:
         s += f", {d['round_trips']} same-day round trip(s) ignored"
     return s
 
 
 if __name__ == "__main__":
-    S = summarize(load_recent(30))
+    S = summarize(load_recent(30, ("block", "bulk") if "--bulk" in __import__("sys").argv else ("block",)))
     for sym, d in sorted(S.items(), key=lambda kv: -kv[1]["net_cr"])[:40]:
         print(sym, one_line(d))
         for ln in d["lines"]:

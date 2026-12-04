@@ -45,12 +45,14 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   and flags upcoming results/board meetings. The verdict (POSITIVE / NEGATIVE / MIXED / QUIET) and top headlines appear in the
   report and in each early alert. `sw_news_veto` (off by default) skips the paper buy when news is NEGATIVE.
   News is information only: it is not backtested. Test one stock: `python swing_news.py NEULANDLAB "Neuland Laboratories"`.
-- **Block/bulk deals** (`sw_deals`, on; `swing_deals.py`): NSE block + bulk deals of the last 30 days are shown under every
-  breakout, EARLY WATCH stock and early alert (net investor buy/sell in Rs crore, top buyers; same-day buy+sell round trips
-  ignored). Today's NSE files are archived in `data/deals/` so the history builds up even if NSE's history page is blocked.
-  **BLOCK/BULK DEAL WATCH**: every stock with net investor buying >= `sw_deal_min_cr` (Rs 25 cr) in the last 10 days gets the
-  indicator panel (Daily/Weekly/Monthly trend, VCP, RSI>55, ADX>20 with +DI leading, MACD rising, StochRSI rising, volume
-  dry-up, price vs average deal price). Those with Daily trend + RSI>55 join the EARLY WATCH, marked [deal] (not backtested).
+- **Block deals** (`sw_deals`, on; `swing_deals.py`; bulk deals only if `sw_deal_kinds` = all): NSE block deals of the last
+  30 days are shown under every breakout, EARLY WATCH stock and early alert (net investor buy/sell in Rs crore; same-day
+  buy+sell round trips ignored), and every EARLY WATCH stock gets a **"Last block deal"** note (date, days ago, buyer/seller,
+  Rs crore, price; up to 365 days back). Today's NSE file is archived in `data/deals/`, so history builds up even if NSE's
+  history page is blocked. **BLOCK DEAL WATCH**: every stock with net investor buying >= `sw_deal_min_cr` (Rs 25 cr) in the
+  last 10 days gets the indicator panel (Daily/Weekly/Monthly trend, VCP, RSI>55, ADX>20 with +DI leading, MACD rising,
+  StochRSI rising, volume dry-up, price vs average deal price). Only those with Daily trend + RSI>55 (and liquid) join the
+  EARLY WATCH, marked [deal]; the rest are listed with their failed checks. Not backtested.
 - Data is cached in `data/swing_cache/`, so after the first run only new days are downloaded.
 
 ## One-time setup (about 20 minutes)

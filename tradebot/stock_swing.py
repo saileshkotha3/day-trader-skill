@@ -22,8 +22,9 @@ EARLY  : (sw_early_alerts, default on) the evening scan saves tomorrow's setups 
 NEWS   : (sw_news, on) Google News + NSE filings of the last 7 days for the EARLY WATCH list and today's breakouts,
          scored positive/negative by keywords, upcoming results/board meetings flagged (swing_news.py). Shown in the
          report and in each early alert. sw_news_veto (off): skip the paper buy when news is NEGATIVE. Not backtested.
-DEALS  : (sw_deals, on) NSE block + bulk deals of the last 30 days next to every stock in the report and alerts
-         (swing_deals.py; same-day buy+sell round trips ignored). BLOCK/BULK DEAL WATCH: every stock with net investor
+DEALS  : (sw_deals, on) NSE BLOCK deals (bulk too if sw_deal_kinds is "all") of the last 30 days next to every stock in the
+         report and alerts, plus a "last block deal" note (up to 365 days back) on each EARLY WATCH stock (swing_deals.py;
+         same-day buy+sell round trips ignored). BLOCK DEAL WATCH: every stock with net investor
          buying >= sw_deal_min_cr (Rs 25 cr) in the last 10 days gets the full indicator panel (Daily/Weekly/Monthly trend,
          VCP, RSI, ADX/DI, MACD, StochRSI, volume, price vs deal price); those with Daily trend + RSI > 55 join the EARLY
          WATCH (marked "deal"). Not backtested at scale (a Nov 2025-Nov 2026 sample of 21 big buys hit +10% about half the time).
@@ -597,12 +598,13 @@ def run_scan(cfg, kite):
             r = news.get(x["stock"])
             if r:
                 x.update(news=swing_news.one_line(r), news_verdict=r["verdict"], news_top=r["top"][:2])
-    D30, D10, deal_lines = {}, {}, []
+    D30, D10, deal_lines, deal_rows = {}, {}, [], []
     if cfg.get("sw_deals", True):
         try:
             import swing_deals
-            rows = swing_deals.load_recent(30)
-            D30, D10 = swing_deals.summarize(rows), swing_deals.summarize(rows, 10)
+            kinds = ("block", "bulk") if cfg.get("sw_deal_kinds", "block") == "all" else ("block",)
+            deal_rows = swing_deals.load_recent(365, kinds)
+            D30, D10 = swing_deals.summarize(deal_rows, 30), swing_deals.summarize(deal_rows, 10)
         except Exception as e:
             print("deals check failed:", e)
         big = sorted([s for s, d in D10.items() if d["net_cr"] >= cfg.get("sw_deal_min_cr", 25)], key=lambda s: -D10[s]["net_cr"])[:20]
@@ -631,7 +633,7 @@ def run_scan(cfg, kite):
                     have.add(s)
                 deal_lines.append(
                     f"{s} {B[i]['c']:.2f}: {score}/{len(chk)} checks"
-                    + (" -> on EARLY WATCH" if ok else " -> not yet (needs Daily trend + RSI>55)")
+                    + (" -> on EARLY WATCH" if ok and market_ok else " -> passes, but NIFTY filter pauses buys" if ok else " -> not yet (needs Daily trend + RSI>55)")
                     + f", buy above {pivot:.2f} ({100*(pivot/B[i]['c']-1):+.1f}%), stop {stop:.2f} if bought there\n   "
                     + " | ".join(("OK " if okk else "x ") + n + (f" ({t})" if t else "") for n, okk, t in chk)
                     + "\n   " + swing_deals.one_line(D10[s]).replace("30d", "10d")
@@ -654,6 +656,9 @@ def run_scan(cfg, kite):
     for x in tomorrow:
         if x["stock"] in D30:
             x["deals"] = __import__("swing_deals").one_line(D30[x["stock"]])
+        if cfg.get("sw_deals", True):
+            x["last_block"] = (__import__("swing_deals").last_deal(deal_rows, x["stock"])
+                               or "Last block deal: none in the last 365 days" + (" (archive still building)" if not deal_rows else ""))
     with open(WATCH, "w") as fh:
         json.dump(dict(date=day, market_ok=market_ok, stocks=tomorrow, alerted=[]), fh, indent=1)
     L = load_ledger()
@@ -679,9 +684,10 @@ def run_scan(cfg, kite):
                + ("\n".join(f"{x['stock']}: buy above {x['pivot']:.2f} ({100*(x['pivot']/x['close']-1):+.1f}%) on volume surge, "
                              f"stop {x['stop']:.2f}, RSI {x['rsi']}" + (" W" if x['w'] else "") + (" M" if x['m'] else "")
                              + (" [deal]" if x.get("src") == "deal" else "")
-                             + nl(x["stock"]) for x in tomorrow[:25]) or "none")
+                             + nl(x["stock"]) + (("\n   " + x["last_block"]) if x.get("last_block") else "")
+                             for x in tomorrow[:25]) or "none")
                if early_on else "")
-            + ((f"\n\nBLOCK/BULK DEAL WATCH (net investor buying >= Rs {cfg.get('sw_deal_min_cr', 25)} cr, last 10 days): {len(deal_lines)}\n"
+            + ((f"\n\nBLOCK DEAL WATCH (net investor buying >= Rs {cfg.get('sw_deal_min_cr', 25)} cr, last 10 days): {len(deal_lines)}\n"
                 + ("\n".join(deal_lines) if deal_lines else "none")) if cfg.get("sw_deals", True) else "")
             + "\n\nPaper actions:\n" + ("\n".join(msgs) if msgs else "none")
             + f"\n\nOpen swing paper positions: {len(opens)}\n" + ("\n".join(opens) if opens else "none")
@@ -734,9 +740,11 @@ def early_check(cfg, kite, now_t, today):
                 f"volume on pace for {pace:.1f}x normal, RSI {x['rsi']}" + (" W" if x["w"] else "") + (" M" if x["m"] else "")
                 + f". Stop {stop:.2f} ({100*(1-stop/entry):.1f}%).")
         if x.get("src") == "deal":
-            line += "\n(from the block/bulk DEAL WATCH - not part of the backtested rule)"
+            line += "\n(from the BLOCK DEAL WATCH - not part of the backtested rule)"
         if x.get("deals"):
             line += "\n" + x["deals"]
+        if x.get("last_block"):
+            line += "\n" + x["last_block"]
         if x.get("news"):
             line += "\n" + x["news"] + "".join("\n  " + t for t in x.get("news_top", []))
         veto = cfg.get("sw_news_veto", False) and x.get("news_verdict") == "NEGATIVE"
