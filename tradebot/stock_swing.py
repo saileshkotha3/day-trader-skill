@@ -244,20 +244,33 @@ def nifty_ok(kite, years):
     return ok, (B[-1]["d"], c[-1], m[-1]) if B else (None, None, None)
 
 
+def clean(B):
+    """False if the price history looks broken: a price under Rs 1, or a one-day jump above 3x or below 1/3
+    (data glitch or a split/bonus Kite did not adjust). One such bar once turned Rs 0.15 into a +379,066% 'trade'."""
+    for a, b in zip(B, B[1:]):
+        if b["c"] < 1 or b["l"] <= 0 or not (1 / 3 < b["o"] / a["c"] < 3 and 1 / 3 < b["c"] / a["c"] < 3):
+            return False
+    return bool(B) and B[0]["c"] >= 1
+
+
 def load_all(kite, years, cfg, log=print):
     start = dt.date.today() - dt.timedelta(days=int(years * 365.25) + 30)
     syms = universe(kite, cfg)
     log(f"{len(syms)} stocks, {years} years of daily data...")
-    data = {}
+    data, bad = {}, []
     for n, (s, t) in enumerate(syms, 1):
         try:
             B = daily(kite, s, t, start)
-            if len(B) >= 300:
+            if len(B) >= 300 and clean(B):
                 data[s] = B
+            elif len(B) >= 300:
+                bad.append(s)
         except Exception as e:
             print("  skip", s, e)
         if n % 50 == 0:
             log(f"  {n}/{len(syms)}")
+    if bad:
+        log(f"Skipped {len(bad)} stocks with bad price data: {', '.join(bad[:15])}")
     return data
 
 

@@ -37,7 +37,7 @@ LATEST = {
     "stop_bot.bat": "e465eb6d9eb23617",
     "strategy.py": "f13bcd4d5a8b49f6",
     "regime.py": "7ef9fa04469e136c",
-    "stock_swing.py": "31f1aa8ec829eb9b",
+    "stock_swing.py": "8c532eb3b7b04876",
 }
 SECRETS = ("telegram_bot_token", "kite_api_key", "kite_api_secret")
 counts = {"OK": 0, "WARN": 0, "FIX": 0}
