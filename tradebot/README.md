@@ -31,7 +31,8 @@ Daily swing trades in NIFTY 200 stocks, paper only (delivery-style, held days to
 - Layers: Monthly RSI>55 & >10-month SMA | Weekly RSI>55, ADX>20, +DI>-DI, >30-week SMA | Daily Minervini trend template +
   RSI>50 | VCP (3 shrinking ranges, last <=10%, volume dry-up). Entry: close > 20-day high on 1.5x volume.
   Exit: 10-day-low stop (max 8%), close below 21-EMA after day 5, or 40 days. 0.25% charges.
-- Paper rule = breakout + VCP + Daily (best in the 2018-2026 test; weak in 2025-26). Size: `sw_risk_pct` (1%) of `capital`
+- Paper rule = breakout + VCP + Daily (best in the 2018-2026 test; weak in 2025-26), and only when NIFTY 50 closes above
+  its 50-day average (`sw_nifty_filter`, on by default; Settings button). Size: `sw_risk_pct` (1%) of `capital`
   at risk to the stop, max 25% of capital per stock.
 - Data is cached in `data/swing_cache/`, so after the first run only new days are downloaded.
 

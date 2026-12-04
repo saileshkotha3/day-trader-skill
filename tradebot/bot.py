@@ -592,6 +592,7 @@ MENU = [
     ("\U0001f4c8 Stock swing evening scan", "sw_auto_scan", [(True, "On"), (False, "Off")]),
     ("\u23f0 Stock swing scan time", "sw_scan_time", [("15:45", "15:45"), ("15:50", "15:50"), ("16:30", "16:30"), ("18:00", "18:00")]),
     ("\u2696\ufe0f Stock swing risk % per trade", "sw_risk_pct", [(0.5, "0.5%"), (1.0, "1%"), (1.5, "1.5%")]),
+    ("\U0001f4ca Stock swing: buy only if NIFTY > 50-day avg", "sw_nifty_filter", [(True, "On"), (False, "Off")]),
 ]
 
 

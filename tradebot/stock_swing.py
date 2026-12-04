@@ -15,6 +15,8 @@ ENTRY  : close > highest high of the previous 20 days on volume >= 1.5 x 50-day 
 EXIT   : stop = lowest low of the 10 days before entry (never more than 8% below); after day 5 a close below the
          21-day EMA; time stop 40 trading days. Charges 0.25% round trip.
 PAPER  : rule "breakout + VCP + Daily" (best in the 2018-2026 test). Size = sw_risk_pct of capital at risk to the stop.
+MARKET : sw_nifty_filter (default on): new paper buys only when NIFTY 50 closes above its 50-day average
+         (in the 2019-2026 test this lifted the paper rule from +1.7% to +2.2%/trade and turned 2026 positive).
 Universe: today's NIFTY 200 list (survivorship bias in the backtest: compare with the baseline row).
 """
 import collections
@@ -42,6 +44,7 @@ CLOSED_CSV = os.path.join(DATA, "swing_paper_trades.csv")
 LOCK = os.path.join(DATA, "swing.lock")
 LIST_URL = "https://www.niftyindices.com/IndexConstituent/ind_nifty200list.csv"
 COST = 0.25
+NIFTY_TOKEN = 256265
 FALLBACK = ("RELIANCE HDFCBANK ICICIBANK INFY TCS BHARTIARTL ITC LT SBIN AXISBANK KOTAKBANK HINDUNILVR BAJFINANCE M&M "
             "MARUTI SUNPHARMA HCLTECH NTPC TATASTEEL POWERGRID ULTRACEMCO TITAN ONGC ADANIPORTS ASIANPAINT JSWSTEEL "
             "BAJAJFINSV COALINDIA NESTLEIND GRASIM TECHM HINDALCO WIPRO SBILIFE HDFCLIFE CIPLA DRREDDY EICHERMOT TRENT "
@@ -219,6 +222,16 @@ def daily(kite, sym, token, start):
     return [b for b in out if b["d"] >= start.isoformat()]
 
 
+def nifty_ok(kite, years):
+    """{date: NIFTY 50 close > its 50-day average} plus today's close and average for the report."""
+    start = dt.date.today() - dt.timedelta(days=int(years * 365.25) + 120)
+    B = daily(kite, "NIFTY_50_INDEX", NIFTY_TOKEN, start)
+    c = [b["c"] for b in B]
+    m = sma(c, 50)
+    ok = {b["d"]: (m[i] is not None and c[i] > m[i]) for i, b in enumerate(B)}
+    return ok, (B[-1]["d"], c[-1], m[-1]) if B else (None, None, None)
+
+
 def load_all(kite, years, log=print):
     start = dt.date.today() - dt.timedelta(days=int(years * 365.25) + 30)
     syms = universe(kite)
@@ -261,14 +274,21 @@ VARIANTS = [
     ("3 breakout + D + Weekly", lambda F, i: F["E"][i] and F["D"][i] and F["W"][i]),
     ("4 breakout + D + W + Monthly", lambda F, i: F["E"][i] and F["D"][i] and F["W"][i] and F["M"][i]),
     ("5 breakout + VCP", lambda F, i: F["E"][i] and F["V"][i]),
-    ("6 breakout + VCP + Daily  [PAPER RULE]", lambda F, i: F["E"][i] and F["V"][i] and F["D"][i]),
+    ("6 breakout + VCP + Daily  [PAPER RULE, filter off]", lambda F, i: F["E"][i] and F["V"][i] and F["D"][i]),
     ("7 FULL: VCP + D + W + M", lambda F, i: F["E"][i] and F["V"][i] and F["D"][i] and F["W"][i] and F["M"][i]),
+    ("0n baseline + NIFTY>50d", lambda F, i: i % 10 == 0 and F["N"][i]),
+    ("2n breakout + Daily + NIFTY>50d", lambda F, i: F["E"][i] and F["D"][i] and F["N"][i]),
+    ("6n PAPER + NIFTY>50d  [PAPER RULE, filter on]", lambda F, i: F["E"][i] and F["V"][i] and F["D"][i] and F["N"][i]),
+    ("7n FULL + NIFTY>50d", lambda F, i: F["E"][i] and F["V"][i] and F["D"][i] and F["W"][i] and F["M"][i] and F["N"][i]),
 ]
 
 
 def run_test(cfg, kite, years=8):
     data = load_all(kite, years)
+    nok, _ = nifty_ok(kite, years)
     feats = {s: features(B) for s, B in data.items()}
+    for s, B in data.items():
+        feats[s]["N"] = [nok.get(b["d"], False) for b in B]
     rows = []
     for name, cond in VARIANTS:
         for s, B in data.items():
@@ -308,12 +328,12 @@ def run_test(cfg, kite, years=8):
     except Exception as e:
         print("Excel not written:", e)
         files = []
-    paper = next(x for x in by_year if "PAPER" in x["variant"])
+    paper = next(x for x in by_year if "filter on" in x["variant"])
     text = (f"Stock swing test: NIFTY 200 (today's list), {years} years, {len(data)} stocks\n"
             "Entry: close > 20-day high on 1.5x volume. Exit: 10-day-low stop (max 8%), close < 21-EMA after day 5, "
             "40 days. 0.25% charges.\n\n" + "\n".join(lines)
-            + "\n\nPaper rule by year (avg %/trade): " + ", ".join(f"{k} {v:+.2f}" for k, v in paper.items() if k != "variant")
-            + "\n\nCompare each row with row 0 (%/day held). Survivorship bias: stocks that left the index are missing.")
+            + "\n\nPaper rule (filter on) by year (avg %/trade): " + ", ".join(f"{k} {v:+.2f}" for k, v in paper.items() if k != "variant")
+            + "\n\nCompare each row with row 0 (%/day held); 'n' rows only trade when NIFTY 50 > its 50-day average. Survivorship bias: stocks that left the index are missing.")
     return text, files
 
 
@@ -331,7 +351,7 @@ def save_ledger(L):
         json.dump(L, fh, indent=1)
 
 
-def update_paper(cfg, data, feats, L, day):
+def update_paper(cfg, data, feats, L, day, market_ok=True):
     """Manage open paper positions with the same exits as the backtest, then open today's breakouts."""
     msgs, closed = [], []
     for p in list(L["open"]):
@@ -371,7 +391,7 @@ def update_paper(cfg, data, feats, L, day):
     cap, risk = cfg.get("capital", 100000), cfg.get("sw_risk_pct", 1.0)
     for s, B in data.items():
         F, i = feats[s], len(B) - 1
-        if B[i]["d"] != day or s in held or not (F["E"][i] and F["V"][i] and F["D"][i]):
+        if not market_ok or B[i]["d"] != day or s in held or not (F["E"][i] and F["V"][i] and F["D"][i]):
             continue
         entry, stop = B[i]["c"], initial_stop(B, i)
         qty = max(1, min(int(cap * risk / 100 / max(entry - stop, 0.01)), int(cap * 0.25 / entry)))
@@ -385,6 +405,15 @@ def run_scan(cfg, kite):
     data = load_all(kite, 2.5)
     feats = {s: features(B) for s, B in data.items()}
     day = max(B[-1]["d"] for B in data.values())
+    use_filter = cfg.get("sw_nifty_filter", True)
+    try:
+        nok, (nd, nc, nm) = nifty_ok(kite, 1)
+        market_ok = nok.get(day, False) if use_filter else True
+        mline = (f"NIFTY 50 {nc:,.0f} vs 50-day avg {nm:,.0f}: "
+                 + ("ABOVE -> new paper buys allowed" if nc > nm else "BELOW -> new paper buys paused")
+                 + ("" if use_filter else " (market filter OFF in settings)"))
+    except Exception as e:
+        market_ok, mline = True, f"NIFTY check failed ({e}); market filter skipped"
     watch, breakouts = [], []
     for s, B in data.items():
         F, i = feats[s], len(B) - 1
@@ -402,7 +431,7 @@ def run_scan(cfg, kite):
                           f"({100*(pivot/B[i]['c']-1):+.1f}%) on 1.5x vol, stop {stop:.2f}, vol 10/50 {v:.2f}"))
     watch.sort()
     L = load_ledger()
-    msgs = update_paper(cfg, data, feats, L, day) if L.get("last_date") != day else ["(paper ledger already updated for today)"]
+    msgs = update_paper(cfg, data, feats, L, day, market_ok) if L.get("last_date") != day else ["(paper ledger already updated for today)"]
     L["last_date"] = day
     save_ledger(L)
     opens = []
@@ -415,7 +444,7 @@ def run_scan(cfg, kite):
             tot = [float(r["pnl"]) for r in csv.DictReader(fh)]
     except OSError:
         pass
-    text = (f"Stock swing scan {day} ({len(data)} NIFTY 200 stocks). Paper only.\n\n"
+    text = (f"Stock swing scan {day} ({len(data)} NIFTY 200 stocks). Paper only.\n{mline}\n\n"
             f"Breakouts today (close > 20-day high, 1.5x vol, Daily trend OK): {len(breakouts)}\n"
             + ("\n".join(breakouts) if breakouts else "none")
             + f"\n\nWatchlist (Monthly + Weekly + Daily pass): {len(watch)}\n" + "\n".join(w[2] for w in watch[:20])
