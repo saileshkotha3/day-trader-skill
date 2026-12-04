@@ -12,7 +12,7 @@ Telegram commands (only from chat ids listed in config.json):
   /status           login, today's paper trades, open position
   /backtest A B     backtest dates A..B (YYYY-MM-DD), sends the Excel
   /pause /resume    stop / restart live paper trading (buttons Stop / Start)
-  /levels           open position's entry, stop, target (button Levels)
+  /levels           today's support/resistance levels (+ open position) (button Levels)
   /config           show all settings
   /hours            pick trading hours with buttons (button Hours)
   /set name value   change a setting, e.g. /set max_lots 5  (saved, active at once)
@@ -344,9 +344,9 @@ def handle(m, cfg, kite, tg, live):
                 tg.send(f"Entries start {cfg['first_entry']}. Tap the LAST ENTRY time (positions close 15 min later):",
                         chat, inline=hours_buttons(cfg))
             else:
-                b = [{"text": t + (" \u2705" if cfg.get(key) == v else ""), "callback_data": f"tb:val:{data.split(':')[1]}:{j}"}
+                b = [{"text": t + (" \u2705" if cfg.get(key, regime.DEFAULTS.get(key)) == v else ""), "callback_data": f"tb:val:{data.split(':')[1]}:{j}"}
                      for j, (v, t) in enumerate(choices)]
-                tg.send(f"{label} - now {fmt_val(key, cfg.get(key))}. Choose:", chat,
+                tg.send(f"{label} - now {fmt_val(key, cfg.get(key, regime.DEFAULTS.get(key)))}. Choose:", chat,
                         inline=grid(b) + [[{"text": "\u2b05 Back", "callback_data": "tb:back"}]])
         elif data.startswith("val:"):
             _, i, j = data.split(":")
@@ -525,6 +525,11 @@ MENU = [
     ("\U0001f522 Put/Call-day max trades", "rg_max_trades", [(1, "1"), (2, "2"), (3, "3")]),
     ("\U0001f465 Use stock breadth", "rg_use_breadth", [(True, "On"), (False, "Off")]),
     ("\U0001f4ca Breadth PUT below %", "rg_breadth_put", [(30, "30%"), (40, "40%"), (50, "50%")]),
+    ("\U0001f522 Max PUT trades a day", "rg_put_max", [(1, "1"), (2, "2")]),
+    ("\U0001f4c9 Put filter: below 50-day avg", "rg_f_trend50", [(True, "On"), (False, "Off")]),
+    ("\U0001f9f2 Put filter: level rejection", "rg_f_levels", [(True, "On"), (False, "Off")]),
+    ("\U0001f573 Put filter: skip FVG-filled bounce", "rg_f_fvg", [(True, "On"), (False, "Off")]),
+    ("\U0001f440 EARLY WATCH alerts", "rg_early_watch", [(True, "On"), (False, "Off")]),
     ("\u23f0 Trading hours", "last_entry", None),
     ("\u23f1 First entry time", "first_entry", [("09:20", "09:20"), ("09:45", "09:45"), ("10:00", "10:00"), ("10:15", "10:15")]),
     ("\U0001f3af Entry style", "entry_mode", [("breakout", "Breakout"), ("pullback", "Pullback")]),
@@ -563,7 +568,7 @@ def fmt_val(key, v):
 def settings_menu(cfg):
     rows = []
     for i, (label, key, _) in enumerate(MENU):
-        cur = f"{cfg['first_entry']}-{cfg['last_entry']}" if key == "last_entry" else fmt_val(key, cfg.get(key))
+        cur = f"{cfg['first_entry']}-{cfg['last_entry']}" if key == "last_entry" else fmt_val(key, cfg.get(key, regime.DEFAULTS.get(key)))
         rows.append([{"text": f"{label}: {cur}", "callback_data": f"tb:menu:{i}"}])
     return rows
 

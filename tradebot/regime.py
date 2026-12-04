@@ -9,12 +9,19 @@ CALL day - ATM CE on dips (5-min chart, Stochastics 5,5,5):
   entry: NIFTY breaks the signal bar's high within the next 3 bars -> buy ATM CE
   extra exit: a 5m close below the dip's low
 
-PUT day - failed-rally ATM PE (1-min chart, Stochastics 5,3,3), first signal of the day only:
+PUT day - failed-rally ATM PE (1-min chart, Stochastics 5,3,3), up to 2 a day (rg_put_max):
   3m, 5m, 15m all bearish (close < BB mid and EMA21, MACD hist < 0, -DI > +DI)
   1m: ADX > 25 with -DI > +DI; %K bounced to 50-90 while price stays under BB mid and EMA21,
       no candle touched the upper band in the last 15 bars, then %K crosses below %D
   entry: next bar -> buy ATM PE
   extra exit: 1m MACD histogram crosses above 0
+  filters (04 Dec update, each On/Off in Settings; tested Oct 2024 - Dec 2026, see the review notes):
+    trend50 - only when yesterday's close is also below the 50-day average
+    levels  - the bounce high (last 16 one-minute bars) came within 20 pts of a level and failed
+              (yesterday H/L/C, pivot R1/S1/R2/S2, today's open, first-15-min high/low, today's 5m swings)
+    fvg     - skip if the bounce reached into an unfilled bearish 5m fair value gap (last 3 days)
+  EARLY WATCH: alert only (no trade), 09:35-10:30, once a day: break of the first-15-min low with 5m
+              bearish, or a failed rally confirmed on 3m/5m but not yet 15m below today's open and yesterday's close
 
 Both: stop -10 option points, trail 8 points below the best price once +8, flat by the time limit,
 max trades a day, stop after 2 losing trades.
@@ -35,6 +42,8 @@ DEFAULTS = {
     "rg_put_first": "09:30", "rg_put_last": "15:10", "rg_put_flat": "15:20",
     "rg_sma_days": 20, "rg_slippage": 0.5,
     "rg_use_breadth": True, "rg_breadth_put": 50,
+    "rg_put_max": 2, "rg_f_trend50": True, "rg_f_levels": True, "rg_level_pts": 20, "rg_f_fvg": True,
+    "rg_early_watch": True,
 }
 
 # Top-20 NIFTY stocks (about 80% of the index) with approximate weights (%), Kite instrument tokens.
@@ -112,8 +121,8 @@ def bearish(x):
                 and macdh(c).iloc[-1] < 0 and m.iloc[-1] > p.iloc[-1])
 
 
-def put_signal(n1, at):
-    """Evaluate at a 1-min bar close. Returns dict or None."""
+def put_signal(n1, at, tfs=(3, 5, 15)):
+    """Evaluate at a 1-min bar close. Returns dict or None. tfs = higher time frames that must be bearish."""
     x = n1[n1.index + pd.Timedelta(minutes=1) <= at]
     x = x.tail(400)
     if len(x) < 60 or x.index[-16].date() != x.index[-1].date():
@@ -131,10 +140,89 @@ def put_signal(n1, at):
     p, m, adx, _ = S.dmi(x.high, x.low, c)
     if not (adx.iloc[-1] > 25 and m.iloc[-1] > p.iloc[-1]):
         return None
-    if not all(bearish(completed(n1, k, at).tail(200)) for k in (3, 5, 15)):
+    if not all(bearish(completed(n1, k, at).tail(200)) for k in tfs):
         return None
     return {"side": "PE", "spot": float(c.iloc[-1]), "why": f"failed rally: %K {K.iloc[-2]:.0f}->{K.iloc[-1]:.0f} "
-            f"crossed below %D, 1m ADX {adx.iloc[-1]:.0f} (-DI {m.iloc[-1]:.0f} > +DI {p.iloc[-1]:.0f}), 3m/5m/15m bearish"}
+            f"crossed below %D, 1m ADX {adx.iloc[-1]:.0f} (-DI {m.iloc[-1]:.0f} > +DI {p.iloc[-1]:.0f}), "
+            + "/".join(f"{k}m" for k in tfs) + " bearish"}
+
+
+# ---------------- support / resistance, Fibonacci, fair value gaps ----------------
+def day_levels(daily, day, n1=None, at=None):
+    """Levels used by the put filter: yesterday H/L/C, classic pivots, today's open, first-15-min range."""
+    prev = daily[daily.index.date < day]
+    if not len(prev):
+        return {}
+    p = prev.iloc[-1]
+    P, rg = (p.high + p.low + p.close) / 3, p.high - p.low
+    L = {"Yesterday high": p.high, "Yesterday low": p.low, "Yesterday close": p.close, "Pivot": P,
+         "R1": 2 * P - p.low, "S1": 2 * P - p.high, "R2": P + rg, "S2": P - rg}
+    if n1 is not None:
+        x = n1[n1.index.date == day]
+        if at is not None:
+            x = x[x.index + pd.Timedelta(minutes=1) <= at]
+        if len(x):
+            L["Today open"] = x.open.iloc[0]
+            f = x[x.index.time < dt.time(9, 30)]
+            if len(f) and (at is None or at.time() >= dt.time(9, 30)):
+                L["First-15 high"], L["First-15 low"] = f.high.max(), f.low.min()
+    return {k: float(v) for k, v in L.items()}
+
+
+def swing_levels(n1, day, at):
+    """Today's 5m swing highs/lows (2 bars each side), using bars finished 15+ minutes before `at`."""
+    x5 = completed(n1, 5, at)
+    x5 = x5[(x5.index.date == day) & (x5.index <= at - pd.Timedelta(minutes=16))]
+    h, l, out = x5.high.values, x5.low.values, []
+    for k in range(2, len(x5) - 2):
+        if h[k] == h[k - 2:k + 3].max():
+            out.append(float(h[k]))
+        if l[k] == l[k - 2:k + 3].min():
+            out.append(float(l[k]))
+    return out
+
+
+def fib_levels(daily, day, n=50):
+    """Fibonacci retracements of the last n days' swing (display only)."""
+    h = daily[daily.index.date < day].tail(n)
+    if len(h) < n:
+        return {}, None
+    hi, lo = float(h.high.max()), float(h.low.min())
+    up = h.high.idxmax() > h.low.idxmin()
+    return {f"Fib {r * 100:g}%": (hi - r * (hi - lo)) if up else (lo + r * (hi - lo))
+            for r in (.236, .382, .5, .618, .786)}, ("up" if up else "down", lo, hi)
+
+
+def bounce_high(n1, at):
+    x = n1[n1.index + pd.Timedelta(minutes=1) <= at]
+    return float(x.high.tail(16).max())
+
+
+def fvg_hit(n1, day, at, hi):
+    """Did the bounce high reach into an unfilled bearish 5m fair value gap from the last 3 days?"""
+    x5 = completed(n1, 5, at)
+    t, cut = at - pd.Timedelta(minutes=1), at - pd.Timedelta(minutes=16)
+    hh, ll = x5.high.values, x5.low.values
+    closes = n1.close
+    for k in range(2, len(x5)):
+        if not ll[k - 2] > hh[k]:
+            continue
+        bot, top, start = float(hh[k]), float(ll[k - 2]), x5.index[k]
+        ready = start + pd.Timedelta(minutes=5)
+        if top - bot < 3 or ready > cut or start.normalize() < pd.Timestamp(day) - pd.Timedelta(days=3):
+            continue
+        seg = closes[(closes.index >= ready) & (closes.index < cut)]
+        if (seg > top).any():
+            continue
+        if bot <= hi <= top + 5:
+            return bot, top
+    return None
+
+
+def nearest(levels, px):
+    above = sorted(((v - px, k, v) for k, v in levels.items() if v >= px))
+    below = sorted(((px - v, k, v) for k, v in levels.items() if v < px))
+    return (above[0] if above else None), (below[0] if below else None)
 
 
 def call_signal(n1, at):
@@ -179,7 +267,9 @@ class RegimeLive:
         self.day, self.pos, self.day_trades, self.day_net = day, None, [], 0.0
         self.losses, self.kind, self.pc, self.sma, self.announced = 0, None, None, None, False
         self.idx_kind, self.br, self.br_below, self.br_kind, self.choice = None, None, [], None, None
-        self.pending, self.put_done, self.last_1m, self.last_5m, self.login_nagged = None, False, None, None, False
+        self.pending, self.put_count, self.last_1m, self.last_5m, self.login_nagged = None, 0, None, None, False
+        self.dly, self.sma50, self.early_sent, self.trend_note_sent = None, None, False, False
+        self.f15_sent = False
 
     def _n1(self):
         n = self.now()
@@ -187,14 +277,18 @@ class RegimeLive:
 
     def _daily(self):
         n = self.now()
-        return self.kite.candles(S_NIFTY, n - dt.timedelta(days=60), n, interval="day")
+        x = self.kite.candles(S_NIFTY, n - dt.timedelta(days=110), n, interval="day")
+        return x[~x.index.duplicated(keep="last")]
 
     def ensure_day_type(self):
         """Index rule + stock-breadth rule. Agree -> that side. Disagree -> MIXED: you choose in Telegram."""
         if self.kind is None:
-            self.idx_kind, self.pc, self.sma = day_type(self._daily(), self.day, self.cfg)
+            self.dly = self._daily()
+            self.idx_kind, self.pc, self.sma = day_type(self.dly, self.day, self.cfg)
             if self.idx_kind is None:
                 return None
+            prev = self.dly[self.dly.index.date < self.day]
+            self.sma50 = float(prev.close.tail(50).mean()) if len(prev) >= 50 else None
             kind = self.idx_kind
             if C(self.cfg, "rg_use_breadth"):
                 self.br, self.br_below = breadth(self.kite, self.day)
@@ -229,9 +323,56 @@ class RegimeLive:
         return (S.hhmm(C(self.cfg, f"rg_{k}_first")), S.hhmm(C(self.cfg, f"rg_{k}_last")),
                 S.hhmm(C(self.cfg, f"rg_{k}_flat")))
 
+    def trend_block(self):
+        """PUT day but NIFTY still above its 50-day average -> puts skipped (filter rg_f_trend50)."""
+        return bool(self.kind == "PUT" and C(self.cfg, "rg_f_trend50") and self.sma50 and self.pc
+                    and self.pc > self.sma50)
+
     def can_trade(self):
         return (len(self.day_trades) < C(self.cfg, "rg_max_trades") and self.losses < C(self.cfg, "rg_max_losses")
-                and not (self.kind == "PUT" and self.put_done))
+                and not (self.kind == "PUT" and (self.put_count >= C(self.cfg, "rg_put_max") or self.trend_block())))
+
+    def put_filter(self, n1, at):
+        """Returns (ok, text). Level rejection + fair value gap filters."""
+        hi = bounce_high(n1, at)
+        notes = []
+        if C(self.cfg, "rg_f_levels"):
+            lv = list(day_levels(self.dly, self.day, n1, at).values()) + swing_levels(n1, self.day, at)
+            if lv:
+                d, v = min((abs(hi - v), v) for v in lv)
+                if d > C(self.cfg, "rg_level_pts"):
+                    return False, f"bounce high {hi:,.1f} was not near any level (nearest {v:,.1f}, {d:.0f} pts away)"
+                notes.append(f"bounce high {hi:,.1f} rejected at level {v:,.1f}")
+        if C(self.cfg, "rg_f_fvg"):
+            z = fvg_hit(n1, self.day, at, hi)
+            if z:
+                return False, f"bounce filled a bearish 5m fair value gap {z[0]:,.1f}-{z[1]:,.1f} (strong buyers)"
+        return True, "; ".join(notes)
+
+    def early_watch(self, n1, at):
+        """Alert only: early put setups, 09:35-10:30, once a day."""
+        if self.early_sent or not C(self.cfg, "rg_early_watch") or not (dt.time(9, 35) <= at.time() <= dt.time(10, 30)):
+            return
+        x = n1[(n1.index + pd.Timedelta(minutes=1) <= at) & (n1.index.date == self.day)]
+        if len(x) < 15:
+            return
+        last, op = float(x.close.iloc[-1]), float(x.open.iloc[0])
+        f = x[x.index.time < dt.time(9, 30)]
+        why = None
+        if len(f) and last < f.low.min() and bearish(completed(n1, 5, at).tail(200)):
+            why = f"NIFTY {last:,.1f} broke the first-15-min low {f.low.min():,.1f}; 5m bearish, 15m NOT yet confirmed."
+        elif self.pc and last < op and last < self.pc:
+            s = put_signal(n1, at, tfs=(3, 5))
+            if s:
+                why = f"failed rally on 1m with 3m/5m bearish (15m NOT yet), below today's open {op:,.1f} and yesterday's close {self.pc:,.1f}."
+        if not why:
+            return
+        self.early_sent = True
+        atm = S.atm_strike(last)
+        self.tg.send(f"\u26a0\ufe0f EARLY WATCH (not a bot trade) {at:%H:%M}\n{why}\n"
+                     f"Idea: ATM {atm} PE. If you act: max 10 lots, stop -10 pts, trail 8, exit by 10:45 if not working.\n"
+                     "Check first: most heavyweights red? lower highs on 5m? not already down 150+ pts in a straight line?\n"
+                     "History: early signals win only about half the time. Your decision.")
 
     def ltp(self, sym):
         """Option LTP by trading symbol (NFO)."""
@@ -271,14 +412,28 @@ class RegimeLive:
                 return
             self.announced = True
             self.tg.send(self.day_text() + "\nPaper trading only.", inline=self.choice_buttons() if self.kind == "MIXED" else None)
+            try:
+                self.tg.send(self.levels_block())
+            except Exception as e:
+                print("levels message failed:", e)
         if self.paused or t < dt.time(9, 16) or not (self.tradable() or self.pos):
             return
+        if t >= dt.time(9, 31) and not self.f15_sent:
+            self.f15_sent = True
+            try:
+                self.tg.send("First 15 minutes done - updated levels:\n" + self.levels_block())
+            except Exception as e:
+                print("levels message failed:", e)
         first, last, flat = self.window()
         minute = n.replace(second=0, microsecond=0)
         # ---- open position ----
         if self.pos:
             self.manage(n, minute, flat)
             return
+        if self.trend_block() and not self.trend_note_sent:
+            self.trend_note_sent = True
+            self.tg.send(f"PUT day, but NIFTY's close {self.pc:,.0f} is still ABOVE its 50-day average {self.sma50:,.0f} "
+                         "(uptrend dip) -> no put trades today (filter: below 50-day avg). Settings can turn it off.")
         if not (first <= t < last) or not self.can_trade():
             self.pending = None
             return
@@ -297,9 +452,18 @@ class RegimeLive:
             return
         if self.kind == "PUT" and self.last_1m != minute:
             self.last_1m = minute
-            sig = put_signal(self._n1(), pd.Timestamp(minute))
+            n1, at = self._n1(), pd.Timestamp(minute)
+            sig = put_signal(n1, at)
             if sig:
-                self.enter(sig, sig["spot"], n)
+                ok, note = self.put_filter(n1, at)
+                if ok:
+                    if note:
+                        sig["why"] += "; " + note
+                    self.enter(sig, sig["spot"], n)
+                else:
+                    self.tg.send(f"{minute:%H:%M} put signal SKIPPED by filter: {note}. No trade.")
+            else:
+                self.early_watch(n1, at)
         elif self.kind == "CALL" and minute.minute % 5 == 0 and self.last_5m != minute:
             self.last_5m = minute
             sig = call_signal(self._n1(), pd.Timestamp(minute))
@@ -323,7 +487,7 @@ class RegimeLive:
         self.pos = {"side": sig["side"], "symbol": o["symbol"], "entry": px, "qty": qty, "t_in": n,
                     "stop": px - C(self.cfg, "rg_stop_pts"), "peak": px, "dip_low": sig.get("dip_low"), "why": sig["why"]}
         if sig["side"] == "PE":
-            self.put_done = True
+            self.put_count += 1
         self.tg.send(f"PAPER BUY {lots} lots ({qty}) {o['symbol']} @ {px:.2f}  [{self.kind} day]\n"
                      f"Why: {sig['why']}\nStop {self.pos['stop']:.2f}, trail {C(self.cfg, 'rg_trail_pts')} pts "
                      f"once +{C(self.cfg, 'rg_trail_start')}.")
@@ -399,13 +563,45 @@ class RegimeLive:
             lines.append(f"2) Breadth: {self.br:.0f}% of top-20 weight above their 20-day average "
                          f"(PUT if below {C(self.cfg, 'rg_breadth_put')}%) -> {self.br_kind}"
                          + (f"\n   below: {', '.join(self.br_below[:8])}" if self.br_below else ""))
-        plan = {"PUT": "failed-rally ATM PE on 1m (first signal only)", "CALL": "ATM CE on dips (5m/15m)",
+        plan = {"PUT": f"failed-rally ATM PE on 1m (up to {C(self.cfg, 'rg_put_max')} a day, level/FVG filters "
+                       f"{'on' if C(self.cfg, 'rg_f_levels') or C(self.cfg, 'rg_f_fvg') else 'off'})", "CALL": "ATM CE on dips (5m/15m)",
                 "NONE": "no trades today (your choice)",
                 "MIXED": "the two rules DISAGREE - you decide: tap CALL day, PUT day or No trade. No trades until you choose"}
         head = {"MIXED": "Today: MIXED DAY", "NONE": "Today: NO TRADE"}.get(self.kind, f"Today: {self.kind} DAY")
         if self.choice:
             head += " (your choice)"
+        if self.sma50:
+            lines.append(f"3) 50-day average {self.sma50:,.0f}: close is {'below' if self.pc < self.sma50 else 'ABOVE'}"
+                         + (" -> puts skipped today (filter)" if self.trend_block() else ""))
         return head + "\n" + "\n".join(lines) + f"\nPlan: {plan[self.kind]}."
+
+    def levels_block(self, spot=None):
+        if self.dly is None:
+            self.ensure_day_type()
+        n1 = None
+        try:
+            n1 = self._n1()
+        except Exception:
+            pass
+        lv = day_levels(self.dly, self.day, n1)
+        fib, sw = fib_levels(self.dly, self.day)
+        spot = spot or self.spot()
+        rows = sorted({**lv, **fib}.items(), key=lambda kv: -kv[1])
+        out = [f"Levels {self.day:%d-%b}" + (f" | NIFTY {spot:,.1f}" if spot else "")]
+        for k, v in rows:
+            mark = ""
+            if spot:
+                mark = f"  ({v - spot:+.0f})"
+            out.append(f" {v:>9,.1f}  {k}{mark}")
+        if sw:
+            out.append(f"Fib from 50-day swing {sw[0]}: {sw[1]:,.0f} -> {sw[2]:,.0f} (display only)")
+        if spot:
+            a, b = nearest(lv, spot)
+            if a:
+                out.append(f"Nearest resistance: {a[1]} {a[2]:,.1f} (+{a[0]:.0f})")
+            if b:
+                out.append(f"Nearest support: {b[1]} {b[2]:,.1f} (-{b[0]:.0f})")
+        return "\n".join(out)
 
     def signal_text(self):
         n = pd.Timestamp(self.now().replace(second=0, microsecond=0))
@@ -433,10 +629,14 @@ class RegimeLive:
         return "\n".join(lines)
 
     def levels_text(self):
+        try:
+            txt = self.levels_block()
+        except Exception as e:
+            txt = f"Levels not available ({e}). Logged in?"
         if not self.pos:
-            return "No open position.\n" + self.day_text()
+            return txt
         p = self.pos
-        return f"OPEN {p['symbol']} {p['qty']} @ {p['entry']:.2f} | stop {p['stop']:.2f} | best {p['peak']:.2f}"
+        return f"OPEN {p['symbol']} {p['qty']} @ {p['entry']:.2f} | stop {p['stop']:.2f} | best {p['peak']:.2f}\n\n" + txt
 
 
 S_NIFTY = 256265

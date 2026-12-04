@@ -50,5 +50,11 @@
   "rg_sma_days": 20,
   "rg_slippage": 0.5,
   "rg_use_breadth": true,
-  "rg_breadth_put": 50
+  "rg_breadth_put": 50,
+  "rg_put_max": 2,
+  "rg_f_trend50": true,
+  "rg_f_levels": true,
+  "rg_level_pts": 20,
+  "rg_f_fvg": true,
+  "rg_early_watch": true
 }
