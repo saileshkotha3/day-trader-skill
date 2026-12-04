@@ -57,5 +57,8 @@
   "rg_level_pts": 20,
   "rg_f_fvg": true,
   "rg_early_watch": true,
-  "rg_call_trades": false
+  "rg_call_trades": false,
+  "sw_auto_scan": true,
+  "sw_scan_time": "15:50",
+  "sw_risk_pct": 1.0
 }

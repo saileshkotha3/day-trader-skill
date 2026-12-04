@@ -1,0 +1,458 @@
+#!/usr/bin/env python3
+"""Stock swing desk for TradeBot: Monthly -> Weekly -> Daily filters + VCP + breakout. Paper only, never orders.
+
+  python stock_swing.py scan    evening scan: watchlist, today's breakouts, swing paper positions -> Telegram
+  python stock_swing.py test    8-year layer-by-layer backtest -> Telegram summary + Excel   (about 5 minutes)
+Telegram: /swing (scan now), /swingtest (backtest). The bot also runs the scan by itself after the close
+(config: sw_auto_scan, sw_scan_time). Needs today's Kite login.
+
+LAYERS (only COMPLETED weeks/months are used -> no look-ahead)
+  M  monthly : RSI14 > 55 and close > 10-month SMA
+  W  weekly  : RSI14 > 55, ADX14 > 20 with +DI > -DI, close > 30-week SMA
+  D  daily   : C > SMA50 > SMA150 > SMA200, SMA200 rising (20 days), C >= 75% of 52w high, >= 130% of 52w low, RSI14 > 50
+  V  VCP     : ranges of days -40..-21 > -20..-11 > -10..-1, last range <= 10%, 10-day volume < 50-day volume
+ENTRY  : close > highest high of the previous 20 days on volume >= 1.5 x 50-day average
+EXIT   : stop = lowest low of the 10 days before entry (never more than 8% below); after day 5 a close below the
+         21-day EMA; time stop 40 trading days. Charges 0.25% round trip.
+PAPER  : rule "breakout + VCP + Daily" (best in the 2018-2026 test). Size = sw_risk_pct of capital at risk to the stop.
+Universe: today's NIFTY 200 list (survivorship bias in the backtest: compare with the baseline row).
+"""
+import collections
+import csv
+import datetime as dt
+import io
+import json
+import math
+import os
+import statistics as st
+import sys
+import time
+
+import requests
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from backtest import load_cfg  # noqa: E402
+from kite_io import Kite  # noqa: E402
+
+DATA = os.path.join(HERE, "data")
+CACHE = os.path.join(DATA, "swing_cache")
+LEDGER = os.path.join(DATA, "swing_paper.json")
+CLOSED_CSV = os.path.join(DATA, "swing_paper_trades.csv")
+LOCK = os.path.join(DATA, "swing.lock")
+LIST_URL = "https://www.niftyindices.com/IndexConstituent/ind_nifty200list.csv"
+COST = 0.25
+FALLBACK = ("RELIANCE HDFCBANK ICICIBANK INFY TCS BHARTIARTL ITC LT SBIN AXISBANK KOTAKBANK HINDUNILVR BAJFINANCE M&M "
+            "MARUTI SUNPHARMA HCLTECH NTPC TATASTEEL POWERGRID ULTRACEMCO TITAN ONGC ADANIPORTS ASIANPAINT JSWSTEEL "
+            "BAJAJFINSV COALINDIA NESTLEIND GRASIM TECHM HINDALCO WIPRO SBILIFE HDFCLIFE CIPLA DRREDDY EICHERMOT TRENT "
+            "BEL APOLLOHOSP HEROMOTOCO TATACONSUM SHRIRAMFIN INDUSINDBK BAJAJ-AUTO ETERNAL BHEL GLENMARK AUROPHARMA "
+            "INDHOTEL CGPOWER CUMMINSIND BHARATFORG IDFCFIRSTB DMART PIIND TATAPOWER TIINDIA BRITANNIA HAL COFORGE "
+            "PERSISTENT").split()
+
+
+# ---------------- indicators ----------------
+def sma(x, n):
+    o, s = [None] * len(x), 0.0
+    for i, v in enumerate(x):
+        s += v
+        if i >= n:
+            s -= x[i - n]
+        if i >= n - 1:
+            o[i] = s / n
+    return o
+
+
+def ema(x, n):
+    o, k, e = [None] * len(x), 2 / (n + 1), None
+    for i, v in enumerate(x):
+        e = v if e is None else e + k * (v - e)
+        o[i] = e if i >= n - 1 else None
+    return o
+
+
+def rsi(c, n=14):
+    o = [None] * len(c)
+    if len(c) <= n:
+        return o
+    ag = sum(max(c[j] - c[j - 1], 0) for j in range(1, n + 1)) / n
+    al = sum(max(c[j - 1] - c[j], 0) for j in range(1, n + 1)) / n
+    for i in range(n, len(c)):
+        if i > n:
+            ag = (ag * (n - 1) + max(c[i] - c[i - 1], 0)) / n
+            al = (al * (n - 1) + max(c[i - 1] - c[i], 0)) / n
+        o[i] = 100 if al == 0 else 100 - 100 / (1 + ag / al)
+    return o
+
+
+def adx(h, l, c, n=14):
+    N = len(c)
+    pdi, mdi, ad = [None] * N, [None] * N, [None] * N
+    if N <= n + 1:
+        return ad, pdi, mdi
+    tr, pdm, mdm = [0.0] * N, [0.0] * N, [0.0] * N
+    for i in range(1, N):
+        up, dn = h[i] - h[i - 1], l[i - 1] - l[i]
+        pdm[i] = up if up > dn and up > 0 else 0
+        mdm[i] = dn if dn > up and dn > 0 else 0
+        tr[i] = max(h[i] - l[i], abs(h[i] - c[i - 1]), abs(l[i] - c[i - 1]))
+    atr, sp, sm = sum(tr[1:n + 1]), sum(pdm[1:n + 1]), sum(mdm[1:n + 1])
+    dxs = []
+    for i in range(n, N):
+        if i > n:
+            atr, sp, sm = atr - atr / n + tr[i], sp - sp / n + pdm[i], sm - sm / n + mdm[i]
+        if atr == 0:
+            continue
+        pdi[i], mdi[i] = 100 * sp / atr, 100 * sm / atr
+        dxs.append(0 if pdi[i] + mdi[i] == 0 else 100 * abs(pdi[i] - mdi[i]) / (pdi[i] + mdi[i]))
+        if len(dxs) == n:
+            ad[i] = sum(dxs) / n
+        elif len(dxs) > n and ad[i - 1] is not None:
+            ad[i] = (ad[i - 1] * (n - 1) + dxs[-1]) / n
+    return ad, pdi, mdi
+
+
+def _resample(B, key):
+    g = collections.OrderedDict()
+    for i, b in enumerate(B):
+        g.setdefault(key(b["d"]), []).append(i)
+    keys, H, L, C = list(g.keys()), [], [], []
+    for ix in g.values():
+        H.append(max(B[j]["h"] for j in ix))
+        L.append(min(B[j]["l"] for j in ix))
+        C.append(B[ix[-1]]["c"])
+    return keys, H, L, C
+
+
+def features(B):
+    """B: list of dict(d,o,h,l,c,v). Returns per-bar flags and helpers."""
+    n = len(B)
+    H, L, C, V = [b["h"] for b in B], [b["l"] for b in B], [b["c"] for b in B], [b["v"] for b in B]
+    f = dict(s50=sma(C, 50), s150=sma(C, 150), s200=sma(C, 200), e21=ema(C, 21), rsi=rsi(C), v50=sma(V, 50), v10=sma(V, 10))
+    wk = lambda d: dt.date.fromisoformat(d).isocalendar()[:2]
+    mo = lambda d: d[:7]
+    wK, wH, wL, wC = _resample(B, wk)
+    mK, _, _, mC = _resample(B, mo)
+    w_rsi, (w_adx, w_pdi, w_mdi), w_s30 = rsi(wC), adx(wH, wL, wC), sma(wC, 30)
+    m_rsi, m_s10 = rsi(mC), sma(mC, 10)
+    wpos, mpos = {k: i for i, k in enumerate(wK)}, {k: i for i, k in enumerate(mK)}
+    M, W, D, VC, E = [False] * n, [False] * n, [False] * n, [False] * n, [False] * n
+    rng = lambda a, b: (max(H[a:b]) - min(L[a:b])) / max(H[a:b])
+    for i, b in enumerate(B):
+        j = wpos[wk(b["d"])] - 1
+        if j >= 0 and None not in (w_rsi[j], w_adx[j], w_s30[j], w_pdi[j]):
+            W[i] = w_rsi[j] > 55 and w_adx[j] > 20 and w_pdi[j] > w_mdi[j] and wC[j] > w_s30[j]
+        k = mpos[mo(b["d"])] - 1
+        if k >= 0 and None not in (m_rsi[k], m_s10[k]):
+            M[i] = m_rsi[k] > 55 and mC[k] > m_s10[k]
+        if i < 260:
+            continue
+        s50, s150, s200 = f["s50"][i], f["s150"][i], f["s200"][i]
+        hi52, lo52 = max(H[i - 251:i + 1]), min(L[i - 251:i + 1])
+        D[i] = (None not in (s50, s150, s200, f["s200"][i - 20], f["rsi"][i]) and C[i] > s50 > s150 > s200
+                and s200 > f["s200"][i - 20] and C[i] >= 0.75 * hi52 and C[i] >= 1.3 * lo52 and f["rsi"][i] > 50)
+        VC[i] = (rng(i - 40, i - 20) > rng(i - 20, i - 10) > rng(i - 10, i) and rng(i - 10, i) <= 0.10
+                 and f["v10"][i - 1] is not None and f["v10"][i - 1] < f["v50"][i - 1])
+        E[i] = f["v50"][i] is not None and C[i] > max(H[i - 20:i]) and V[i] >= 1.5 * f["v50"][i]
+    return dict(f=f, M=M, W=W, D=D, V=VC, E=E, rng=rng)
+
+
+def initial_stop(B, i):
+    return max(min(b["l"] for b in B[i - 10:i]), B[i]["c"] * 0.92)
+
+
+def sim_trade(B, f, i):
+    entry, stop = B[i]["c"], initial_stop(B, i)
+    for j in range(i + 1, min(i + 41, len(B))):
+        if B[j]["l"] <= stop:
+            return j, min(B[j]["o"], stop), "stop"
+        if j - i > 5 and f["e21"][j] is not None and B[j]["c"] < f["e21"][j]:
+            return j, B[j]["c"], "below 21-EMA"
+    j = min(i + 40, len(B) - 1)
+    return (j, B[j]["c"], "40 days") if j - i >= 40 else (None, None, None)
+
+
+# ---------------- data ----------------
+def universe(kite):
+    try:
+        r = requests.get(LIST_URL, headers={"User-Agent": "Mozilla/5.0"}, timeout=30)
+        r.raise_for_status()
+        rows = list(csv.DictReader(io.StringIO(r.text)))
+        syms = [x["Symbol"].strip() for x in rows if x.get("Symbol")]
+    except Exception as e:
+        print("NIFTY 200 list download failed, using built-in list:", e)
+        syms = FALLBACK
+    tok = {i["tradingsymbol"]: i["instrument_token"] for i in kite.kc.instruments("NSE")}
+    return [(s, int(tok[s])) for s in syms if s in tok]
+
+
+def daily(kite, sym, token, start):
+    """Daily OHLCV from start to today, cached in data/swing_cache (only new days are downloaded)."""
+    os.makedirs(CACHE, exist_ok=True)
+    path = os.path.join(CACHE, sym.replace("&", "_") + ".json")
+    bars = []
+    try:
+        with open(path) as fh:
+            bars = json.load(fh)
+    except (OSError, ValueError):
+        pass
+    today = dt.date.today()
+    if not bars or bars[0]["d"] > (start + dt.timedelta(days=10)).isoformat():
+        bars, s = [], start
+    else:
+        s = dt.date.fromisoformat(bars[-1]["d"]) - dt.timedelta(days=5)
+        bars = [b for b in bars if b["d"] < s.isoformat()]
+    while s <= today:
+        e = min(s + dt.timedelta(days=1900), today)
+        for b in kite.kc.historical_data(token, s, e, "day"):
+            d = b["date"].date() if hasattr(b["date"], "date") else dt.date.fromisoformat(str(b["date"])[:10])
+            if d.weekday() < 5:  # skip Muhurat (weekend) sessions
+                bars.append(dict(d=d.isoformat(), o=b["open"], h=b["high"], l=b["low"], c=b["close"], v=b["volume"]))
+        s = e + dt.timedelta(days=1)
+        time.sleep(0.35)
+    seen, out = set(), []
+    for b in sorted(bars, key=lambda x: x["d"]):
+        if b["d"] not in seen:
+            seen.add(b["d"])
+            out.append(b)
+    with open(path, "w") as fh:
+        json.dump(out, fh)
+    return [b for b in out if b["d"] >= start.isoformat()]
+
+
+def load_all(kite, years, log=print):
+    start = dt.date.today() - dt.timedelta(days=int(years * 365.25) + 30)
+    syms = universe(kite)
+    log(f"{len(syms)} stocks, {years} years of daily data...")
+    data = {}
+    for n, (s, t) in enumerate(syms, 1):
+        try:
+            B = daily(kite, s, t, start)
+            if len(B) >= 300:
+                data[s] = B
+        except Exception as e:
+            print("  skip", s, e)
+        if n % 50 == 0:
+            log(f"  {n}/{len(syms)}")
+    return data
+
+
+# ---------------- Telegram ----------------
+def tg_send(cfg, text, files=()):
+    api = f"https://api.telegram.org/bot{cfg['telegram_bot_token']}"
+    for chat in cfg.get("telegram_chat_ids", []):
+        if not int(chat):
+            continue
+        try:
+            for i in range(0, len(text), 4000):
+                requests.post(api + "/sendMessage", data={"chat_id": chat, "text": text[i:i + 4000],
+                                                          "disable_web_page_preview": True}, timeout=15)
+            for p in files:
+                with open(p, "rb") as fh:
+                    requests.post(api + "/sendDocument", data={"chat_id": chat}, files={"document": fh}, timeout=60)
+        except Exception as e:
+            print("Telegram send failed:", e)
+
+
+# ---------------- backtest ----------------
+VARIANTS = [
+    ("0 baseline (every 10th day)", lambda F, i: i % 10 == 0),
+    ("1 breakout only", lambda F, i: F["E"][i]),
+    ("2 breakout + Daily", lambda F, i: F["E"][i] and F["D"][i]),
+    ("3 breakout + D + Weekly", lambda F, i: F["E"][i] and F["D"][i] and F["W"][i]),
+    ("4 breakout + D + W + Monthly", lambda F, i: F["E"][i] and F["D"][i] and F["W"][i] and F["M"][i]),
+    ("5 breakout + VCP", lambda F, i: F["E"][i] and F["V"][i]),
+    ("6 breakout + VCP + Daily  [PAPER RULE]", lambda F, i: F["E"][i] and F["V"][i] and F["D"][i]),
+    ("7 FULL: VCP + D + W + M", lambda F, i: F["E"][i] and F["V"][i] and F["D"][i] and F["W"][i] and F["M"][i]),
+]
+
+
+def run_test(cfg, kite, years=8):
+    data = load_all(kite, years)
+    feats = {s: features(B) for s, B in data.items()}
+    rows = []
+    for name, cond in VARIANTS:
+        for s, B in data.items():
+            F, i = feats[s], 260
+            while i < len(B) - 1:
+                if cond(F, i):
+                    j, px, why = sim_trade(B, F["f"], i)
+                    if j is None:
+                        break
+                    rows.append(dict(variant=name, stock=s, entry_date=B[i]["d"], exit_date=B[j]["d"], entry=B[i]["c"],
+                                     exit=round(px, 2), days=j - i, exit_why=why, ret_pct=round(100 * (px / B[i]["c"] - 1) - COST, 2)))
+                    i = j + 1
+                else:
+                    i += 1
+    lines, by_year = [], []
+    for name, _ in VARIANTS:
+        r = [x["ret_pct"] for x in rows if x["variant"] == name]
+        if not r:
+            continue
+        w, l = [x for x in r if x > 0], [x for x in r if x <= 0]
+        days = st.mean(x["days"] for x in rows if x["variant"] == name)
+        pf = sum(w) / -sum(l) if l and sum(l) else float("nan")
+        lines.append(f"{name}: {len(r)} tr, win {100*len(w)/len(r):.0f}%, avg {st.mean(r):+.2f}%, PF {pf:.2f}, "
+                     f"{days:.0f} days, {st.mean(r)/days:+.3f}%/day")
+        yrs = collections.defaultdict(list)
+        for x in rows:
+            if x["variant"] == name:
+                yrs[x["entry_date"][:4]].append(x["ret_pct"])
+        by_year.append(dict(variant=name, **{y: round(st.mean(v), 2) for y, v in sorted(yrs.items())}))
+    out = os.path.join(DATA, "stock_swing_test.xlsx")
+    try:
+        import pandas as pd
+        with pd.ExcelWriter(out) as xw:
+            pd.DataFrame(by_year).to_excel(xw, sheet_name="By year", index=False)
+            pd.DataFrame(rows).to_excel(xw, sheet_name="All trades", index=False)
+        files = [out]
+    except Exception as e:
+        print("Excel not written:", e)
+        files = []
+    paper = next(x for x in by_year if "PAPER" in x["variant"])
+    text = (f"Stock swing test: NIFTY 200 (today's list), {years} years, {len(data)} stocks\n"
+            "Entry: close > 20-day high on 1.5x volume. Exit: 10-day-low stop (max 8%), close < 21-EMA after day 5, "
+            "40 days. 0.25% charges.\n\n" + "\n".join(lines)
+            + "\n\nPaper rule by year (avg %/trade): " + ", ".join(f"{k} {v:+.2f}" for k, v in paper.items() if k != "variant")
+            + "\n\nCompare each row with row 0 (%/day held). Survivorship bias: stocks that left the index are missing.")
+    return text, files
+
+
+# ---------------- evening scan + paper ledger ----------------
+def load_ledger():
+    try:
+        with open(LEDGER) as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {"open": [], "last_date": None}
+
+
+def save_ledger(L):
+    with open(LEDGER, "w") as fh:
+        json.dump(L, fh, indent=1)
+
+
+def update_paper(cfg, data, feats, L, day):
+    """Manage open paper positions with the same exits as the backtest, then open today's breakouts."""
+    msgs, closed = [], []
+    for p in list(L["open"]):
+        B = data.get(p["stock"])
+        if not B:
+            continue
+        F = feats[p["stock"]]["f"]
+        idx = {b["d"]: k for k, b in enumerate(B)}
+        i = idx.get(p["entry_date"])
+        if i is None:
+            continue
+        for j in range(i + p.get("checked", 0) + 1, len(B)):
+            b, why, px = B[j], None, None
+            if b["l"] <= p["stop"]:
+                why, px = "stop", min(b["o"], p["stop"])
+            elif j - i > 5 and F["e21"][j] is not None and b["c"] < F["e21"][j]:
+                why, px = "close below 21-EMA", b["c"]
+            elif j - i >= 40:
+                why, px = "40 days", b["c"]
+            p["checked"] = j - i
+            if why:
+                ret = 100 * (px / p["entry"] - 1) - COST
+                pnl = p["qty"] * (px - p["entry"]) - p["qty"] * p["entry"] * COST / 100
+                closed.append(dict(p, exit_date=b["d"], exit=round(px, 2), exit_why=why, ret_pct=round(ret, 2), pnl=round(pnl)))
+                msgs.append(f"PAPER SELL {p['qty']} {p['stock']} @ {px:.2f} ({why}) {ret:+.2f}%, Rs {pnl:+,.0f}")
+                L["open"].remove(p)
+                break
+    if closed:
+        new = not os.path.exists(CLOSED_CSV)
+        with open(CLOSED_CSV, "a", newline="") as fh:
+            w = csv.DictWriter(fh, ["stock", "entry_date", "entry", "stop", "qty", "exit_date", "exit", "exit_why", "ret_pct", "pnl"],
+                               extrasaction="ignore")
+            if new:
+                w.writeheader()
+            w.writerows(closed)
+    held = {p["stock"] for p in L["open"]}
+    cap, risk = cfg.get("capital", 100000), cfg.get("sw_risk_pct", 1.0)
+    for s, B in data.items():
+        F, i = feats[s], len(B) - 1
+        if B[i]["d"] != day or s in held or not (F["E"][i] and F["V"][i] and F["D"][i]):
+            continue
+        entry, stop = B[i]["c"], initial_stop(B, i)
+        qty = max(1, min(int(cap * risk / 100 / max(entry - stop, 0.01)), int(cap * 0.25 / entry)))
+        L["open"].append(dict(stock=s, entry_date=day, entry=entry, stop=round(stop, 2), qty=qty, checked=0))
+        msgs.append(f"PAPER BUY {qty} {s} @ {entry:.2f} (breakout + VCP + Daily). Stop {stop:.2f} "
+                    f"({100*(1-stop/entry):.1f}%), risk Rs {qty*(entry-stop):,.0f}. Exit: stop / close < 21-EMA after day 5 / 40 days")
+    return msgs
+
+
+def run_scan(cfg, kite):
+    data = load_all(kite, 2.5)
+    feats = {s: features(B) for s, B in data.items()}
+    day = max(B[-1]["d"] for B in data.values())
+    watch, breakouts = [], []
+    for s, B in data.items():
+        F, i = feats[s], len(B) - 1
+        if B[i]["d"] != day:
+            continue
+        if F["E"][i] and F["D"][i]:
+            breakouts.append(f"{s} {B[i]['c']:.2f}" + (" VCP" if F["V"][i] else "") + (" W" if F["W"][i] else "") + (" M" if F["M"][i] else ""))
+        if F["M"][i] and F["W"][i] and F["D"][i]:
+            rng = F["rng"]
+            vcp = rng(i - 39, i - 19) > rng(i - 19, i - 9) > rng(i - 9, i + 1) and rng(i - 9, i + 1) <= 0.10
+            pivot = max(b["h"] for b in B[i - 19:i + 1])
+            stop = max(min(b["l"] for b in B[i - 9:i + 1]), pivot * 0.92)
+            v = F["f"]["v10"][i] / F["f"]["v50"][i]
+            watch.append((not vcp, pivot / B[i]["c"] - 1, f"{'VCP ' if vcp else ''}{s}: {B[i]['c']:.2f}, buy above {pivot:.2f} "
+                          f"({100*(pivot/B[i]['c']-1):+.1f}%) on 1.5x vol, stop {stop:.2f}, vol 10/50 {v:.2f}"))
+    watch.sort()
+    L = load_ledger()
+    msgs = update_paper(cfg, data, feats, L, day) if L.get("last_date") != day else ["(paper ledger already updated for today)"]
+    L["last_date"] = day
+    save_ledger(L)
+    opens = []
+    for p in L["open"]:
+        last = data.get(p["stock"], [{}])[-1].get("c", p["entry"])
+        opens.append(f"{p['stock']} {p['qty']} @ {p['entry']:.2f} -> {last:.2f} ({100*(last/p['entry']-1):+.1f}%), stop {p['stop']:.2f}, day {p['checked']}")
+    tot = []
+    try:
+        with open(CLOSED_CSV) as fh:
+            tot = [float(r["pnl"]) for r in csv.DictReader(fh)]
+    except OSError:
+        pass
+    text = (f"Stock swing scan {day} ({len(data)} NIFTY 200 stocks). Paper only.\n\n"
+            f"Breakouts today (close > 20-day high, 1.5x vol, Daily trend OK): {len(breakouts)}\n"
+            + ("\n".join(breakouts) if breakouts else "none")
+            + f"\n\nWatchlist (Monthly + Weekly + Daily pass): {len(watch)}\n" + "\n".join(w[2] for w in watch[:20])
+            + "\n\nPaper actions:\n" + ("\n".join(msgs) if msgs else "none")
+            + f"\n\nOpen swing paper positions: {len(opens)}\n" + ("\n".join(opens) if opens else "none")
+            + (f"\n\nClosed swing paper trades: {len(tot)}, total Rs {sum(tot):+,.0f}" if tot else ""))
+    return text
+
+
+def main():
+    mode = sys.argv[1] if len(sys.argv) > 1 else "scan"
+    cfg = load_cfg()
+    os.makedirs(DATA, exist_ok=True)
+    if os.path.exists(LOCK) and time.time() - os.path.getmtime(LOCK) < 3600:
+        print("Another stock_swing run is in progress.")
+        return
+    open(LOCK, "w").close()
+    try:
+        kite = Kite(cfg)
+        if not kite.logged_in():
+            tg_send(cfg, "Stock swing: Kite not logged in - send /login, then /swing.")
+            return
+        if mode == "test":
+            text, files = run_test(cfg, kite)
+        else:
+            text, files = run_scan(cfg, kite), []
+        print(text)
+        tg_send(cfg, text, files)
+    except Exception as e:
+        print("stock_swing failed:", e)
+        tg_send(cfg, f"Stock swing {mode} failed: {type(e).__name__}: {e}")
+    finally:
+        try:
+            os.remove(LOCK)
+        except OSError:
+            pass
+
+
+if __name__ == "__main__":
+    main()

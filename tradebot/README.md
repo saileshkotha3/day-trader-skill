@@ -22,6 +22,19 @@ Paper trading only. It never places an order. Not investment advice.
 | Max 5 trades a day; stop for the day at -4.5% of capital (Rs 4,500) | `max_trades_per_day`, `daily_loss_pct` |
 | Charges at 2026 rates (STT 0.15% sell, NSE 0.03553%, GST, stamp, Rs 20/order) + 0.5 slippage | `slippage` |
 
+## Stock swing desk (stock_swing.py)
+Daily swing trades in NIFTY 200 stocks, paper only (delivery-style, held days to weeks). Reports go to the same Telegram chat.
+- **Evening scan** runs by itself after the close (`sw_auto_scan` true, `sw_scan_time` 15:50) or on demand with **/swing**:
+  today's breakouts, the watchlist (stocks passing Monthly + Weekly + Daily filters, VCP first, with buy-above pivot and stop),
+  swing paper buys/sells and open positions. Ledger: `data/swing_paper.json`, closed trades: `data/swing_paper_trades.csv`.
+- **/swingtest** (or `stock_swing_test.bat`): 8-year backtest layer by layer, Telegram summary + `data/stock_swing_test.xlsx`.
+- Layers: Monthly RSI>55 & >10-month SMA | Weekly RSI>55, ADX>20, +DI>-DI, >30-week SMA | Daily Minervini trend template +
+  RSI>50 | VCP (3 shrinking ranges, last <=10%, volume dry-up). Entry: close > 20-day high on 1.5x volume.
+  Exit: 10-day-low stop (max 8%), close below 21-EMA after day 5, or 40 days. 0.25% charges.
+- Paper rule = breakout + VCP + Daily (best in the 2018-2026 test; weak in 2025-26). Size: `sw_risk_pct` (1%) of `capital`
+  at risk to the stop, max 25% of capital per stock.
+- Data is cached in `data/swing_cache/`, so after the first run only new days are downloaded.
+
 ## One-time setup (about 20 minutes)
 1. **Python 3.10+** on your PC. In this folder: `pip install -r requirements.txt`
 2. **Telegram bot**: in Telegram open **@BotFather** -> `/newbot` -> copy the token.
@@ -51,6 +64,7 @@ useful for the Kite login redirect from your phone (step 3), or to SSH into the 
 - `backtest.py`: date-range backtest (`python backtest.py 2026-11-20 2026-11-27` also works without Telegram)
 - `kite_io.py`: Kite Connect login, instruments, candles, LTP
 - `review.py`: virtual statement scorecard
+- `stock_swing.py`: stock swing scan, swing paper ledger and backtest (/swing, /swingtest)
 - `data/`: paper_trades.csv, statements, backtest Excel files, today's Kite token
 
 ## Known limits

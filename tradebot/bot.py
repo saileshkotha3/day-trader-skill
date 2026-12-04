@@ -17,6 +17,9 @@ Telegram commands (only from chat ids listed in config.json):
   /hours            pick trading hours with buttons (button Hours)
   /set name value   change a setting, e.g. /set max_lots 5  (saved, active at once)
   send a .csv       your virtual-trade statement -> daily review scorecard
+  /swing            stock swing scan now: NIFTY 200 watchlist, breakouts, swing paper positions
+  /swingtest        stock swing backtest (8 years, layer by layer), sends the Excel (~5 min)
+  (the swing scan also runs by itself after the close: settings sw_auto_scan, sw_scan_time)
 Paper trading only: this program never places an order.
 """
 import csv
@@ -74,7 +77,8 @@ class Telegram:
                 ("login", "Kite sign-in link"), ("token", "Finish login: /token <page address>"),
                 ("config", "Show settings"), ("set", "Change a setting: /set name value"),
                 ("backtest", "Backtest: /backtest 2026-11-24 2026-11-27"), ("pause", "Pause live paper trading"),
-                ("resume", "Resume live paper trading"), ("help", "All commands"), ("hours", "Pick trading hours")]
+                ("resume", "Resume live paper trading"), ("help", "All commands"), ("hours", "Pick trading hours"),
+                ("swing", "Stock swing scan + paper positions"), ("swingtest", "Stock swing backtest (8 years)")]
 
     def send(self, text, chat=None, keyboard=False, inline=None):
         for c in ([chat] if chat else self.chats):
@@ -430,6 +434,8 @@ def handle(m, cfg, kite, tg, live):
             tg.send(f"Could not check: {e}. Logged in? Send /login.", chat)
     elif cmd == "/status":
         tg.send(("Kite: logged in" if kite.logged_in() else "Kite: NOT logged in (/login)") + "\n" + live.status(), chat)
+    elif cmd in ("/swing", "/swingtest"):
+        tg.send(run_swing("test" if cmd == "/swingtest" else "scan"), chat)
     elif cmd == "/config":
         tg.send(f"Settings - tap one to change it. Lots per trade now: {S.lots_for(cfg)}", chat, inline=settings_menu(cfg))
     elif cmd == "/set":
@@ -457,8 +463,42 @@ def handle(m, cfg, kite, tg, live):
 
 BUTTONS = {"today": "/today", "start": "/resume", "stop": "/pause", "status": "/status", "settings": "/config",
            "login": "/login", "levels": "/levels", "signal": "/signal", "backtest": "/backtest",
-           "help": "/help", "menu": "/help", "hours": "/hours", "ok": "/ok", "paper": "/status"}
+           "help": "/help", "menu": "/help", "hours": "/hours", "ok": "/ok", "paper": "/status",
+           "swing": "/swing", "swingtest": "/swingtest"}
 ALIASES = {"/paper": "/status", "/settings": "/config", "/stop": "/pause", "/menu": "/help"}
+
+def run_swing(mode):
+    """Start stock_swing.py in the background (it sends its own Telegram report)."""
+    if os.path.exists(os.path.join(DATA, "swing.lock")) and \
+            time.time() - os.path.getmtime(os.path.join(DATA, "swing.lock")) < 3600:
+        return "A stock swing run is already in progress. The report will arrive here."
+    log = open(os.path.join(DATA, "swing.log"), "a", encoding="utf-8")
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    subprocess.Popen([sys.executable, os.path.join(HERE, "stock_swing.py"), mode], cwd=HERE,
+                     stdout=log, stderr=log, creationflags=flags)
+    return ("Stock swing backtest started (about 5 minutes). Results and Excel will arrive here."
+            if mode == "test" else "Stock swing scan started (1-2 minutes). Report will arrive here.")
+
+
+def swing_auto(cfg, kite, tg, state):
+    """Once per weekday after sw_scan_time: run the evening swing scan (needs Kite login)."""
+    if not cfg.get("sw_auto_scan", True):
+        return
+    n = now()
+    if n.weekday() >= 5 or state.get("day") == n.date():
+        return
+    try:
+        at = S.hhmm(cfg.get("sw_scan_time", "15:50"))
+    except Exception:
+        at = dt.time(15, 50)
+    if n.time() < at or n.time() > dt.time(23, 0):
+        return
+    state["day"] = n.date()
+    if kite.logged_in():
+        run_swing("scan")
+    else:
+        tg.send("Stock swing evening scan skipped: Kite not logged in. Send /login, then /swing.")
+
 
 SECRET_KEYS = {"telegram_bot_token", "telegram_chat_ids", "kite_api_key", "kite_api_secret", "kite_redirect_port"}
 
@@ -489,7 +529,7 @@ def set_config(cfg, args):
             new = float(raw)
         else:
             new = raw
-            if key in ("first_entry", "last_entry", "flat_by"):
+            if key in ("first_entry", "last_entry", "flat_by", "sw_scan_time"):
                 S.hhmm(new)  # raises if not HH:MM
         if isinstance(new, (int, float)) and not isinstance(new, bool) and new < 0:
             raise ValueError("must not be negative")
@@ -549,6 +589,9 @@ MENU = [
     ("\U0001f522 Max trades a day", "max_trades_per_day", [(2, "2"), (3, "3"), (5, "5"), (8, "8"), (10, "10")]),
     ("\U0001f6a8 Daily loss limit %", "daily_loss_pct", [(2.0, "2%"), (3.0, "3%"), (4.5, "4.5%"), (6.0, "6%"), (10.0, "10%")]),
     ("\U0001f514 Signal alerts", "send_signal_alerts", [(True, "On"), (False, "Off")]),
+    ("\U0001f4c8 Stock swing evening scan", "sw_auto_scan", [(True, "On"), (False, "Off")]),
+    ("\u23f0 Stock swing scan time", "sw_scan_time", [("15:45", "15:45"), ("15:50", "15:50"), ("16:30", "16:30"), ("18:00", "18:00")]),
+    ("\u2696\ufe0f Stock swing risk % per trade", "sw_risk_pct", [(0.5, "0.5%"), (1.0, "1%"), (1.5, "1.5%")]),
 ]
 
 
@@ -657,6 +700,7 @@ def main():
     tg.send("TradeBot started on your computer. Strategy: " + ("Put/Call day" if mode == "regime" else "v6 pattern")
             + ". Paper trading only. Use the buttons below or send /help.", keyboard=True)
     last_err = 0
+    swing_state = {}
     while True:
         try:
             for m in tg.updates(timeout=1):
@@ -672,6 +716,7 @@ def main():
                 live.paused = paused
                 tg.send("Strategy now: " + ("Put/Call day" if mode == "regime" else "v6 pattern") + ". Paper trading only.")
             live.tick()
+            swing_auto(cfg, kite, tg, swing_state)
         except Exception as e:
             traceback.print_exc()
             if time.time() - last_err > 300:
