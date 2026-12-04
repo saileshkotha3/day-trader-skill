@@ -15,6 +15,10 @@ ENTRY  : close > highest high of the previous 20 days on volume >= 1.5 x 50-day 
 EXIT   : stop = lowest low of the 10 days before entry (never more than 8% below); after day 5 a close below the
          21-day EMA; time stop 40 trading days. Charges 0.25% round trip.
 PAPER  : rule "breakout + VCP + Daily" (best in the 2018-2026 test). Size = sw_risk_pct of capital at risk to the stop.
+EARLY  : (sw_early_alerts, default on) the evening scan saves tomorrow's setups (VCP + Daily trend + RSI > 55, NIFTY above
+         its 50-day average) to data/swing_watch.json. During market hours the bot checks live quotes every sw_early_every
+         minutes and alerts + paper-buys when price crosses the pivot (20-day high) with volume on pace for >= 1.5x the
+         50-day average, opening no more than 3% above the pivot. Test 2019-2026: early entry +2.6%/trade vs +1.8% at the close.
 MARKET : sw_nifty_filter (default on): new paper buys only when NIFTY 50 closes above its 50-day average
          (in the 2019-2026 test this lifted the paper rule from +1.7% to +2.2%/trade and turned 2026 positive).
 Universe: today's NIFTY 500 list (setting sw_universe: nifty500 / nifty200); stocks trading less than sw_min_turnover_cr
@@ -43,6 +47,10 @@ CACHE = os.path.join(DATA, "swing_cache")
 LEDGER = os.path.join(DATA, "swing_paper.json")
 CLOSED_CSV = os.path.join(DATA, "swing_paper_trades.csv")
 LOCK = os.path.join(DATA, "swing.lock")
+WATCH = os.path.join(DATA, "swing_watch.json")
+# share of a normal day's volume traded by this time (NSE, roughly U-shaped day)
+VOL_CURVE = [("09:15", 0.0), ("09:30", 0.12), ("10:00", 0.24), ("10:30", 0.33), ("11:00", 0.41), ("12:00", 0.53),
+             ("13:00", 0.63), ("14:00", 0.74), ("14:30", 0.81), ("15:00", 0.90), ("15:30", 1.0)]
 LIST_URLS = {"nifty500": "https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv",
              "nifty200": "https://www.niftyindices.com/IndexConstituent/ind_nifty200list.csv"}
 COST = 0.25
@@ -287,6 +295,53 @@ VARIANTS = [
 ]
 
 
+def early_rows(data, feats, slip=0.1):
+    """Early entry: setup at yesterday's close (VCP + Daily + RSI>55 + NIFTY>50d); buy when today's high crosses the
+    pivot (max(open, pivot) + 0.1% slippage), day volume >= 1.5x 50-day avg, open <= pivot + 3%.
+    Note: the full-day volume is used here; live, the bot uses volume on pace (VOL_CURVE)."""
+    name, out = "8 EARLY: pivot cross + vol + RSI>55 + NIFTY>50d  [EARLY ALERT RULE]", []
+    for s, B in data.items():
+        F, i = feats[s], 261
+        f = F["f"]
+        while i < len(B) - 1:
+            p = i - 1
+            pivot = max(b["h"] for b in B[i - 20:i])
+            ok = (F["D"][p] and F["N"][p] and f["rsi"][p] is not None and f["rsi"][p] > 55 and f["v50"][p]
+                  and (F["tv"][p] or 0) >= F.get("liq", 0) and early_vcp(B, F, p)
+                  and B[i]["h"] > pivot and B[i]["o"] <= pivot * 1.03 and B[i]["v"] >= 1.5 * f["v50"][p])
+            if not ok:
+                i += 1
+                continue
+            entry = max(B[i]["o"], pivot) * (1 + slip / 100)
+            stop = max(min(b["l"] for b in B[i - 10:i]), entry * 0.92)
+            if B[i]["l"] <= stop and B[i]["c"] < stop:
+                j, px, why = i, stop, "stop (same day)"
+            else:
+                j, px, why = None, None, None
+                for k in range(i + 1, min(i + 41, len(B))):
+                    if B[k]["l"] <= stop:
+                        j, px, why = k, min(B[k]["o"], stop), "stop"
+                        break
+                    if k - i > 5 and f["e21"][k] is not None and B[k]["c"] < f["e21"][k]:
+                        j, px, why = k, B[k]["c"], "below 21-EMA"
+                        break
+                if j is None:
+                    if i + 40 >= len(B):
+                        break
+                    j, px, why = i + 40, B[i + 40]["c"], "40 days"
+            out.append(dict(variant=name, stock=s, entry_date=B[i]["d"], exit_date=B[j]["d"], entry=round(entry, 2),
+                            exit=round(px, 2), days=max(j - i, 1), exit_why=why, ret_pct=round(100 * (px / entry - 1) - COST, 2)))
+            i = j + 1
+    return out
+
+
+def early_vcp(B, F, i):
+    """VCP measured on the 40 days ending at bar i (setup for a breakout on bar i+1)."""
+    rng = F["rng"]
+    return (i >= 40 and rng(i - 39, i - 19) > rng(i - 19, i - 9) > rng(i - 9, i + 1) and rng(i - 9, i + 1) <= 0.10
+            and F["f"]["v10"][i] is not None and F["f"]["v10"][i] < F["f"]["v50"][i])
+
+
 def run_test(cfg, kite, years=8):
     data = load_all(kite, years, cfg)
     nok, _ = nifty_ok(kite, years)
@@ -296,6 +351,7 @@ def run_test(cfg, kite, years=8):
         F = feats[s]
         F["N"] = [nok.get(b["d"], False) for b in B]
         F["E"] = [e and (t or 0) >= liq for e, t in zip(F["E"], F["tv"])]  # skip illiquid breakouts
+        F["liq"] = liq
     rows = []
     for name, cond in VARIANTS:
         for s, B in data.items():
@@ -310,8 +366,9 @@ def run_test(cfg, kite, years=8):
                     i = j + 1
                 else:
                     i += 1
+    rows += early_rows(data, feats)
     lines, by_year = [], []
-    for name, _ in VARIANTS:
+    for name in [v for v, _ in VARIANTS] + sorted({x["variant"] for x in rows if x["variant"].startswith("8 ")}):
         r = [x["ret_pct"] for x in rows if x["variant"] == name]
         if not r:
             continue
@@ -335,11 +392,11 @@ def run_test(cfg, kite, years=8):
     except Exception as e:
         print("Excel not written:", e)
         files = []
-    paper = next(x for x in by_year if "filter on" in x["variant"])
+    paper = next((x for x in by_year if "EARLY ALERT" in x["variant"]), {"variant": ""})
     text = (f"Stock swing test: {cfg.get('sw_universe', 'nifty500').upper()} (today's list), {years} years, {len(data)} stocks, breakouts only if 50-day avg traded value >= Rs {cfg.get('sw_min_turnover_cr', 5)} cr\n"
             "Entry: close > 20-day high on 1.5x volume. Exit: 10-day-low stop (max 8%), close < 21-EMA after day 5, "
             "40 days. 0.25% charges.\n\n" + "\n".join(lines)
-            + "\n\nPaper rule (filter on) by year (avg %/trade): " + ", ".join(f"{k} {v:+.2f}" for k, v in paper.items() if k != "variant")
+            + "\n\nEarly alert rule by year (avg %/trade): " + ", ".join(f"{k} {v:+.2f}" for k, v in paper.items() if k != "variant")
             + "\n\nCompare each row with row 0 (%/day held); 'n' rows only trade when NIFTY 50 > its 50-day average. Survivorship bias: stocks that left the index are missing.")
     return text, files
 
@@ -439,8 +496,21 @@ def run_scan(cfg, kite):
             watch.append((not vcp, pivot / B[i]["c"] - 1, f"{'VCP ' if vcp else ''}{s}: {B[i]['c']:.2f}, buy above {pivot:.2f} "
                           f"({100*(pivot/B[i]['c']-1):+.1f}%) on 1.5x vol, stop {stop:.2f}, vol 10/50 {v:.2f}"))
     watch.sort()
+    early_on = cfg.get("sw_early_alerts", True)
+    tomorrow = []
+    for s, B in data.items():
+        F, i = feats[s], len(B) - 1
+        f = F["f"]
+        if B[i]["d"] == day and F["D"][i] and f["rsi"][i] and f["rsi"][i] > 55 and early_vcp(B, F, i):
+            pivot = max(b["h"] for b in B[i - 19:i + 1])
+            stop = max(min(b["l"] for b in B[i - 9:i + 1]), pivot * 0.92)
+            tomorrow.append(dict(stock=s, pivot=round(pivot, 2), stop=round(stop, 2), v50=f["v50"][i], close=B[i]["c"],
+                                 rsi=round(f["rsi"][i], 1), w=bool(F["W"][i]), m=bool(F["M"][i])))
+    tomorrow.sort(key=lambda x: x["pivot"] / x["close"])
+    with open(WATCH, "w") as fh:
+        json.dump(dict(date=day, market_ok=market_ok, stocks=tomorrow, alerted=[]), fh, indent=1)
     L = load_ledger()
-    msgs = update_paper(cfg, data, feats, L, day, market_ok) if L.get("last_date") != day else ["(paper ledger already updated for today)"]
+    msgs = update_paper(cfg, data, feats, L, day, market_ok and not early_on) if L.get("last_date") != day else ["(paper ledger already updated for today)"]
     L["last_date"] = day
     save_ledger(L)
     opens = []
@@ -457,10 +527,73 @@ def run_scan(cfg, kite):
             f"Breakouts today (close > 20-day high, 1.5x vol, Daily trend OK): {len(breakouts)}\n"
             + ("\n".join(breakouts[:40]) if breakouts else "none")
             + f"\n\nWatchlist (Monthly + Weekly + Daily pass): {len(watch)}\n" + "\n".join(w[2] for w in watch[:20])
+            + (f"\n\nEARLY WATCH for next session ({len(tomorrow)}; live check every {cfg.get('sw_early_every', 15)} min"
+               + ("" if market_ok else ", PAUSED: NIFTY below 50-day avg") + "):\n"
+               + ("\n".join(f"{x['stock']}: buy above {x['pivot']:.2f} ({100*(x['pivot']/x['close']-1):+.1f}%) on volume surge, "
+                             f"stop {x['stop']:.2f}, RSI {x['rsi']}" + (" W" if x['w'] else "") + (" M" if x['m'] else "")
+                             for x in tomorrow[:25]) or "none")
+               if early_on else "")
             + "\n\nPaper actions:\n" + ("\n".join(msgs) if msgs else "none")
             + f"\n\nOpen swing paper positions: {len(opens)}\n" + ("\n".join(opens) if opens else "none")
             + (f"\n\nClosed swing paper trades: {len(tot)}, total Rs {sum(tot):+,.0f}" if tot else ""))
     return text
+
+
+def vol_fraction(t):
+    """Share of a normal day's volume done by time t (datetime.time)."""
+    hm = t.strftime("%H:%M")
+    for (a, fa), (b, fb) in zip(VOL_CURVE, VOL_CURVE[1:]):
+        if a <= hm <= b:
+            ta = int(a[:2]) * 60 + int(a[3:]); tb = int(b[:2]) * 60 + int(b[3:]); tm = t.hour * 60 + t.minute
+            return fa + (fb - fa) * (tm - ta) / (tb - ta)
+    return 1.0
+
+
+def early_check(cfg, kite, now_t, today):
+    """Called by the bot during market hours. Returns Telegram messages for new early breakouts (paper-buys them)."""
+    try:
+        with open(WATCH) as fh:
+            W = json.load(fh)
+    except (OSError, ValueError):
+        return []
+    if not W.get("stocks") or W.get("date", "") >= today.isoformat():  # watchlist must come from a previous session
+        return []
+    if cfg.get("sw_nifty_filter", True) and not W.get("market_ok", True):
+        return []
+    todo = [x for x in W["stocks"] if x["stock"] not in W.get("alerted", [])]
+    if not todo:
+        return []
+    q = kite.kc.quote(["NSE:" + x["stock"] for x in todo])
+    frac = max(vol_fraction(now_t), 0.05)
+    L = load_ledger()
+    held = {p["stock"] for p in L["open"]}
+    cap, risk = cfg.get("capital", 100000), cfg.get("sw_risk_pct", 1.0)
+    msgs = []
+    for x in todo:
+        d = q.get("NSE:" + x["stock"])
+        if not d:
+            continue
+        ltp, vol, op = d.get("last_price", 0), d.get("volume", 0) or d.get("volume_traded", 0), (d.get("ohlc") or {}).get("open", 0)
+        pace = vol / frac / x["v50"] if x["v50"] else 0
+        if not (ltp > x["pivot"] and op <= x["pivot"] * 1.03 and pace >= 1.5):
+            continue
+        W.setdefault("alerted", []).append(x["stock"])
+        entry, stop = ltp, min(x["stop"], ltp * 0.995)
+        stop = max(stop, entry * 0.92)
+        line = (f"EARLY BREAKOUT {x['stock']} @ {ltp:.2f} (pivot {x['pivot']:.2f}, +{100*(ltp/x['pivot']-1):.1f}%), "
+                f"volume on pace for {pace:.1f}x normal, RSI {x['rsi']}" + (" W" if x["w"] else "") + (" M" if x["m"] else "")
+                + f". Stop {stop:.2f} ({100*(1-stop/entry):.1f}%).")
+        if cfg.get("sw_early_paper", True) and x["stock"] not in held:
+            qty = max(1, min(int(cap * risk / 100 / max(entry - stop, 0.01)), int(cap * 0.25 / entry)))
+            L["open"].append(dict(stock=x["stock"], entry_date=today.isoformat(), entry=entry, stop=round(stop, 2), qty=qty,
+                                  checked=0, how="early"))
+            held.add(x["stock"])
+            line += f" PAPER BUY {qty} (risk Rs {qty*(entry-stop):,.0f})."
+        msgs.append(line)
+    save_ledger(L)
+    with open(WATCH, "w") as fh:
+        json.dump(W, fh, indent=1)
+    return msgs
 
 
 def main():

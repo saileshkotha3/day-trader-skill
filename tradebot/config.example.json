@@ -63,5 +63,8 @@
   "sw_risk_pct": 1.0,
   "sw_nifty_filter": true,
   "sw_universe": "nifty500",
-  "sw_min_turnover_cr": 5
+  "sw_min_turnover_cr": 5,
+  "sw_early_alerts": true,
+  "sw_early_every": 15,
+  "sw_early_paper": true
 }

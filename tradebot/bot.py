@@ -20,6 +20,7 @@ Telegram commands (only from chat ids listed in config.json):
   /swing            stock swing scan now: NIFTY 500 watchlist, breakouts, swing paper positions
   /swingtest        stock swing backtest (8 years, layer by layer), sends the Excel (~5 min)
   (the swing scan also runs by itself after the close: settings sw_auto_scan, sw_scan_time)
+  EARLY BREAKOUT alerts during market hours for the evening watchlist (settings sw_early_alerts, sw_early_every)
 Paper trading only: this program never places an order.
 """
 import csv
@@ -45,6 +46,7 @@ except Exception:  # pragma: no cover
     IST = None
 
 import strategy as S
+import stock_swing
 import regime
 from backtest import backtest, load_cfg, summarize
 from kite_io import Kite, NIFTY_TOKEN
@@ -480,6 +482,25 @@ def run_swing(mode):
             if mode == "test" else "Stock swing scan started (2-4 minutes). Report will arrive here.")
 
 
+def swing_early(cfg, kite, tg, state):
+    """Every sw_early_every minutes 09:30-15:15 on weekdays: live check of tonight's watchlist for early breakouts."""
+    if not cfg.get("sw_early_alerts", True):
+        return
+    n = now()
+    if n.weekday() >= 5 or not (dt.time(9, 30) <= n.time() <= dt.time(15, 15)):
+        return
+    every = max(5, int(cfg.get("sw_early_every", 15)))
+    slot = (n.hour * 60 + n.minute) // every
+    if state.get("slot") == (n.date(), slot):
+        return
+    state["slot"] = (n.date(), slot)
+    try:
+        for m in stock_swing.early_check(cfg, kite, n.time(), n.date()):
+            tg.send(m)
+    except Exception as e:
+        print("swing early check failed:", e)
+
+
 def swing_auto(cfg, kite, tg, state):
     """Once per weekday after sw_scan_time: run the evening swing scan (needs Kite login)."""
     if not cfg.get("sw_auto_scan", True):
@@ -595,6 +616,9 @@ MENU = [
     ("\U0001f4ca Stock swing: buy only if NIFTY > 50-day avg", "sw_nifty_filter", [(True, "On"), (False, "Off")]),
     ("\U0001f30d Stock swing universe", "sw_universe", [("nifty500", "NIFTY 500"), ("nifty200", "NIFTY 200")]),
     ("\U0001f4a7 Stock swing min daily value (Rs cr)", "sw_min_turnover_cr", [(2, "2 cr"), (5, "5 cr"), (10, "10 cr"), (25, "25 cr")]),
+    ("\u26a1 Stock swing EARLY breakout alerts", "sw_early_alerts", [(True, "On"), (False, "Off")]),
+    ("\u23f1 Early check every (min)", "sw_early_every", [(5, "5"), (10, "10"), (15, "15"), (30, "30")]),
+    ("\U0001f4dd Early alerts also paper-buy", "sw_early_paper", [(True, "On"), (False, "Off")]),
 ]
 
 
@@ -703,7 +727,7 @@ def main():
     tg.send("TradeBot started on your computer. Strategy: " + ("Put/Call day" if mode == "regime" else "v6 pattern")
             + ". Paper trading only. Use the buttons below or send /help.", keyboard=True)
     last_err = 0
-    swing_state = {}
+    swing_state, swing_early_state = {}, {}
     while True:
         try:
             for m in tg.updates(timeout=1):
@@ -720,6 +744,7 @@ def main():
                 tg.send("Strategy now: " + ("Put/Call day" if mode == "regime" else "v6 pattern") + ". Paper trading only.")
             live.tick()
             swing_auto(cfg, kite, tg, swing_state)
+            swing_early(cfg, kite, tg, swing_early_state)
         except Exception as e:
             traceback.print_exc()
             if time.time() - last_err > 300:

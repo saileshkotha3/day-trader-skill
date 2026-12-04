@@ -34,6 +34,11 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
 - Paper rule = breakout + VCP + Daily (best in the 2018-2026 test; weak in 2025-26), and only when NIFTY 50 closes above
   its 50-day average (`sw_nifty_filter`, on by default; Settings button). Size: `sw_risk_pct` (1%) of `capital`
   at risk to the stop, max 25% of capital per stock.
+- **EARLY BREAKOUT alerts** (`sw_early_alerts`, on): the evening scan saves the next session's setups (VCP + Daily trend +
+  RSI > 55, NIFTY above its 50-day average) to `data/swing_watch.json`. From 09:30 to 15:15, every `sw_early_every` (15) minutes,
+  the bot checks live quotes and alerts when a stock crosses its pivot (20-day high) with volume on pace for 1.5x normal and an
+  open no more than 3% above the pivot. With `sw_early_paper` on it also paper-buys at that price (then evening close-buys are
+  off). 2019-2026 test: early entry +2.6%/trade vs +1.8% buying at the close; without the volume surge it was only +1.1%.
 - Data is cached in `data/swing_cache/`, so after the first run only new days are downloaded.
 
 ## One-time setup (about 20 minutes)
