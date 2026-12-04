@@ -478,8 +478,9 @@ def run_swing(mode):
         return "A stock swing run is already in progress. The report will arrive here."
     log = open(os.path.join(DATA, "swing.log"), "a", encoding="utf-8")
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
     subprocess.Popen([sys.executable, os.path.join(HERE, "stock_swing.py"), mode], cwd=HERE,
-                     stdout=log, stderr=log, creationflags=flags)
+                     stdout=log, stderr=log, creationflags=flags, env=env)
     return ("Stock swing backtest started (10-15 minutes the first time). Results and Excel will arrive here."
             if mode == "test" else "Stock swing scan started (2-4 minutes). Report will arrive here.")
 

@@ -798,7 +798,19 @@ def early_check(cfg, kite, now_t, today):
     return msgs
 
 
+def safe_print(text):
+    try:
+        print(text)
+    except Exception:  # a Windows console/log in an old code page can't show emoji: never let that stop the report
+        print(text.encode("ascii", "replace").decode())
+
+
 def main():
+    for stream in (sys.stdout, sys.stderr):  # Windows: write logs as UTF-8 (emoji in the report)
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
     mode = sys.argv[1] if len(sys.argv) > 1 else "scan"
     cfg = load_cfg()
     os.makedirs(DATA, exist_ok=True)
@@ -813,12 +825,12 @@ def main():
             return
         if mode == "test":
             text, files = run_test(cfg, kite)
-            print(text)
             tg_send(cfg, text, files)
+            safe_print(text)
         else:
             for part in run_scan(cfg, kite):
-                print(part + "\n")
                 tg_send(cfg, part)
+                safe_print(part + "\n")
     except Exception as e:
         print("stock_swing failed:", e)
         tg_send(cfg, f"Stock swing {mode} failed: {type(e).__name__}: {e}")

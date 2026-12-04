@@ -173,6 +173,10 @@ def check_many(pairs, days=7, use_nse=True, pause=0.6):
 
 
 if __name__ == "__main__":
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
     sym = sys.argv[1] if len(sys.argv) > 1 else "RELIANCE"
     name = sys.argv[2] if len(sys.argv) > 2 else sym
     r = check_many([(sym, name)])[sym]

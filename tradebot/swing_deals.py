@@ -15,6 +15,7 @@ import io
 import json
 import os
 import re
+import sys
 
 import requests
 
@@ -192,6 +193,10 @@ def one_line(d):
 
 
 if __name__ == "__main__":
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
     S = summarize(load_recent(30, ("block", "bulk") if "--bulk" in __import__("sys").argv else ("block",)))
     for sym, d in sorted(S.items(), key=lambda kv: -kv[1]["net_cr"])[:40]:
         print(sym, one_line(d))
