@@ -22,6 +22,7 @@ Telegram commands (only from chat ids listed in config.json):
   (the swing scan also runs by itself after the close: settings sw_auto_scan, sw_scan_time)
   EARLY BREAKOUT alerts during market hours for the evening watchlist (settings sw_early_alerts, sw_early_every)
   with a news check per stock (Google News + NSE filings; settings sw_news, sw_news_veto)
+  and NSE block/bulk deals; big investor buys get the full indicator panel (settings sw_deals, sw_deal_min_cr)
 Paper trading only: this program never places an order.
 """
 import csv
@@ -622,6 +623,8 @@ MENU = [
     ("\U0001f4dd Early alerts also paper-buy", "sw_early_paper", [(True, "On"), (False, "Off")]),
     ("\U0001f4f0 Stock swing news check", "sw_news", [(True, "On"), (False, "Off")]),
     ("\u26d4 Skip paper buy on NEGATIVE news", "sw_news_veto", [(False, "Off"), (True, "On")]),
+    ("\U0001f4b0 Block/bulk deals check", "sw_deals", [(True, "On"), (False, "Off")]),
+    ("\U0001f4b5 Deal watch: min net buy (Rs cr)", "sw_deal_min_cr", [(10, "10"), (25, "25"), (50, "50"), (100, "100")]),
 ]
 
 
