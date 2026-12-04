@@ -56,5 +56,6 @@
   "rg_f_levels": true,
   "rg_level_pts": 20,
   "rg_f_fvg": true,
-  "rg_early_watch": true
+  "rg_early_watch": true,
+  "rg_call_trades": false
 }

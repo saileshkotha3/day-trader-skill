@@ -23,6 +23,8 @@ PUT day - failed-rally ATM PE (1-min chart, Stochastics 5,3,3), up to 2 a day (r
   EARLY WATCH: alert only (no trade), 09:35-10:30, once a day: break of the first-15-min low with 5m
               bearish, or a failed rally confirmed on 3m/5m but not yet 15m below today's open and yesterday's close
 
+CALL-day trades are OFF by default (rg_call_trades): CE buying lost money in every 2-year test.
+
 Both: stop -10 option points, trail 8 points below the best price once +8, flat by the time limit,
 max trades a day, stop after 2 losing trades.
 """
@@ -43,7 +45,7 @@ DEFAULTS = {
     "rg_sma_days": 20, "rg_slippage": 0.5,
     "rg_use_breadth": True, "rg_breadth_put": 50,
     "rg_put_max": 2, "rg_f_trend50": True, "rg_f_levels": True, "rg_level_pts": 20, "rg_f_fvg": True,
-    "rg_early_watch": True,
+    "rg_early_watch": True, "rg_call_trades": False,
 }
 
 # Top-20 NIFTY stocks (about 80% of the index) with approximate weights (%), Kite instrument tokens.
@@ -306,11 +308,14 @@ class RegimeLive:
         self.choice = v
         self.kind = v
         self.pending = None
-        return {"CALL": "OK - today traded as a CALL day (ATM CE on dips).",
+        return {"CALL": "OK - today is a CALL day." + (" ATM CE on dips." if C(self.cfg, "rg_call_trades")
+                                                       else " CALL-day trades are Off, so no trades."),
                 "PUT": "OK - today traded as a PUT day (failed-rally ATM PE).",
                 "NONE": "OK - no trades today."}[v]
 
     def tradable(self):
+        if self.kind == "CALL" and not C(self.cfg, "rg_call_trades"):
+            return False  # CALL-day CE lost money in every test: Off by default (Settings switch)
         return self.kind in ("CALL", "PUT")
 
     def choice_buttons(self):
@@ -416,14 +421,14 @@ class RegimeLive:
                 self.tg.send(self.levels_block())
             except Exception as e:
                 print("levels message failed:", e)
-        if self.paused or t < dt.time(9, 16) or not (self.tradable() or self.pos):
-            return
-        if t >= dt.time(9, 31) and not self.f15_sent:
+        if t >= dt.time(9, 31) and not self.f15_sent and self.kind in ("CALL", "PUT"):
             self.f15_sent = True
             try:
                 self.tg.send("First 15 minutes done - updated levels:\n" + self.levels_block())
             except Exception as e:
                 print("levels message failed:", e)
+        if self.paused or t < dt.time(9, 16) or not (self.tradable() or self.pos):
+            return
         first, last, flat = self.window()
         minute = n.replace(second=0, microsecond=0)
         # ---- open position ----
@@ -564,7 +569,8 @@ class RegimeLive:
                          f"(PUT if below {C(self.cfg, 'rg_breadth_put')}%) -> {self.br_kind}"
                          + (f"\n   below: {', '.join(self.br_below[:8])}" if self.br_below else ""))
         plan = {"PUT": f"failed-rally ATM PE on 1m (up to {C(self.cfg, 'rg_put_max')} a day, level/FVG filters "
-                       f"{'on' if C(self.cfg, 'rg_f_levels') or C(self.cfg, 'rg_f_fvg') else 'off'})", "CALL": "ATM CE on dips (5m/15m)",
+                       f"{'on' if C(self.cfg, 'rg_f_levels') or C(self.cfg, 'rg_f_fvg') else 'off'})", "CALL": ("ATM CE on dips (5m/15m)" if C(self.cfg, "rg_call_trades") else
+                         "NO TRADES - CALL-day trades are Off (intraday CE lost money in every test). Levels only"),
                 "NONE": "no trades today (your choice)",
                 "MIXED": "the two rules DISAGREE - you decide: tap CALL day, PUT day or No trade. No trades until you choose"}
         head = {"MIXED": "Today: MIXED DAY", "NONE": "Today: NO TRADE"}.get(self.kind, f"Today: {self.kind} DAY")

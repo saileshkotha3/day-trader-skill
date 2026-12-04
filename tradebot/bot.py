@@ -530,6 +530,7 @@ MENU = [
     ("\U0001f9f2 Put filter: level rejection", "rg_f_levels", [(True, "On"), (False, "Off")]),
     ("\U0001f573 Put filter: skip FVG-filled bounce", "rg_f_fvg", [(True, "On"), (False, "Off")]),
     ("\U0001f440 EARLY WATCH alerts", "rg_early_watch", [(True, "On"), (False, "Off")]),
+    ("\U0001f4c8 CALL-day trades", "rg_call_trades", [(False, "Off"), (True, "On")]),
     ("\u23f0 Trading hours", "last_entry", None),
     ("\u23f1 First entry time", "first_entry", [("09:20", "09:20"), ("09:45", "09:45"), ("10:00", "10:00"), ("10:15", "10:15")]),
     ("\U0001f3af Entry style", "entry_mode", [("breakout", "Breakout"), ("pullback", "Pullback")]),
