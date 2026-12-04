@@ -61,5 +61,7 @@
   "sw_auto_scan": true,
   "sw_scan_time": "15:50",
   "sw_risk_pct": 1.0,
-  "sw_nifty_filter": true
+  "sw_nifty_filter": true,
+  "sw_universe": "nifty500",
+  "sw_min_turnover_cr": 5
 }

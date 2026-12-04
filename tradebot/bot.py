@@ -17,7 +17,7 @@ Telegram commands (only from chat ids listed in config.json):
   /hours            pick trading hours with buttons (button Hours)
   /set name value   change a setting, e.g. /set max_lots 5  (saved, active at once)
   send a .csv       your virtual-trade statement -> daily review scorecard
-  /swing            stock swing scan now: NIFTY 200 watchlist, breakouts, swing paper positions
+  /swing            stock swing scan now: NIFTY 500 watchlist, breakouts, swing paper positions
   /swingtest        stock swing backtest (8 years, layer by layer), sends the Excel (~5 min)
   (the swing scan also runs by itself after the close: settings sw_auto_scan, sw_scan_time)
 Paper trading only: this program never places an order.
@@ -476,8 +476,8 @@ def run_swing(mode):
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     subprocess.Popen([sys.executable, os.path.join(HERE, "stock_swing.py"), mode], cwd=HERE,
                      stdout=log, stderr=log, creationflags=flags)
-    return ("Stock swing backtest started (about 5 minutes). Results and Excel will arrive here."
-            if mode == "test" else "Stock swing scan started (1-2 minutes). Report will arrive here.")
+    return ("Stock swing backtest started (10-15 minutes the first time). Results and Excel will arrive here."
+            if mode == "test" else "Stock swing scan started (2-4 minutes). Report will arrive here.")
 
 
 def swing_auto(cfg, kite, tg, state):
@@ -593,6 +593,8 @@ MENU = [
     ("\u23f0 Stock swing scan time", "sw_scan_time", [("15:45", "15:45"), ("15:50", "15:50"), ("16:30", "16:30"), ("18:00", "18:00")]),
     ("\u2696\ufe0f Stock swing risk % per trade", "sw_risk_pct", [(0.5, "0.5%"), (1.0, "1%"), (1.5, "1.5%")]),
     ("\U0001f4ca Stock swing: buy only if NIFTY > 50-day avg", "sw_nifty_filter", [(True, "On"), (False, "Off")]),
+    ("\U0001f30d Stock swing universe", "sw_universe", [("nifty500", "NIFTY 500"), ("nifty200", "NIFTY 200")]),
+    ("\U0001f4a7 Stock swing min daily value (Rs cr)", "sw_min_turnover_cr", [(2, "2 cr"), (5, "5 cr"), (10, "10 cr"), (25, "25 cr")]),
 ]
 
 

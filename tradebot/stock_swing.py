@@ -17,7 +17,8 @@ EXIT   : stop = lowest low of the 10 days before entry (never more than 8% below
 PAPER  : rule "breakout + VCP + Daily" (best in the 2018-2026 test). Size = sw_risk_pct of capital at risk to the stop.
 MARKET : sw_nifty_filter (default on): new paper buys only when NIFTY 50 closes above its 50-day average
          (in the 2019-2026 test this lifted the paper rule from +1.7% to +2.2%/trade and turned 2026 positive).
-Universe: today's NIFTY 200 list (survivorship bias in the backtest: compare with the baseline row).
+Universe: today's NIFTY 500 list (setting sw_universe: nifty500 / nifty200); stocks trading less than sw_min_turnover_cr
+(default Rs 5 crore a day, 50-day average) are skipped. Survivorship bias in the backtest: compare with the baseline row.
 """
 import collections
 import csv
@@ -42,7 +43,8 @@ CACHE = os.path.join(DATA, "swing_cache")
 LEDGER = os.path.join(DATA, "swing_paper.json")
 CLOSED_CSV = os.path.join(DATA, "swing_paper_trades.csv")
 LOCK = os.path.join(DATA, "swing.lock")
-LIST_URL = "https://www.niftyindices.com/IndexConstituent/ind_nifty200list.csv"
+LIST_URLS = {"nifty500": "https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv",
+             "nifty200": "https://www.niftyindices.com/IndexConstituent/ind_nifty200list.csv"}
 COST = 0.25
 NIFTY_TOKEN = 256265
 FALLBACK = ("RELIANCE HDFCBANK ICICIBANK INFY TCS BHARTIARTL ITC LT SBIN AXISBANK KOTAKBANK HINDUNILVR BAJFINANCE M&M "
@@ -139,6 +141,7 @@ def features(B):
     m_rsi, m_s10 = rsi(mC), sma(mC, 10)
     wpos, mpos = {k: i for i, k in enumerate(wK)}, {k: i for i, k in enumerate(mK)}
     M, W, D, VC, E = [False] * n, [False] * n, [False] * n, [False] * n, [False] * n
+    tv = sma([b["c"] * b["v"] for b in B], 50)  # 50-day average traded value (Rs)
     rng = lambda a, b: (max(H[a:b]) - min(L[a:b])) / max(H[a:b])
     for i, b in enumerate(B):
         j = wpos[wk(b["d"])] - 1
@@ -156,7 +159,7 @@ def features(B):
         VC[i] = (rng(i - 40, i - 20) > rng(i - 20, i - 10) > rng(i - 10, i) and rng(i - 10, i) <= 0.10
                  and f["v10"][i - 1] is not None and f["v10"][i - 1] < f["v50"][i - 1])
         E[i] = f["v50"][i] is not None and C[i] > max(H[i - 20:i]) and V[i] >= 1.5 * f["v50"][i]
-    return dict(f=f, M=M, W=W, D=D, V=VC, E=E, rng=rng)
+    return dict(f=f, M=M, W=W, D=D, V=VC, E=E, rng=rng, tv=tv)
 
 
 def initial_stop(B, i):
@@ -175,14 +178,15 @@ def sim_trade(B, f, i):
 
 
 # ---------------- data ----------------
-def universe(kite):
+def universe(kite, cfg):
+    name = cfg.get("sw_universe", "nifty500")
     try:
-        r = requests.get(LIST_URL, headers={"User-Agent": "Mozilla/5.0"}, timeout=30)
+        r = requests.get(LIST_URLS.get(name, LIST_URLS["nifty500"]), headers={"User-Agent": "Mozilla/5.0"}, timeout=30)
         r.raise_for_status()
         rows = list(csv.DictReader(io.StringIO(r.text)))
         syms = [x["Symbol"].strip() for x in rows if x.get("Symbol")]
     except Exception as e:
-        print("NIFTY 200 list download failed, using built-in list:", e)
+        print(name, "list download failed, using built-in list:", e)
         syms = FALLBACK
     tok = {i["tradingsymbol"]: i["instrument_token"] for i in kite.kc.instruments("NSE")}
     return [(s, int(tok[s])) for s in syms if s in tok]
@@ -232,9 +236,9 @@ def nifty_ok(kite, years):
     return ok, (B[-1]["d"], c[-1], m[-1]) if B else (None, None, None)
 
 
-def load_all(kite, years, log=print):
+def load_all(kite, years, cfg, log=print):
     start = dt.date.today() - dt.timedelta(days=int(years * 365.25) + 30)
-    syms = universe(kite)
+    syms = universe(kite, cfg)
     log(f"{len(syms)} stocks, {years} years of daily data...")
     data = {}
     for n, (s, t) in enumerate(syms, 1):
@@ -284,11 +288,14 @@ VARIANTS = [
 
 
 def run_test(cfg, kite, years=8):
-    data = load_all(kite, years)
+    data = load_all(kite, years, cfg)
     nok, _ = nifty_ok(kite, years)
     feats = {s: features(B) for s, B in data.items()}
+    liq = cfg.get("sw_min_turnover_cr", 5) * 1e7
     for s, B in data.items():
-        feats[s]["N"] = [nok.get(b["d"], False) for b in B]
+        F = feats[s]
+        F["N"] = [nok.get(b["d"], False) for b in B]
+        F["E"] = [e and (t or 0) >= liq for e, t in zip(F["E"], F["tv"])]  # skip illiquid breakouts
     rows = []
     for name, cond in VARIANTS:
         for s, B in data.items():
@@ -329,7 +336,7 @@ def run_test(cfg, kite, years=8):
         print("Excel not written:", e)
         files = []
     paper = next(x for x in by_year if "filter on" in x["variant"])
-    text = (f"Stock swing test: NIFTY 200 (today's list), {years} years, {len(data)} stocks\n"
+    text = (f"Stock swing test: {cfg.get('sw_universe', 'nifty500').upper()} (today's list), {years} years, {len(data)} stocks, breakouts only if 50-day avg traded value >= Rs {cfg.get('sw_min_turnover_cr', 5)} cr\n"
             "Entry: close > 20-day high on 1.5x volume. Exit: 10-day-low stop (max 8%), close < 21-EMA after day 5, "
             "40 days. 0.25% charges.\n\n" + "\n".join(lines)
             + "\n\nPaper rule (filter on) by year (avg %/trade): " + ", ".join(f"{k} {v:+.2f}" for k, v in paper.items() if k != "variant")
@@ -402,8 +409,10 @@ def update_paper(cfg, data, feats, L, day, market_ok=True):
 
 
 def run_scan(cfg, kite):
-    data = load_all(kite, 2.5)
+    data = load_all(kite, 2.5, cfg)
     feats = {s: features(B) for s, B in data.items()}
+    liq = cfg.get("sw_min_turnover_cr", 5) * 1e7
+    data = {s: B for s, B in data.items() if (feats[s]["tv"][-1] or 0) >= liq}
     day = max(B[-1]["d"] for B in data.values())
     use_filter = cfg.get("sw_nifty_filter", True)
     try:
@@ -444,9 +453,9 @@ def run_scan(cfg, kite):
             tot = [float(r["pnl"]) for r in csv.DictReader(fh)]
     except OSError:
         pass
-    text = (f"Stock swing scan {day} ({len(data)} NIFTY 200 stocks). Paper only.\n{mline}\n\n"
+    text = (f"Stock swing scan {day} ({len(data)} liquid {cfg.get('sw_universe', 'nifty500').upper()} stocks). Paper only.\n{mline}\n\n"
             f"Breakouts today (close > 20-day high, 1.5x vol, Daily trend OK): {len(breakouts)}\n"
-            + ("\n".join(breakouts) if breakouts else "none")
+            + ("\n".join(breakouts[:40]) if breakouts else "none")
             + f"\n\nWatchlist (Monthly + Weekly + Daily pass): {len(watch)}\n" + "\n".join(w[2] for w in watch[:20])
             + "\n\nPaper actions:\n" + ("\n".join(msgs) if msgs else "none")
             + f"\n\nOpen swing paper positions: {len(opens)}\n" + ("\n".join(opens) if opens else "none")

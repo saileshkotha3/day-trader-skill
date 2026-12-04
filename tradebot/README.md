@@ -23,7 +23,7 @@ Paper trading only. It never places an order. Not investment advice.
 | Charges at 2026 rates (STT 0.15% sell, NSE 0.03553%, GST, stamp, Rs 20/order) + 0.5 slippage | `slippage` |
 
 ## Stock swing desk (stock_swing.py)
-Daily swing trades in NIFTY 200 stocks, paper only (delivery-style, held days to weeks). Reports go to the same Telegram chat.
+Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `sw_min_turnover_cr` 5 crore a day skipped), paper only (delivery-style, held days to weeks). Reports go to the same Telegram chat.
 - **Evening scan** runs by itself after the close (`sw_auto_scan` true, `sw_scan_time` 15:50) or on demand with **/swing**:
   today's breakouts, the watchlist (stocks passing Monthly + Weekly + Daily filters, VCP first, with buy-above pivot and stop),
   swing paper buys/sells and open positions. Ledger: `data/swing_paper.json`, closed trades: `data/swing_paper_trades.csv`.
