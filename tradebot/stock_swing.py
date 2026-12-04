@@ -598,64 +598,73 @@ def run_scan(cfg, kite):
             r = news.get(x["stock"])
             if r:
                 x.update(news=swing_news.one_line(r), news_verdict=r["verdict"], news_top=r["top"][:2])
-    D30, D10, deal_lines, deal_rows = {}, {}, [], []
+    D10, deal_items, deal_rows = {}, [], []
     if cfg.get("sw_deals", True):
         try:
             import swing_deals
             kinds = ("block", "bulk") if cfg.get("sw_deal_kinds", "block") == "all" else ("block",)
             deal_rows = swing_deals.load_recent(365, kinds)
-            D30, D10 = swing_deals.summarize(deal_rows, 30), swing_deals.summarize(deal_rows, 10)
+            D10 = swing_deals.summarize(deal_rows, 10)
         except Exception as e:
             print("deals check failed:", e)
         big = sorted([s for s, d in D10.items() if d["net_cr"] >= cfg.get("sw_deal_min_cr", 25)], key=lambda s: -D10[s]["net_cr"])[:20]
         start = dt.date.today() - dt.timedelta(days=int(2.5 * 365.25) + 30)
         have = {x["stock"] for x in tomorrow}
         for s in big:
+            it = dict(stock=s, deal=D10[s])
+            deal_items.append(it)
             try:
                 if s in data:
                     B, F = data[s], feats[s]
                 elif s in TOKENS:
                     B = daily(kite, s, int(TOKENS[s]), start)
                     if len(B) < 300 or not clean(B):
-                        deal_lines.append(f"{s}: not enough clean price history"); continue
+                        it["skip"] = "not enough clean price history (new listing?)"
+                        continue
                     F = features(B)
                     if (F["tv"][-1] or 0) < liq:
-                        deal_lines.append(f"{s}: skipped, trades under Rs {cfg.get('sw_min_turnover_cr', 5)} cr a day"); continue
+                        it["skip"] = f"trades under Rs {cfg.get('sw_min_turnover_cr', 5)} cr a day (illiquid)"
+                        continue
                 else:
+                    it["skip"] = "not an NSE equity symbol"
                     continue
                 chk, score, pivot = panel(B, F, D10[s])
                 i, f = len(B) - 1, F["f"]
-                ok = F["D"][i] and (f["rsi"][i] or 0) > 55
+                rsi_v = f["rsi"][i] or 0
                 stop = max(min(b["l"] for b in B[i - 9:i + 1]), pivot * 0.92)
-                if ok and s not in have and B[i]["d"] == day:
+                gap = 100 * (pivot / B[i]["c"] - 1)
+                if not F["D"][i]:
+                    verdict = "AVOID for now: not in an uptrend (needs price > 50 > 150 > 200-day avg, 200-day rising)"
+                elif rsi_v <= 55:
+                    verdict = f"WAIT: trend OK, but RSI {rsi_v:.1f} must rise above 55"
+                elif not market_ok:
+                    verdict = "READY, but paused: NIFTY below its 50-day avg"
+                elif gap <= 5:
+                    verdict = f"READY: on EARLY WATCH, alert if it crosses {pivot:.2f} on a volume surge"
+                else:
+                    verdict = f"ON WATCH: {gap:.1f}% below the buy level {pivot:.2f}"
+                if F["D"][i] and rsi_v > 55 and s not in have and B[i]["d"] == day:
                     tomorrow.append(dict(stock=s, pivot=round(pivot, 2), stop=round(stop, 2), v50=f["v50"][i], close=B[i]["c"],
-                                         rsi=round(f["rsi"][i], 1), w=bool(F["W"][i]), m=bool(F["M"][i]), src="deal"))
+                                         rsi=round(rsi_v, 1), w=bool(F["W"][i]), m=bool(F["M"][i]), src="deal"))
                     have.add(s)
-                deal_lines.append(
-                    f"{s} {B[i]['c']:.2f}: {score}/{len(chk)} checks"
-                    + (" -> on EARLY WATCH" if ok and market_ok else " -> passes, but NIFTY filter pauses buys" if ok else " -> not yet (needs Daily trend + RSI>55)")
-                    + f", buy above {pivot:.2f} ({100*(pivot/B[i]['c']-1):+.1f}%), stop {stop:.2f} if bought there\n   "
-                    + " | ".join(("OK " if okk else "x ") + n + (f" ({t})" if t else "") for n, okk, t in chk)
-                    + "\n   " + swing_deals.one_line(D10[s]).replace("30d", "10d")
-                    + "".join("\n     " + ln for ln in D10[s]["lines"][:2]))
+                it.update(close=B[i]["c"], chk=chk, score=score, pivot=pivot, stop=stop, gap=gap, verdict=verdict)
             except Exception as e:
-                deal_lines.append(f"{s}: check failed ({e})")
-    extra = [x["stock"] for x in tomorrow if x.get("src") == "deal" and x["stock"] not in news]
-    if extra and cfg.get("sw_news", True):
-        try:
-            import swing_news
-            news.update(swing_news.check_many([(w, NAMES.get(w) or w) for w in extra]))
-            for x in tomorrow:
-                r = news.get(x["stock"])
-                if r and "news" not in x:
-                    x.update(news=swing_news.one_line(r), news_verdict=r["verdict"], news_top=r["top"][:2])
-        except Exception as e:
-            print("news check failed:", e)
-    nl = lambda s: (("\n   " + __import__("swing_news").one_line(news[s]) + "".join("\n     " + t for t in news[s]["top"][:2])) if s in news else "") \
-        + (("\n   " + __import__("swing_deals").one_line(D30[s])) if s in D30 else "")
+                it["skip"] = f"check failed ({e})"
+    # news for every stock in both segments (one fetch per stock)
+    if cfg.get("sw_news", True):
+        need = [x["stock"] for x in tomorrow[:25]] + [x["stock"] for x in deal_items]
+        need = [w for w in dict.fromkeys(need) if w not in news]
+        if need:
+            try:
+                import swing_news
+                news.update(swing_news.check_many([(w, NAMES.get(w) or w) for w in need]))
+            except Exception as e:
+                print("news check failed:", e)
+        for x in tomorrow:
+            r = news.get(x["stock"])
+            if r and "news" not in x:
+                x.update(news=__import__("swing_news").one_line(r), news_verdict=r["verdict"], news_top=r["top"][:2])
     for x in tomorrow:
-        if x["stock"] in D30:
-            x["deals"] = __import__("swing_deals").one_line(D30[x["stock"]])
         if cfg.get("sw_deals", True):
             x["last_block"] = (__import__("swing_deals").last_deal(deal_rows, x["stock"])
                                or "Last block deal: none in the last 365 days" + (" (archive still building)" if not deal_rows else ""))
@@ -675,24 +684,50 @@ def run_scan(cfg, kite):
             tot = [float(r["pnl"]) for r in csv.DictReader(fh)]
     except OSError:
         pass
-    text = (f"Stock swing scan {day} ({len(data)} liquid {cfg.get('sw_universe', 'nifty500').upper()} stocks). Paper only.\n{mline}\n\n"
-            f"Breakouts today (close > 20-day high, 1.5x vol, Daily trend OK): {len(breakouts)}\n"
-            + ("\n".join(b[1] + nl(b[0]) for b in breakouts[:40]) if breakouts else "none")
-            + f"\n\nWatchlist (Monthly + Weekly + Daily pass): {len(watch)}\n" + "\n".join(w[2] for w in watch[:20])
-            + (f"\n\nEARLY WATCH for next session ({len(tomorrow)}; live check every {cfg.get('sw_early_every', 15)} min"
-               + ("" if market_ok else ", PAUSED: NIFTY below 50-day avg") + "):\n"
-               + ("\n".join(f"{x['stock']}: buy above {x['pivot']:.2f} ({100*(x['pivot']/x['close']-1):+.1f}%) on volume surge, "
-                             f"stop {x['stop']:.2f}, RSI {x['rsi']}" + (" W" if x['w'] else "") + (" M" if x['m'] else "")
-                             + (" [deal]" if x.get("src") == "deal" else "")
-                             + nl(x["stock"]) + (("\n   " + x["last_block"]) if x.get("last_block") else "")
-                             for x in tomorrow[:25]) or "none")
-               if early_on else "")
-            + ((f"\n\nBLOCK DEAL WATCH (net investor buying >= Rs {cfg.get('sw_deal_min_cr', 25)} cr, last 10 days): {len(deal_lines)}\n"
-                + ("\n".join(deal_lines) if deal_lines else "none")) if cfg.get("sw_deals", True) else "")
-            + "\n\nPaper actions:\n" + ("\n".join(msgs) if msgs else "none")
+
+    def news_lines(s):
+        r = news.get(s)
+        if not r:
+            return ""
+        out = "\n   \U0001f4f0 " + __import__("swing_news").one_line(r)
+        return out + "".join("\n      " + t for t in r["top"][:2])
+
+    head = (f"\U0001f4ca Stock swing scan {day} ({len(data)} liquid {cfg.get('sw_universe', 'nifty500').upper()} stocks). Paper only.\n{mline}\n"
+            f"EARLY WATCH: {len(tomorrow)} | BLOCK DEALS: {len(deal_items)} | breakouts today: {len(breakouts)}\n\n"
+            "Paper actions:\n" + ("\n".join(msgs) if msgs else "none")
             + f"\n\nOpen swing paper positions: {len(opens)}\n" + ("\n".join(opens) if opens else "none")
             + (f"\n\nClosed swing paper trades: {len(tot)}, total Rs {sum(tot):+,.0f}" if tot else ""))
-    return text
+    seg1 = (f"\u2460 EARLY WATCH for next session ({len(tomorrow)}) - live check every {cfg.get('sw_early_every', 15)} min, 09:30-15:15"
+            + ("" if market_ok else "\nPAUSED: NIFTY below its 50-day avg (no alerts)") + "\n"
+            + ("\n\n".join(
+                f"{n}. {x['stock']}  buy above {x['pivot']:.2f} ({100*(x['pivot']/x['close']-1):+.1f}%) on volume surge | stop {x['stop']:.2f} "
+                f"| RSI {x['rsi']:.0f}" + (" | W" if x['w'] else "") + (" M" if x['m'] else "") + (" | from block deal" if x.get("src") == "deal" else "")
+                + news_lines(x["stock"]) + (("\n   \U0001f4bc " + x["last_block"]) if x.get("last_block") else "")
+                for n, x in enumerate(tomorrow[:25], 1)) or "none")) if early_on else "\u2460 EARLY WATCH: off (setting sw_early_alerts)"
+    if cfg.get("sw_deals", True):
+        rows = []
+        for n, it in enumerate(deal_items, 1):
+            d = it["deal"]
+            top = d["lines"][0] if d["lines"] else ""
+            r = f"{n}. {it['stock']}" + (f" {it['close']:.2f}" if "close" in it else "") + f"  net BUY Rs {d['net_cr']:,.1f} cr (last {d['last']})"
+            r += "".join("\n   \U0001f4bc " + ln for ln in d["lines"][:2])
+            if d.get("buy_px") and "close" in it:
+                r += f"\n   price {100*(it['close']/d['buy_px']-1):+.1f}% vs avg deal price {d['buy_px']:.2f}"
+            r += news_lines(it["stock"])
+            if "skip" in it:
+                r += f"\n   \U0001f3af Entry: no check - {it['skip']}"
+            else:
+                r += (f"\n   \U0001f3af Entry: {it['verdict']}\n      buy above {it['pivot']:.2f} ({it['gap']:+.1f}%), stop {it['stop']:.2f} if bought there"
+                      f"\n      checks {it['score']}/{len(it['chk'])}: " + " ".join(("\u2713" if ok else "\u2717") + nm for nm, ok, _ in it["chk"]))
+            rows.append(r)
+        seg2 = (f"\u2461 BLOCK DEALS: net investor buying >= Rs {cfg.get('sw_deal_min_cr', 25)} cr in the last 10 days ({len(deal_items)})\n"
+                "(same-day buy+sell round trips ignored; entry check = our swing rules)\n" + ("\n\n".join(rows) or "none"))
+    else:
+        seg2 = "\u2461 BLOCK DEALS: off (setting sw_deals)"
+    extra = (f"Breakouts today (close > 20-day high, 1.5x vol, Daily trend OK): {len(breakouts)}\n"
+             + ("\n".join(b[1] for b in breakouts[:40]) if breakouts else "none")
+             + f"\n\nWatchlist (Monthly + Weekly + Daily pass): {len(watch)}, top 15\n" + "\n".join(w[2] for w in watch[:15]))
+    return [head, seg1, seg2, extra]
 
 
 def vol_fraction(t):
@@ -778,10 +813,12 @@ def main():
             return
         if mode == "test":
             text, files = run_test(cfg, kite)
+            print(text)
+            tg_send(cfg, text, files)
         else:
-            text, files = run_scan(cfg, kite), []
-        print(text)
-        tg_send(cfg, text, files)
+            for part in run_scan(cfg, kite):
+                print(part + "\n")
+                tg_send(cfg, part)
     except Exception as e:
         print("stock_swing failed:", e)
         tg_send(cfg, f"Stock swing {mode} failed: {type(e).__name__}: {e}")

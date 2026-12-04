@@ -39,7 +39,7 @@ LATEST = {
     "regime.py": "7ef9fa04469e136c",
     "swing_news.py": "aad50f3ed4cadb2a",
     "swing_deals.py": "2f1f7bb8b1c66d8b",
-    "stock_swing.py": "d0b1a2ad11e2d5eb",
+    "stock_swing.py": "af7f2c1bd0dd3223",
 }
 SECRETS = ("telegram_bot_token", "kite_api_key", "kite_api_secret")
 counts = {"OK": 0, "WARN": 0, "FIX": 0}
