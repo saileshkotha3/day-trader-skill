@@ -19,6 +19,9 @@ EARLY  : (sw_early_alerts, default on) the evening scan saves tomorrow's setups 
          its 50-day average) to data/swing_watch.json. During market hours the bot checks live quotes every sw_early_every
          minutes and alerts + paper-buys when price crosses the pivot (20-day high) with volume on pace for >= 1.5x the
          50-day average, opening no more than 3% above the pivot. Test 2019-2026: early entry +2.6%/trade vs +1.8% at the close.
+NEWS   : (sw_news, on) Google News + NSE filings of the last 7 days for the EARLY WATCH list and today's breakouts,
+         scored positive/negative by keywords, upcoming results/board meetings flagged (swing_news.py). Shown in the
+         report and in each early alert. sw_news_veto (off): skip the paper buy when news is NEGATIVE. Not backtested.
 MARKET : sw_nifty_filter (default on): new paper buys only when NIFTY 50 closes above its 50-day average
          (in the 2019-2026 test this lifted the paper rule from +1.7% to +2.2%/trade and turned 2026 positive).
 Universe: today's NIFTY 500 list (setting sw_universe: nifty500 / nifty200); stocks trading less than sw_min_turnover_cr
@@ -54,6 +57,7 @@ VOL_CURVE = [("09:15", 0.0), ("09:30", 0.12), ("10:00", 0.24), ("10:30", 0.33), 
 LIST_URLS = {"nifty500": "https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv",
              "nifty200": "https://www.niftyindices.com/IndexConstituent/ind_nifty200list.csv"}
 COST = 0.25
+NAMES = {}  # symbol -> company name (from the index list), used for the news search
 NIFTY_TOKEN = 256265
 FALLBACK = ("RELIANCE HDFCBANK ICICIBANK INFY TCS BHARTIARTL ITC LT SBIN AXISBANK KOTAKBANK HINDUNILVR BAJFINANCE M&M "
             "MARUTI SUNPHARMA HCLTECH NTPC TATASTEEL POWERGRID ULTRACEMCO TITAN ONGC ADANIPORTS ASIANPAINT JSWSTEEL "
@@ -193,6 +197,8 @@ def universe(kite, cfg):
         r.raise_for_status()
         rows = list(csv.DictReader(io.StringIO(r.text)))
         syms = [x["Symbol"].strip() for x in rows if x.get("Symbol")]
+        NAMES.update({x["Symbol"].strip(): (x.get("Company Name") or "").replace(" Ltd.", "").replace(" Limited", "").strip()
+                      for x in rows if x.get("Symbol")})
     except Exception as e:
         print(name, "list download failed, using built-in list:", e)
         syms = FALLBACK
@@ -499,7 +505,7 @@ def run_scan(cfg, kite):
         if B[i]["d"] != day:
             continue
         if F["E"][i] and F["D"][i]:
-            breakouts.append(f"{s} {B[i]['c']:.2f}" + (" VCP" if F["V"][i] else "") + (" W" if F["W"][i] else "") + (" M" if F["M"][i] else ""))
+            breakouts.append((s, f"{s} {B[i]['c']:.2f}" + (" VCP" if F["V"][i] else "") + (" W" if F["W"][i] else "") + (" M" if F["M"][i] else "")))
         if F["M"][i] and F["W"][i] and F["D"][i]:
             rng = F["rng"]
             vcp = rng(i - 39, i - 19) > rng(i - 19, i - 9) > rng(i - 9, i + 1) and rng(i - 9, i + 1) <= 0.10
@@ -520,6 +526,20 @@ def run_scan(cfg, kite):
             tomorrow.append(dict(stock=s, pivot=round(pivot, 2), stop=round(stop, 2), v50=f["v50"][i], close=B[i]["c"],
                                  rsi=round(f["rsi"][i], 1), w=bool(F["W"][i]), m=bool(F["M"][i])))
     tomorrow.sort(key=lambda x: x["pivot"] / x["close"])
+    news = {}
+    if cfg.get("sw_news", True):
+        want = [x["stock"] for x in tomorrow[:25]] + [b[0] for b in breakouts[:15]]
+        want = list(dict.fromkeys(want))
+        try:
+            import swing_news
+            news = swing_news.check_many([(w, NAMES.get(w) or w) for w in want])
+        except Exception as e:
+            print("news check failed:", e)
+        for x in tomorrow:
+            r = news.get(x["stock"])
+            if r:
+                x.update(news=swing_news.one_line(r), news_verdict=r["verdict"], news_top=r["top"][:2])
+    nl = lambda s: ("\n   " + __import__("swing_news").one_line(news[s]) + "".join("\n     " + t for t in news[s]["top"][:2])) if s in news else ""
     with open(WATCH, "w") as fh:
         json.dump(dict(date=day, market_ok=market_ok, stocks=tomorrow, alerted=[]), fh, indent=1)
     L = load_ledger()
@@ -538,13 +558,13 @@ def run_scan(cfg, kite):
         pass
     text = (f"Stock swing scan {day} ({len(data)} liquid {cfg.get('sw_universe', 'nifty500').upper()} stocks). Paper only.\n{mline}\n\n"
             f"Breakouts today (close > 20-day high, 1.5x vol, Daily trend OK): {len(breakouts)}\n"
-            + ("\n".join(breakouts[:40]) if breakouts else "none")
+            + ("\n".join(b[1] + nl(b[0]) for b in breakouts[:40]) if breakouts else "none")
             + f"\n\nWatchlist (Monthly + Weekly + Daily pass): {len(watch)}\n" + "\n".join(w[2] for w in watch[:20])
             + (f"\n\nEARLY WATCH for next session ({len(tomorrow)}; live check every {cfg.get('sw_early_every', 15)} min"
                + ("" if market_ok else ", PAUSED: NIFTY below 50-day avg") + "):\n"
                + ("\n".join(f"{x['stock']}: buy above {x['pivot']:.2f} ({100*(x['pivot']/x['close']-1):+.1f}%) on volume surge, "
                              f"stop {x['stop']:.2f}, RSI {x['rsi']}" + (" W" if x['w'] else "") + (" M" if x['m'] else "")
-                             for x in tomorrow[:25]) or "none")
+                             + nl(x["stock"]) for x in tomorrow[:25]) or "none")
                if early_on else "")
             + "\n\nPaper actions:\n" + ("\n".join(msgs) if msgs else "none")
             + f"\n\nOpen swing paper positions: {len(opens)}\n" + ("\n".join(opens) if opens else "none")
@@ -596,12 +616,17 @@ def early_check(cfg, kite, now_t, today):
         line = (f"EARLY BREAKOUT {x['stock']} @ {ltp:.2f} (pivot {x['pivot']:.2f}, +{100*(ltp/x['pivot']-1):.1f}%), "
                 f"volume on pace for {pace:.1f}x normal, RSI {x['rsi']}" + (" W" if x["w"] else "") + (" M" if x["m"] else "")
                 + f". Stop {stop:.2f} ({100*(1-stop/entry):.1f}%).")
-        if cfg.get("sw_early_paper", True) and x["stock"] not in held:
+        if x.get("news"):
+            line += "\n" + x["news"] + "".join("\n  " + t for t in x.get("news_top", []))
+        veto = cfg.get("sw_news_veto", False) and x.get("news_verdict") == "NEGATIVE"
+        if veto:
+            line += "\nPaper buy SKIPPED: negative news (setting sw_news_veto)."
+        if cfg.get("sw_early_paper", True) and x["stock"] not in held and not veto:
             qty = max(1, min(int(cap * risk / 100 / max(entry - stop, 0.01)), int(cap * 0.25 / entry)))
             L["open"].append(dict(stock=x["stock"], entry_date=today.isoformat(), entry=entry, stop=round(stop, 2), qty=qty,
                                   checked=0, how="early"))
             held.add(x["stock"])
-            line += f" PAPER BUY {qty} (risk Rs {qty*(entry-stop):,.0f})."
+            line += f"\nPAPER BUY {qty} @ {entry:.2f} (risk Rs {qty*(entry-stop):,.0f})."
         msgs.append(line)
     save_ledger(L)
     with open(WATCH, "w") as fh:

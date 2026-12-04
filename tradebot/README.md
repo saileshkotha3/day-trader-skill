@@ -39,6 +39,12 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   the bot checks live quotes and alerts when a stock crosses its pivot (20-day high) with volume on pace for 1.5x normal and an
   open no more than 3% above the pivot. With `sw_early_paper` on it also paper-buys at that price (then evening close-buys are
   off). 2019-2026 test: early entry +2.6%/trade vs +1.8% buying at the close; without the volume surge it was only +1.1%.
+- **News check** (`sw_news`, on; `swing_news.py`): for the EARLY WATCH list and today's breakouts the evening scan reads the
+  last 7 days of Google News (India) headlines and NSE company filings, scores each headline positive/negative by keywords
+  (orders, profit up, upgrades, approvals vs losses, downgrades, SEBI/probes, resignations, pledges, promoter selling...)
+  and flags upcoming results/board meetings. The verdict (POSITIVE / NEGATIVE / MIXED / QUIET) and top headlines appear in the
+  report and in each early alert. `sw_news_veto` (off by default) skips the paper buy when news is NEGATIVE.
+  News is information only: it is not backtested. Test one stock: `python swing_news.py NEULANDLAB "Neuland Laboratories"`.
 - Data is cached in `data/swing_cache/`, so after the first run only new days are downloaded.
 
 ## One-time setup (about 20 minutes)

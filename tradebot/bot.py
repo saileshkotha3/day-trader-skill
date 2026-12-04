@@ -21,6 +21,7 @@ Telegram commands (only from chat ids listed in config.json):
   /swingtest        stock swing backtest (8 years, layer by layer), sends the Excel (~5 min)
   (the swing scan also runs by itself after the close: settings sw_auto_scan, sw_scan_time)
   EARLY BREAKOUT alerts during market hours for the evening watchlist (settings sw_early_alerts, sw_early_every)
+  with a news check per stock (Google News + NSE filings; settings sw_news, sw_news_veto)
 Paper trading only: this program never places an order.
 """
 import csv
@@ -619,6 +620,8 @@ MENU = [
     ("\u26a1 Stock swing EARLY breakout alerts", "sw_early_alerts", [(True, "On"), (False, "Off")]),
     ("\u23f1 Early check every (min)", "sw_early_every", [(5, "5"), (10, "10"), (15, "15"), (30, "30")]),
     ("\U0001f4dd Early alerts also paper-buy", "sw_early_paper", [(True, "On"), (False, "Off")]),
+    ("\U0001f4f0 Stock swing news check", "sw_news", [(True, "On"), (False, "Off")]),
+    ("\u26d4 Skip paper buy on NEGATIVE news", "sw_news_veto", [(False, "Off"), (True, "On")]),
 ]
 
 
