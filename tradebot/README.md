@@ -59,6 +59,13 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   EARLY WATCH, marked [deal]; the rest are listed with their failed checks. Not backtested.
 - Data is cached in `data/swing_cache/`, so after the first run only new days are downloaded.
 
+## Deal study (deal_study.py)
+**/dealstudy SOCIETE GENERALE** (any client name works, e.g. `/dealstudy GOLDMAN SACHS`): downloads 10 years of NSE block +
+bulk deals (90-day windows, cached in `data/deal_history/`), keeps that client's BUY deals (same-day buy+sell round trips
+dropped), and measures the next 3 months (63 trading days) from the next day's open: returns after 5/10/20/40/63 days,
+best gain and the day it came, worst drop, a +10% target / -10% stop rule, and NIFTY over the same days.
+Telegram summary + `data/deal_study_<client>.xlsx`. Also: `python deal_study.py "SOCIETE GENERALE" --years 10`.
+
 ## One-time setup (about 20 minutes)
 1. **Python 3.10+** on your PC. In this folder: `pip install -r requirements.txt`
 2. **Telegram bot**: in Telegram open **@BotFather** -> `/newbot` -> copy the token.

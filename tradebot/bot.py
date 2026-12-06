@@ -19,6 +19,8 @@ Telegram commands (only from chat ids listed in config.json):
   send a .csv       your virtual-trade statement -> daily review scorecard
   /swing            stock swing scan now: NIFTY 500 watchlist, breakouts, swing paper positions
   /swingtest        stock swing backtest (8 years, layer by layer), sends the Excel (~5 min)
+  /dealstudy NAME   10 years of NSE block + bulk BUY deals by a client (default SOCIETE GENERALE): returns over the
+                    next 3 months, best gain and when, +10%/-10% rule; sends the Excel (5-15 min)
   (the swing scan also runs by itself after the close: settings sw_auto_scan, sw_scan_time)
   EARLY BREAKOUT alerts during market hours for the evening watchlist (settings sw_early_alerts, sw_early_every)
   with a news check per stock (Google News + NSE filings; settings sw_news, sw_news_veto)
@@ -82,7 +84,8 @@ class Telegram:
                 ("config", "Show settings"), ("set", "Change a setting: /set name value"),
                 ("backtest", "Backtest: /backtest 2026-11-24 2026-11-27"), ("pause", "Pause live paper trading"),
                 ("resume", "Resume live paper trading"), ("help", "All commands"), ("hours", "Pick trading hours"),
-                ("swing", "Stock swing scan + paper positions"), ("swingtest", "Stock swing backtest (8 years)")]
+                ("swing", "Stock swing scan + paper positions"), ("swingtest", "Stock swing backtest (8 years)"),
+                ("dealstudy", "What happened after a client's block/bulk buys: /dealstudy SOCIETE GENERALE")]
 
     def send(self, text, chat=None, keyboard=False, inline=None):
         for c in ([chat] if chat else self.chats):
@@ -438,6 +441,13 @@ def handle(m, cfg, kite, tg, live):
             tg.send(f"Could not check: {e}. Logged in? Send /login.", chat)
     elif cmd == "/status":
         tg.send(("Kite: logged in" if kite.logged_in() else "Kite: NOT logged in (/login)") + "\n" + live.status(), chat)
+    elif cmd == "/dealstudy":
+        who = " ".join(args).strip() or "SOCIETE GENERALE"
+        log = open(os.path.join(DATA, "deal_study.log"), "a", encoding="utf-8")
+        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+        subprocess.Popen([sys.executable, os.path.join(HERE, "deal_study.py"), who], cwd=HERE, stdout=log, stderr=log,
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=env)
+        tg.send(f"Deal study for '{who}' started (10 years of NSE block + bulk deals; 5-15 minutes). Results + Excel will arrive here.", chat)
     elif cmd in ("/swing", "/swingtest"):
         tg.send(run_swing("test" if cmd == "/swingtest" else "scan"), chat)
     elif cmd == "/config":
