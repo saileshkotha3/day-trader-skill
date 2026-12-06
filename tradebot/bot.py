@@ -19,8 +19,8 @@ Telegram commands (only from chat ids listed in config.json):
   send a .csv       your virtual-trade statement -> daily review scorecard
   /swing            stock swing scan now: NIFTY 500 watchlist, breakouts, swing paper positions
   /swingtest        stock swing backtest (8 years, layer by layer), sends the Excel (~5 min)
-  /blockdeals       today's NSE block deals (also sent daily at sw_deals_time, 18:00)
-  /blockweek        block deals of the last 7 days, net buy/sell per stock (also sent every Friday)
+  /blockdeals       latest session's NSE block deals (sent every weekday morning at sw_deals_time, 08:30 = yesterday's)
+  /blockweek        block deals of the last 7 days, net buy/sell per stock (sent Monday mornings)
   /dealstudy NAME   10 years of NSE block BUY deals by a client (default SOCIETE GENERALE): returns over the
                     next 3 months, best gain and when, +10%/-10% rule; sends the Excel (5-15 min)
   (the swing scan also runs by itself after the close: settings sw_auto_scan, sw_scan_time)
@@ -88,7 +88,7 @@ class Telegram:
                 ("resume", "Resume live paper trading"), ("help", "All commands"), ("hours", "Pick trading hours"),
                 ("swing", "Stock swing scan + paper positions"), ("swingtest", "Stock swing backtest (8 years)"),
                 ("dealstudy", "What happened after a client's block deal buys: /dealstudy SOCIETE GENERALE"),
-                ("blockdeals", "Today's NSE block deals"), ("blockweek", "Block deals of the last 7 days")]
+                ("blockdeals", "Latest session's NSE block deals"), ("blockweek", "Block deals of the last 7 days")]
 
     def send(self, text, chat=None, keyboard=False, inline=None):
         for c in ([chat] if chat else self.chats):
@@ -511,20 +511,20 @@ def run_deals_report(mode):
 
 
 def deals_auto(cfg, state):
-    """Weekdays at sw_deals_time (18:00): today's block deals; on Fridays also the 7-day summary."""
+    """Weekdays at sw_deals_time (08:30): the previous session's block deals; on Mondays also the last 7 days."""
     if not cfg.get("sw_deals_daily", True):
         return
     n = now()
     if n.weekday() >= 5 or state.get("day") == n.date():
         return
     try:
-        at = S.hhmm(cfg.get("sw_deals_time", "18:00"))
+        at = S.hhmm(cfg.get("sw_deals_time", "08:30"))
     except Exception:
-        at = dt.time(18, 0)
+        at = dt.time(8, 30)
     if not (at <= n.time() <= dt.time(23, 0)):
         return
     state["day"] = n.date()
-    run_deals_report("both" if n.weekday() == 4 else "today")
+    run_deals_report("both" if n.weekday() == 0 else "today")
 
 
 def swing_early(cfg, kite, tg, state):
@@ -669,7 +669,7 @@ MENU = [
     ("\U0001f4b0 Block deals check", "sw_deals", [(True, "On"), (False, "Off")]),
     ("\U0001f4e6 Deals to include", "sw_deal_kinds", [("block", "Block only"), ("all", "Block + bulk")]),
     ("\U0001f4ec Daily block deals report", "sw_deals_daily", [(True, "On"), (False, "Off")]),
-    ("\u23f0 Block deals report time", "sw_deals_time", [("17:30", "17:30"), ("18:00", "18:00"), ("19:00", "19:00"), ("20:00", "20:00")]),
+    ("\u23f0 Block deals report time", "sw_deals_time", [("07:30", "07:30"), ("08:00", "08:00"), ("08:30", "08:30"), ("09:00", "09:00"), ("18:00", "18:00 (same day)")]),
     ("\U0001f4b5 Deal watch: min net buy (Rs cr)", "sw_deal_min_cr", [(10, "10"), (25, "25"), (50, "50"), (100, "100")]),
 ]
 

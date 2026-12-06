@@ -8,8 +8,9 @@ Sources (public NSE data, published after the close):
 A client who bought AND sold the same stock on the same day is a trader (round trip), not an investor: ignored in net totals.
 
   python swing_deals.py              print the last 30 days of deals summary (manual check)
-  python swing_deals.py today        today's block deals -> Telegram   (bot: /blockdeals, and daily at sw_deals_time)
-  python swing_deals.py week         last 7 days accumulated -> Telegram (bot: /blockweek, and Fridays after the daily one)
+  python swing_deals.py today        latest session's block deals -> Telegram (bot: /blockdeals; every weekday morning at
+                                     sw_deals_time, 08:30 = yesterday's deals)
+  python swing_deals.py week         last 7 days accumulated -> Telegram (bot: /blockweek; Monday mornings with the daily one)
 """
 import csv
 import datetime as dt
@@ -226,7 +227,13 @@ def report_today(rows, kite=None, day=None):
     for r in today:
         by.setdefault(r["symbol"], []).append(r)
     px = _ltp(kite, list(by))
-    note = "" if day == dt.date.today().isoformat() else f"  (NSE has not published today's file yet; latest is {day})"
+    now = dt.datetime.now()
+    if day == dt.date.today().isoformat():
+        note = " (today)"
+    elif now.hour < 16:
+        note = f" (previous session, {dt.date.fromisoformat(day):%A})"
+    else:
+        note = f"  (NSE has not published today's file yet; latest is {day})"
     out = [f"\U0001f4bc BLOCK DEALS {day}: {_n(len(today), 'deal')} in {_n(len(by), 'stock')}, total {_cr(sum(r['cr'] for r in today))}{note}"]
     for sym, rs in sorted(by.items(), key=lambda kv: -sum(x["cr"] for x in kv[1])):
         trip = {x["client"] for x in rs if x["side"] == "BUY"} & {x["client"] for x in rs if x["side"] == "SELL"}
