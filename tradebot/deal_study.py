@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""What happened after a big investor BOUGHT? 10 years of NSE block + bulk deals for one client.
+"""What happened after a big investor BOUGHT? 10 years of NSE BLOCK deals for one client (bulk only if asked).
 
   python deal_study.py "SOCIETE GENERALE"          (default client; about 5-10 minutes the first time)
   python deal_study.py "GOLDMAN SACHS" --years 5
+  python deal_study.py "GOLDMAN SACHS" --bulk      (block + bulk; also when setting sw_deal_kinds is "all")
 Telegram: /dealstudy SOCIETE GENERALE
 
 Steps
- 1. NSE historical block + bulk deals, 90-day windows (NSE refuses longer ranges), cached in data/deal_history/.
+ 1. NSE historical block deals (bulk too with --bulk), 90-day windows (NSE refuses longer ranges), cached in data/deal_history/.
  2. Keep BUY deals whose client name contains the text (case-insensitive). A client that bought AND sold the same stock
     on the same day is trading/market-making, not investing: those round trips are dropped. Several buys of one stock on
     one day are merged (weighted average price).
@@ -40,15 +41,15 @@ COST, HOLD, TGT, STOP = 0.25, 63, 10.0, 10.0
 MARKS = (5, 10, 20, 40, 63)
 
 
-def nse_history(years, log=print):
-    """All block + bulk deals for `years`, in 90-day windows; finished windows are cached on disk."""
+def nse_history(years, log=print, kinds=("block",)):
+    """All block (and bulk if asked) deals for `years`, in 90-day windows; finished windows are cached on disk."""
     os.makedirs(HIST, exist_ok=True)
     s = requests.Session()
     s.get("https://www.nseindia.com/", headers=SD.UA, timeout=20)
     end = dt.date.today()
     start = end - dt.timedelta(days=int(years * 365.25))
     rows, fails = [], 0
-    for kind in ("block", "bulk"):
+    for kind in kinds:
         b = end
         while b > start:
             a = max(b - dt.timedelta(days=89), start)
@@ -150,18 +151,22 @@ def main():
         except Exception:
             pass
     argv, years = sys.argv[1:], 10.0
+    bulk = "--bulk" in argv
+    argv = [a for a in argv if a != "--bulk"]
     if "--years" in argv:
         k = argv.index("--years")
         years = float(argv[k + 1])
         argv = argv[:k] + argv[k + 2:]
     client = " ".join(argv).strip() or "SOCIETE GENERALE"
     cfg = load_cfg()
+    kinds = ("block", "bulk") if bulk or cfg.get("sw_deal_kinds", "block") == "all" else ("block",)
+    label = " + ".join(kinds)
     kite = Kite(cfg)
     if not kite.logged_in():
         SS.tg_send(cfg, "Deal study: Kite not logged in - send /login, then /dealstudy again.")
         return
-    SS.tg_send(cfg, f"Deal study started: {client}, {years:g} years of NSE block + bulk deals. This takes 5-15 minutes.")
-    rows, fails = nse_history(years)
+    SS.tg_send(cfg, f"Deal study started: {client}, {years:g} years of NSE {label} deals. This takes 5-15 minutes.")
+    rows, fails = nse_history(years, kinds=kinds)
     if not rows:
         SS.tg_send(cfg, "Deal study: NSE deal history could not be downloaded (NSE blocked the requests). Try again later.")
         return
@@ -192,7 +197,7 @@ def main():
     full = [r for r in res if r.get("ret_63d") is not None]
     rule = [r for r in res if r.get("rule_pct") is not None]
     tgt = [r for r in rule if r["rule_exit"].startswith("target")]
-    lines = [f"Deal study: '{client}' BUY deals, NSE block + bulk, last {years:g} years",
+    lines = [f"Deal study: '{client}' BUY deals, NSE {label} deals only, last {years:g} years",
              f"{n_client} deal rows matched; {trips} same-day buy+sell round trips dropped; {len(buys)} buys "
              f"(stock-days); {len(res)} with prices, {len(skipped)} skipped" + (f"; {fails} NSE windows failed" if fails else ""),
              "Entry = next day's open after the deal, 0.25% charges.", ""]
