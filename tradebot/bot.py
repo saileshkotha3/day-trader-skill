@@ -21,6 +21,7 @@ Telegram commands (only from chat ids listed in config.json):
   /swingtest        stock swing backtest (8 years, layer by layer), sends the Excel (~5 min)
   /blockdeals       latest session's NSE block deals (sent every weekday morning at sw_deals_time, 08:30 = yesterday's)
   /blockweek        block deals of the last 7 days, net buy/sell per stock (sent Monday mornings)
+  /dealstudy ALL    every big investor block buy (>= sw_deal_min_cr) - largest sample for the strategy test
   /dealstudy NAME   10 years of NSE block BUY deals by a client (default SOCIETE GENERALE): returns over the
                     next 3 months, best gain and when, +10%/-10% rule; sends the Excel (5-15 min)
   (the swing scan also runs by itself after the close: settings sw_auto_scan, sw_scan_time)

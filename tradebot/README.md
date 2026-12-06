@@ -72,7 +72,12 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
 deals (bulk too with `--bulk` or setting `sw_deal_kinds` = all; 90-day windows, cached in `data/deal_history/`), keeps that client's BUY deals (same-day buy+sell round trips
 dropped), and measures the next 3 months (63 trading days) from the next day's open: returns after 5/10/20/40/63 days,
 best gain and the day it came, worst drop, a +10% target / -10% stop rule, and NIFTY over the same days.
-Telegram summary + `data/deal_study_<client>.xlsx`. Also: `python deal_study.py "SOCIETE GENERALE" --years 10`.
+Telegram summary + `data/deal_study_<client>.xlsx`.
+**Strategy test** (in every study): 6 entries (next open; only in a Daily uptrend; wait 10/20 days and buy only above the
+deal price; buy the recovery after a 5% dip; buy a 20-day-high breakout after the deal) x 7 exits (+10/-10; hold 40/63
+days; -15% stop; +20/-15; +25/-12; 21-EMA trail) x NIFTY filter on/off, ranked by average % per trade, with win rate,
+profit factor, holding days and result vs NIFTY. `/dealstudy ALL` runs it on every big investor block buy (>= Rs 25 cr,
+round trips excluded) for a large sample: a rule that only works on one client's few deal days is probably luck. Also: `python deal_study.py "SOCIETE GENERALE" --years 10`.
 
 ## One-time setup (about 20 minutes)
 1. **Python 3.10+** on your PC. In this folder: `pip install -r requirements.txt`

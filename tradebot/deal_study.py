@@ -81,8 +81,10 @@ def nse_history(years, log=print, kinds=("block",)):
     return rows, fails, nh.last_error
 
 
-def client_buys(rows, text):
-    pat = re.compile(re.escape(text), re.I)
+def client_buys(rows, text, min_cr=0):
+    """BUY deals of clients matching `text` ("ALL" = every client). Round trips dropped; with min_cr only buys of at
+    least that size (Rs crore, per stock-day) are kept."""
+    pat = re.compile("" if text.upper() == "ALL" else re.escape(text), re.I)
     mine = [r for r in rows if pat.search(r["client"] or "")]
     sells = {(r["date"], r["symbol"], r["client"]) for r in mine if r["side"].startswith("S")}
     out = {}
@@ -101,7 +103,8 @@ def client_buys(rows, text):
         o["cr"] = o["value"] / 1e7
         o["kinds"] = "+".join(sorted(o["kinds"]))
         o["clients"] = "; ".join(sorted(o["clients"]))[:120]
-        res.append(o)
+        if o["cr"] >= min_cr:
+            res.append(o)
     trips = len({(r["date"], r["symbol"]) for r in mine if (r["date"], r["symbol"], r["client"]) in sells})
     return sorted(res, key=lambda x: x["date"]), trips, len(mine)
 
@@ -134,6 +137,109 @@ def forward(B, deal_date):
         if len(path) >= HOLD:
             m.update(rule_exit="63 days", rule_pct=round(100 * (path[-1]["c"] / e - 1) - COST, 2), rule_days=len(path))
     return m
+
+
+ENTRIES = [
+    ("next open", "buy at the next day's open"),
+    ("trend only", "next open, only if the stock is in a Daily uptrend (50>150>200 DMA) on the deal day"),
+    ("wait 10d above deal", "after 10 days, buy only if the close is above the deal price"),
+    ("wait 20d above deal", "after 20 days, buy only if the close is above the deal price"),
+    ("dip then recover", "after a dip of 5%+ below the deal price, buy the first close back above it (within 60 days)"),
+    ("breakout after deal", "buy the first close above the 20-day high (and above the deal price) within 40 days"),
+]
+EXITS = [
+    ("+10/-10 (current)", dict(tgt=10, stop=10, hold=63)),
+    ("hold 40d, no stop", dict(hold=40)),
+    ("hold 63d, no stop", dict(hold=63)),
+    ("-15% stop, hold 63d", dict(stop=15, hold=63)),
+    ("+20/-15, hold 63d", dict(tgt=20, stop=15, hold=63)),
+    ("+25/-12, hold 63d", dict(tgt=25, stop=12, hold=63)),
+    ("21-EMA trail (after day 5), -10%, 63d", dict(stop=10, hold=63, ema=True)),
+]
+
+
+def entry_index(B, F, i0, deal_px, how):
+    """Index of the entry bar (bought at its open) or None."""
+    n = len(B)
+    if how == "next open":
+        return i0
+    if how == "trend only":
+        return i0 if i0 >= 1 and F["D"][i0 - 1] else None
+    if how.startswith("wait"):
+        k = i0 + (9 if "10d" in how else 19)
+        return k + 1 if k + 1 < n and B[k]["c"] > deal_px else None
+    if how == "dip then recover":
+        dipped = False
+        for k in range(i0, min(i0 + 60, n - 1)):
+            dipped = dipped or B[k]["l"] <= deal_px * 0.95
+            if dipped and B[k]["c"] > deal_px:
+                return k + 1
+        return None
+    if how == "breakout after deal":
+        for k in range(max(i0, 20), min(i0 + 40, n - 1)):
+            if B[k]["c"] > max(b["h"] for b in B[k - 20:k]) and B[k]["c"] > deal_px:
+                return k + 1
+        return None
+
+
+def exit_trade(B, F, e, x):
+    """(exit index, exit price) for entry at B[e] open with exit rule x, or None if not enough data."""
+    px = B[e]["o"]
+    tg = px * (1 + x["tgt"] / 100) if x.get("tgt") else None
+    sp = px * (1 - x["stop"] / 100) if x.get("stop") else None
+    last = e + x["hold"] - 1
+    if last >= len(B):
+        return None
+    for j in range(e, last + 1):
+        b = B[j]
+        if sp and b["l"] <= sp:
+            return j, min(b["o"], sp) if j > e else sp
+        if tg and b["h"] >= tg:
+            return j, max(b["o"], tg) if j > e else tg
+        if x.get("ema") and j - e >= 5 and F["f"]["e21"][j] is not None and b["c"] < F["f"]["e21"][j]:
+            return j, b["c"]
+    return last, B[last]["c"]
+
+
+def strategy_table(deals, nifty_ok_by_date, nifty_bars):
+    """deals: list of (deal dict, bars, feats). Every entry x exit x (NIFTY filter off/on) combination."""
+    nidx = {b["d"]: i for i, b in enumerate(nifty_bars)}
+    rows = []
+    for en, _ in ENTRIES:
+        for xn, x in EXITS:
+            for nf in (False, True):
+                tr = []
+                for d, B, F in deals:
+                    i0 = next((i for i, b in enumerate(B) if b["d"] > d["date"]), None)
+                    if i0 is None:
+                        continue
+                    e = entry_index(B, F, i0, d["price"], en)
+                    if e is None or e >= len(B):
+                        continue
+                    if nf and not nifty_ok_by_date.get(B[e - 1]["d"], False):
+                        continue
+                    ex = exit_trade(B, F, e, x)
+                    if not ex:
+                        continue
+                    j, xp = ex
+                    r = 100 * (xp / B[e]["o"] - 1) - COST
+                    ni, nj = nidx.get(B[e]["d"]), nidx.get(B[j]["d"])
+                    nr = 100 * (nifty_bars[nj]["c"] / nifty_bars[ni]["o"] - 1) if ni is not None and nj is not None else None
+                    tr.append(dict(r=r, days=j - e + 1, date=B[e]["d"], deal=d["date"], ex=None if nr is None else r - nr))
+                if len(tr) < 5:
+                    continue
+                v = [t["r"] for t in tr]
+                w, l = [x_ for x_ in v if x_ > 0], [x_ for x_ in v if x_ <= 0]
+                exs = [t["ex"] for t in tr if t["ex"] is not None]
+                rows.append(dict(entry=en, exit=xn, nifty_filter="on" if nf else "off", trades=len(v),
+                                 events=len({t["deal"] for t in tr}), win_pct=round(100 * len(w) / len(v)),
+                                 avg_pct=round(st.mean(v), 2), median_pct=round(st.median(v), 2),
+                                 pf=round(sum(w) / -sum(l), 2) if l and sum(l) else None,
+                                 avg_days=round(st.mean(t["days"] for t in tr), 1),
+                                 pct_per_day=round(st.mean(v) / st.mean(t["days"] for t in tr), 3),
+                                 vs_nifty=round(st.mean(exs), 2) if exs else None,
+                                 worst=round(min(v), 1)))
+    return sorted(rows, key=lambda r: -r["avg_pct"])
 
 
 def stats(v):
@@ -171,11 +277,13 @@ def main():
                    "kept in data/deal_history, so a later run continues from there. Try again in a few hours; if it keeps "
                    "failing, send this message to Claude.")
         return
-    buys, trips, n_client = client_buys(rows, client)
+    min_cr = cfg.get("sw_deal_min_cr", 25) if client.upper() == "ALL" else 0
+    buys, trips, n_client = client_buys(rows, client, min_cr)
     tok = {i["tradingsymbol"]: i["instrument_token"] for i in kite.kc.instruments("NSE")}
-    start = dt.date.fromisoformat(min((b["date"] for b in buys), default=dt.date.today().isoformat())) - dt.timedelta(days=10)
+    start = dt.date.fromisoformat(min((b["date"] for b in buys), default=dt.date.today().isoformat())) - dt.timedelta(days=420)  # ~1 year before the first deal: trend filters need 200+ days of history
     nifty = SS.daily(kite, "NIFTY_50_INDEX", SS.NIFTY_TOKEN, start)
-    res, skipped = [], []
+    res, skipped, study = [], [], []
+    feats_cache = {}
     for b in buys:
         t = tok.get(b["symbol"])
         if not t:
@@ -190,6 +298,10 @@ def main():
         if not m:
             skipped.append(dict(b, why="no prices after the deal"))
             continue
+        if len(B) >= 300:
+            if b["symbol"] not in feats_cache:
+                feats_cache[b["symbol"]] = SS.features(B)
+            study.append((b, B, feats_cache[b["symbol"]]))
         n = forward(nifty, b["date"])
         if n:
             m["nifty_ret_63d"] = n.get("ret_63d")
@@ -228,6 +340,27 @@ def main():
                                          f"{r.get('ret_63d') if r.get('ret_63d') is not None else 'n/a'}%, best {r['best_pct']:+.1f}% (day {r['best_day']})"
                                          for r in big]
     lines += ["", "Past results, paper research only. A bank like SocGen often buys for clients/derivative hedges, not as a view."]
+    strat = []
+    if study:
+        c = [b["c"] for b in nifty]
+        m50 = SS.sma(c, 50)
+        nok = {b["d"]: (m50[i] is not None and c[i] > m50[i]) for i, b in enumerate(nifty)}
+        strat = strategy_table(study, nok, nifty)
+        events = len({d["date"] for d, _, _ in study})
+        good = [r for r in strat if r["trades"] >= max(8, len(study) // 4)]
+        cur = next((r for r in strat if r["entry"] == "next open" and r["exit"].startswith("+10/-10") and r["nifty_filter"] == "off"), None)
+        lines += ["", f"STRATEGY TEST ({len(study)} deals on {events} different days; {len(strat)} combinations, "
+                      f"showing the best with at least {max(8, len(study) // 4)} trades):"]
+        for r in good[:8]:
+            lines.append(f"  {r['avg_pct']:+.2f}%/trade, win {r['win_pct']}%, PF {r['pf']}, {r['avg_days']:.0f} days, vs NIFTY "
+                         f"{r['vs_nifty']:+.2f}% | {r['entry']} + {r['exit']}" + (" + NIFTY>50d" if r["nifty_filter"] == "on" else "")
+                         + f" ({r['trades']} tr, {r['events']} days)")
+        if cur:
+            lines.append(f"  current rule: {cur['avg_pct']:+.2f}%/trade, win {cur['win_pct']}% (next open + {cur['exit']})")
+        if events < 20:
+            lines.append(f"  CAUTION: only {events} different deal days - the 'best' rule may be luck. Run /dealstudy ALL to test on "
+                         "every big block buy before trusting it.")
+        lines.append("  Entries: " + "; ".join(f"{n} = {d}" for n, d in ENTRIES))
     text = "\n".join(lines)
     safe = re.sub(r"[^A-Za-z0-9]+", "_", client).strip("_")[:30]
     out = os.path.join(DATA, f"deal_study_{safe}.xlsx")
@@ -238,6 +371,8 @@ def main():
             pd.DataFrame([{"line": x} for x in lines]).to_excel(xw, sheet_name="Summary", index=False)
             pd.DataFrame(res).to_excel(xw, sheet_name="Deals + 3 months", index=False)
             pd.DataFrame(skipped).to_excel(xw, sheet_name="Skipped", index=False)
+            if strat:
+                pd.DataFrame(strat).to_excel(xw, sheet_name="Strategies", index=False)
         files = [out]
     except Exception as e:
         print("Excel not written:", e)
