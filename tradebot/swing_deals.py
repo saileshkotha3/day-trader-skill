@@ -8,6 +8,8 @@ Sources (public NSE data, published after the close):
 A client who bought AND sold the same stock on the same day is a trader (round trip), not an investor: ignored in net totals.
 
   python swing_deals.py              print the last 30 days of deals summary (manual check)
+  python swing_deals.py today        today's block deals -> Telegram   (bot: /blockdeals, and daily at sw_deals_time)
+  python swing_deals.py week         last 7 days accumulated -> Telegram (bot: /blockweek, and Fridays after the daily one)
 """
 import csv
 import datetime as dt
@@ -192,12 +194,129 @@ def one_line(d):
     return s
 
 
+def _ltp(kite, syms):
+    try:
+        q = kite.kc.ltp(["NSE:" + x for x in syms]) if kite and syms else {}
+        return {k.split(":", 1)[1]: v["last_price"] for k, v in q.items()}
+    except Exception:
+        return {}
+
+
+def _qty(q):
+    return f"{q/1e7:,.2f} cr sh" if q >= 1e7 else f"{q/1e5:,.2f} lakh sh" if q >= 1e5 else f"{q:,.0f} sh"
+
+
+def _n(n, word):
+    return f"{n} {word}" + ("" if n == 1 else "s")
+
+
+def _cr(x):
+    return f"Rs {x:,.1f} cr" if abs(x) < 1000 else f"Rs {x:,.0f} cr"
+
+
+def report_today(rows, kite=None, day=None):
+    """All block deals of the latest NSE trading day (or `day`), grouped by stock."""
+    if not rows:
+        return "\U0001f4bc Block deals today: NSE file not available (download failed or not published yet)."
+    day = day or max(r["date"] for r in rows)
+    today = [r for r in rows if r["date"] == day]
+    if not today:
+        return f"\U0001f4bc Block deals {day}: none."
+    by = {}
+    for r in today:
+        by.setdefault(r["symbol"], []).append(r)
+    px = _ltp(kite, list(by))
+    note = "" if day == dt.date.today().isoformat() else f"  (NSE has not published today's file yet; latest is {day})"
+    out = [f"\U0001f4bc BLOCK DEALS {day}: {_n(len(today), 'deal')} in {_n(len(by), 'stock')}, total {_cr(sum(r['cr'] for r in today))}{note}"]
+    for sym, rs in sorted(by.items(), key=lambda kv: -sum(x["cr"] for x in kv[1])):
+        trip = {x["client"] for x in rs if x["side"] == "BUY"} & {x["client"] for x in rs if x["side"] == "SELL"}
+        buy = sum(x["cr"] for x in rs if x["side"] == "BUY" and x["client"] not in trip)
+        sell = sum(x["cr"] for x in rs if x["side"] == "SELL" and x["client"] not in trip)
+        tag = ("NET BUY" if buy > sell + 0.05 else "NET SELL" if sell > buy + 0.05
+               else "BALANCED (different buyer and seller: stake changed hands)" if buy > 0 else "round trips only (traders)")
+        avg = sum(x["qty"] * x["price"] for x in rs) / sum(x["qty"] for x in rs)
+        now = f", now {px[sym]:,.2f} ({100*(px[sym]/avg-1):+.1f}% vs deal)" if sym in px else ""
+        amt = "" if tag.startswith(("BALANCED", "round")) else " " + _cr(abs(buy - sell))
+        out.append(f"\n\u2022 {sym}: {tag}{amt}{now}")
+        for x in sorted(rs, key=lambda x: -x["cr"])[:4]:
+            side = "\U0001f7e2 BUY " if x["side"] == "BUY" else "\U0001f534 SELL"
+            out.append(f"   {side} {x['client'][:40]}: {_qty(x['qty'])} @ {x['price']:,.2f} = {_cr(x['cr'])}"
+                       + ("  (bought+sold same day: trading)" if x["client"] in trip else ""))
+        if len(rs) > 4:
+            out.append(f"   +{len(rs) - 4} more")
+    return "\n".join(out)
+
+
+def report_week(rows, kite=None, days=7):
+    """Accumulated block deals of the last `days` calendar days: net per stock, main parties, price since."""
+    cut = (dt.date.today() - dt.timedelta(days=days)).isoformat()
+    wk = [r for r in rows if r["date"] > cut]
+    if not wk:
+        return f"\U0001f4c5 Block deals last {days} days: none in the data (the archive fills up from the first evening the bot runs)."
+    S = summarize(wk)
+    px = _ltp(kite, list(S))
+    dates = sorted({r["date"] for r in wk})
+    out = [f"\U0001f4c5 BLOCK DEALS last {days} days ({dates[0]} to {dates[-1]}, deals on {_n(len(dates), 'day')}): {_n(len(wk), 'deal')}, "
+           f"{_n(len(S), 'stock')}, total {_cr(sum(r['cr'] for r in wk))}. Same-day round trips excluded from net."]
+    buys = sorted([x for x in S.items() if x[1]["net_cr"] > 0], key=lambda kv: -kv[1]["net_cr"])
+    sells = sorted([x for x in S.items() if x[1]["net_cr"] < 0], key=lambda kv: kv[1]["net_cr"])
+    for title, group in (("\U0001f7e2 NET BUYING", buys), ("\U0001f534 NET SELLING", sells)):
+        out.append(f"\n{title} ({len(group)})")
+        for sym, d in group[:15]:
+            ref = d["buy_px"] if d["net_cr"] > 0 and d.get("buy_px") else None
+            now = f", now {px[sym]:,.2f}" + (f" ({100*(px[sym]/ref-1):+.1f}% vs avg buy)" if ref else "") if sym in px else ""
+            out.append(f"\u2022 {sym}: net {_cr(abs(d['net_cr']))} (buy {d['buy_cr']:,.1f} / sell {d['sell_cr']:,.1f}), last {d['last'][5:]}{now}")
+            out += ["   " + ln for ln in d["lines"][:2]]
+        if len(group) > 15:
+            out.append(f"   +{len(group) - 15} more")
+    parties = {}
+    for r in wk:
+        k = (r["client"][:40], r["side"])
+        parties[k] = parties.get(k, 0) + r["cr"]
+    top = sorted(parties.items(), key=lambda kv: -kv[1])[:6]
+    out.append("\nBiggest parties this week: " + "; ".join(f"{c} {s} {_cr(v)}" for (c, s), v in top))
+    return "\n".join(out)
+
+
+def run_report(mode):
+    """python swing_deals.py today|week  -> Telegram (block deals; bulk too if sw_deal_kinds is all)."""
+    sys.path.insert(0, HERE)
+    from backtest import load_cfg
+    import stock_swing as SS
+    cfg = load_cfg()
+    kinds = ("block", "bulk") if cfg.get("sw_deal_kinds", "block") == "all" else ("block",)
+    kite = None
+    try:
+        from kite_io import Kite
+        k = Kite(cfg)
+        kite = k if k.logged_in() else None
+    except Exception:
+        pass
+    rows = load_recent(10, kinds)
+    parts = []
+    if mode in ("today", "both"):
+        parts.append(report_today(rows, kite))
+    if mode in ("week", "both"):
+        parts.append(report_week(rows, kite))
+    if kite is None:
+        parts[-1] += "\n(Kite not logged in: current prices not shown)"
+    for p in parts:
+        SS.tg_send(cfg, p)
+        try:
+            print(p)
+        except Exception:
+            pass
+
+
 if __name__ == "__main__":
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     except Exception:
         pass
-    S = summarize(load_recent(30, ("block", "bulk") if "--bulk" in __import__("sys").argv else ("block",)))
+    if len(sys.argv) > 1 and sys.argv[1] in ("today", "week", "both"):
+        run_report(sys.argv[1])
+        sys.exit()
+    S = summarize(load_recent(30, ("block", "bulk") if "--bulk" in sys.argv else ("block",)))
     for sym, d in sorted(S.items(), key=lambda kv: -kv[1]["net_cr"])[:40]:
         print(sym, one_line(d))
         for ln in d["lines"]:

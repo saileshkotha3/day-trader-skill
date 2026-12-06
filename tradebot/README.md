@@ -59,6 +59,14 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   EARLY WATCH, marked [deal]; the rest are listed with their failed checks. Not backtested.
 - Data is cached in `data/swing_cache/`, so after the first run only new days are downloaded.
 
+## Block deal reports (swing_deals.py)
+- **/blockdeals**: today's NSE block deals, grouped by stock: NET BUY / NET SELL / BALANCED (stake changed hands) /
+  round trips (traders), each buyer and seller with shares, price and Rs crore, and the current price vs the deal price.
+  Sent automatically every weekday at `sw_deals_time` (18:00, after NSE publishes the file; setting `sw_deals_daily`).
+- **/blockweek**: the last 7 days accumulated: net buying and net selling per stock, main parties, price vs average buy,
+  biggest parties of the week. Sent automatically every Friday after the daily report.
+- Bulk deals are included only if `sw_deal_kinds` is "all". Every day's NSE file is archived in `data/deals/`.
+
 ## Deal study (deal_study.py)
 **/dealstudy SOCIETE GENERALE** (any client name works, e.g. `/dealstudy GOLDMAN SACHS`): downloads 10 years of NSE block
 deals (bulk too with `--bulk` or setting `sw_deal_kinds` = all; 90-day windows, cached in `data/deal_history/`), keeps that client's BUY deals (same-day buy+sell round trips

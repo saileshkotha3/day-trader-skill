@@ -19,6 +19,8 @@ Telegram commands (only from chat ids listed in config.json):
   send a .csv       your virtual-trade statement -> daily review scorecard
   /swing            stock swing scan now: NIFTY 500 watchlist, breakouts, swing paper positions
   /swingtest        stock swing backtest (8 years, layer by layer), sends the Excel (~5 min)
+  /blockdeals       today's NSE block deals (also sent daily at sw_deals_time, 18:00)
+  /blockweek        block deals of the last 7 days, net buy/sell per stock (also sent every Friday)
   /dealstudy NAME   10 years of NSE block BUY deals by a client (default SOCIETE GENERALE): returns over the
                     next 3 months, best gain and when, +10%/-10% rule; sends the Excel (5-15 min)
   (the swing scan also runs by itself after the close: settings sw_auto_scan, sw_scan_time)
@@ -85,7 +87,8 @@ class Telegram:
                 ("backtest", "Backtest: /backtest 2026-11-24 2026-11-27"), ("pause", "Pause live paper trading"),
                 ("resume", "Resume live paper trading"), ("help", "All commands"), ("hours", "Pick trading hours"),
                 ("swing", "Stock swing scan + paper positions"), ("swingtest", "Stock swing backtest (8 years)"),
-                ("dealstudy", "What happened after a client's block deal buys: /dealstudy SOCIETE GENERALE")]
+                ("dealstudy", "What happened after a client's block deal buys: /dealstudy SOCIETE GENERALE"),
+                ("blockdeals", "Today's NSE block deals"), ("blockweek", "Block deals of the last 7 days")]
 
     def send(self, text, chat=None, keyboard=False, inline=None):
         for c in ([chat] if chat else self.chats):
@@ -441,6 +444,9 @@ def handle(m, cfg, kite, tg, live):
             tg.send(f"Could not check: {e}. Logged in? Send /login.", chat)
     elif cmd == "/status":
         tg.send(("Kite: logged in" if kite.logged_in() else "Kite: NOT logged in (/login)") + "\n" + live.status(), chat)
+    elif cmd in ("/blockdeals", "/blockweek"):
+        run_deals_report("today" if cmd == "/blockdeals" else "week")
+        tg.send("Fetching NSE block deals" + (" for today" if cmd == "/blockdeals" else " for the last 7 days") + "... (under a minute)", chat)
     elif cmd == "/dealstudy":
         who = " ".join(args).strip() or "SOCIETE GENERALE"
         log = open(os.path.join(DATA, "deal_study.log"), "a", encoding="utf-8")
@@ -478,7 +484,8 @@ def handle(m, cfg, kite, tg, live):
 BUTTONS = {"today": "/today", "start": "/resume", "stop": "/pause", "status": "/status", "settings": "/config",
            "login": "/login", "levels": "/levels", "signal": "/signal", "backtest": "/backtest",
            "help": "/help", "menu": "/help", "hours": "/hours", "ok": "/ok", "paper": "/status",
-           "swing": "/swing", "swingtest": "/swingtest"}
+           "swing": "/swing", "swingtest": "/swingtest",
+           "blockdeals": "/blockdeals", "blockweek": "/blockweek"}
 ALIASES = {"/paper": "/status", "/settings": "/config", "/stop": "/pause", "/menu": "/help"}
 
 def run_swing(mode):
@@ -493,6 +500,31 @@ def run_swing(mode):
                      stdout=log, stderr=log, creationflags=flags, env=env)
     return ("Stock swing backtest started (10-15 minutes the first time). Results and Excel will arrive here."
             if mode == "test" else "Stock swing scan started (2-4 minutes). Report will arrive here.")
+
+
+def run_deals_report(mode):
+    """Start swing_deals.py today|week|both in the background (it sends its own Telegram message)."""
+    log = open(os.path.join(DATA, "deals.log"), "a", encoding="utf-8")
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+    subprocess.Popen([sys.executable, os.path.join(HERE, "swing_deals.py"), mode], cwd=HERE, stdout=log, stderr=log,
+                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=env)
+
+
+def deals_auto(cfg, state):
+    """Weekdays at sw_deals_time (18:00): today's block deals; on Fridays also the 7-day summary."""
+    if not cfg.get("sw_deals_daily", True):
+        return
+    n = now()
+    if n.weekday() >= 5 or state.get("day") == n.date():
+        return
+    try:
+        at = S.hhmm(cfg.get("sw_deals_time", "18:00"))
+    except Exception:
+        at = dt.time(18, 0)
+    if not (at <= n.time() <= dt.time(23, 0)):
+        return
+    state["day"] = n.date()
+    run_deals_report("both" if n.weekday() == 4 else "today")
 
 
 def swing_early(cfg, kite, tg, state):
@@ -563,7 +595,7 @@ def set_config(cfg, args):
             new = float(raw)
         else:
             new = raw
-            if key in ("first_entry", "last_entry", "flat_by", "sw_scan_time"):
+            if key in ("first_entry", "last_entry", "flat_by", "sw_scan_time", "sw_deals_time"):
                 S.hhmm(new)  # raises if not HH:MM
         if isinstance(new, (int, float)) and not isinstance(new, bool) and new < 0:
             raise ValueError("must not be negative")
@@ -636,6 +668,8 @@ MENU = [
     ("\u26d4 Skip paper buy on NEGATIVE news", "sw_news_veto", [(False, "Off"), (True, "On")]),
     ("\U0001f4b0 Block deals check", "sw_deals", [(True, "On"), (False, "Off")]),
     ("\U0001f4e6 Deals to include", "sw_deal_kinds", [("block", "Block only"), ("all", "Block + bulk")]),
+    ("\U0001f4ec Daily block deals report", "sw_deals_daily", [(True, "On"), (False, "Off")]),
+    ("\u23f0 Block deals report time", "sw_deals_time", [("17:30", "17:30"), ("18:00", "18:00"), ("19:00", "19:00"), ("20:00", "20:00")]),
     ("\U0001f4b5 Deal watch: min net buy (Rs cr)", "sw_deal_min_cr", [(10, "10"), (25, "25"), (50, "50"), (100, "100")]),
 ]
 
@@ -745,7 +779,7 @@ def main():
     tg.send("TradeBot started on your computer. Strategy: " + ("Put/Call day" if mode == "regime" else "v6 pattern")
             + ". Paper trading only. Use the buttons below or send /help.", keyboard=True)
     last_err = 0
-    swing_state, swing_early_state = {}, {}
+    swing_state, swing_early_state, deals_state = {}, {}, {}
     while True:
         try:
             for m in tg.updates(timeout=1):
@@ -763,6 +797,7 @@ def main():
             live.tick()
             swing_auto(cfg, kite, tg, swing_state)
             swing_early(cfg, kite, tg, swing_early_state)
+            deals_auto(cfg, deals_state)
         except Exception as e:
             traceback.print_exc()
             if time.time() - last_err > 300:

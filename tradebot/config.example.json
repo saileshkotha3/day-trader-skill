@@ -71,5 +71,7 @@
   "sw_news_veto": false,
   "sw_deals": true,
   "sw_deal_min_cr": 25,
-  "sw_deal_kinds": "block"
+  "sw_deal_kinds": "block",
+  "sw_deals_daily": true,
+  "sw_deals_time": "18:00"
 }
