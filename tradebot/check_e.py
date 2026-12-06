@@ -38,8 +38,8 @@ LATEST = {
     "strategy.py": "f13bcd4d5a8b49f6",
     "regime.py": "7ef9fa04469e136c",
     "swing_news.py": "ce52c75fbdfe8cf5",
-    "swing_deals.py": "1e3cccea374094ef",
-    "deal_study.py": "559d4690b4ab1f5f",
+    "swing_deals.py": "f74a7a7a28dcacb3",
+    "deal_study.py": "bda2fb1a9eb0cccc",
     "stock_swing.py": "dd43d16ad5ff0297",
 }
 SECRETS = ("telegram_bot_token", "kite_api_key", "kite_api_secret")

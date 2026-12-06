@@ -18,6 +18,7 @@ import io
 import json
 import os
 import re
+import time
 import sys
 
 import requests
@@ -29,6 +30,58 @@ UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.3
 TODAY_CSV = {"block": "https://nsearchives.nseindia.com/content/equities/block.csv",
              "bulk": "https://nsearchives.nseindia.com/content/equities/bulk.csv"}
 HIST_API = "https://www.nseindia.com/api/historical/{kind}-deals?from={a}&to={b}"
+
+
+class NSEHist:
+    """NSE historical block/bulk deals. NSE wants a browser-like visit (home page + the deals report page) for its
+    cookies before the API answers, and has used two API addresses; we try both and remember the one that works."""
+    ENDPOINTS = ["https://www.nseindia.com/api/historicalOR/bulk-block-short-deals?optionType={kind}_deals&from={a}&to={b}",
+                 HIST_API]
+    PAGE = "https://www.nseindia.com/report-detail/display-bulk-and-block-deals"
+    BASE = {"User-Agent": UA["User-Agent"], "Accept-Language": "en-US,en;q=0.9", "Accept-Encoding": "gzip, deflate",
+            "Connection": "keep-alive"}
+
+    def __init__(self, session=None):
+        self.s = session or requests.Session()
+        self.pref = 0
+        self.last_error = ""
+        self.warm()
+
+    def warm(self):
+        html = dict(self.BASE, Accept="text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+        for url in ("https://www.nseindia.com/", self.PAGE):
+            try:
+                self.s.get(url, headers=html, timeout=20)
+            except requests.RequestException as e:
+                self.last_error = f"warm-up {url}: {type(e).__name__}"
+            time.sleep(0.8)
+
+    def get(self, kind, a, b):
+        """JSON for one window (a, b are dates) or None; self.last_error says why."""
+        api = dict(self.BASE, Accept="application/json, text/plain, */*", Referer=self.PAGE)
+        order = [self.pref] + [i for i in range(len(self.ENDPOINTS)) if i != self.pref]
+        for i in order:
+            url = self.ENDPOINTS[i].format(kind=kind, a=a.strftime("%d-%m-%Y"), b=b.strftime("%d-%m-%Y"))
+            for attempt in range(2):
+                try:
+                    r = self.s.get(url, headers=api, timeout=30)
+                    if r.status_code in (401, 403) and attempt == 0:
+                        self.last_error = f"HTTP {r.status_code} on {url.split('/api/')[1].split('?')[0]}"
+                        self.warm()
+                        continue
+                    if r.status_code != 200:
+                        self.last_error = f"HTTP {r.status_code} on {url.split('/api/')[1].split('?')[0]}"
+                        break
+                    js = r.json()
+                    self.pref = i
+                    return js
+                except ValueError:
+                    self.last_error = f"not JSON from {url.split('/api/')[1].split('?')[0]} (NSE sent a web page)"
+                    break
+                except requests.RequestException as e:
+                    self.last_error = f"{type(e).__name__} on {url.split('/api/')[1].split('?')[0]}"
+                    break
+        return None
 
 
 def _num(x):
@@ -103,18 +156,18 @@ def fetch_today(session=None, kinds=("block",)):
 
 
 def fetch_history(days=30, session=None, kinds=("block",)):
-    s = session or requests.Session()
     out = []
     try:
-        s.get("https://www.nseindia.com/", headers=UA, timeout=15)
+        nh = NSEHist(session)
         end = dt.date.today()
         for kind in kinds:
             b = end
             while (end - b).days < days:  # 90-day windows (NSE refuses long ranges)
                 a = max(b - dt.timedelta(days=89), end - dt.timedelta(days=days))
-                r = s.get(HIST_API.format(kind=kind, a=a.strftime("%d-%m-%Y"), b=b.strftime("%d-%m-%Y")), headers=UA, timeout=25)
-                r.raise_for_status()
-                out += parse_api(r.json(), kind)
+                js = nh.get(kind, a, b)
+                if js is None:
+                    raise RuntimeError(nh.last_error)
+                out += parse_api(js, kind)
                 b = a - dt.timedelta(days=1)
     except Exception as e:
         print("NSE deal history not available (using the local archive):", e)

@@ -42,13 +42,13 @@ MARKS = (5, 10, 20, 40, 63)
 
 
 def nse_history(years, log=print, kinds=("block",)):
-    """All block (and bulk if asked) deals for `years`, in 90-day windows; finished windows are cached on disk."""
+    """All block (and bulk if asked) deals for `years`, in 90-day windows; finished windows are cached on disk.
+    Returns (rows, failed windows, last NSE error). Stops early if NSE refuses the first windows."""
     os.makedirs(HIST, exist_ok=True)
-    s = requests.Session()
-    s.get("https://www.nseindia.com/", headers=SD.UA, timeout=20)
+    nh = SD.NSEHist()
     end = dt.date.today()
     start = end - dt.timedelta(days=int(years * 365.25))
-    rows, fails = [], 0
+    rows, fails, tried = [], 0, 0
     for kind in kinds:
         b = end
         while b > start:
@@ -59,27 +59,26 @@ def nse_history(years, log=print, kinds=("block",)):
                 with open(path) as fh:
                     got = json.load(fh)
             else:
-                for attempt in range(3):
-                    try:
-                        r = s.get(SD.HIST_API.format(kind=kind, a=a.strftime("%d-%m-%Y"), b=b.strftime("%d-%m-%Y")),
-                                  headers=SD.UA, timeout=30)
-                        r.raise_for_status()
-                        got = r.json()
-                        with open(path, "w") as fh:
-                            json.dump(got, fh)
-                        break
-                    except Exception as e:
-                        if attempt == 2:
-                            fails += 1
-                            log(f"  NSE {kind} {a}..{b} failed: {e}")
-                        time.sleep(3 + 3 * attempt)
-                        s.get("https://www.nseindia.com/", headers=SD.UA, timeout=20)
-                time.sleep(1.0)
+                tried += 1
+                got = nh.get(kind, a, b)
+                if got is None:
+                    time.sleep(5)
+                    nh.warm()
+                    got = nh.get(kind, a, b)
+                if got is None:
+                    fails += 1
+                    log(f"  NSE {kind} {a}..{b} failed: {nh.last_error}")
+                    if fails >= 3 and fails == tried:  # nothing works: stop instead of hammering NSE
+                        return rows, fails, nh.last_error
+                else:
+                    with open(path, "w") as fh:
+                        json.dump(got, fh)
+                time.sleep(1.2)
             if got:
                 rows += SD.parse_api(got, kind)
             b = a - dt.timedelta(days=1)
         log(f"  {kind} deals downloaded")
-    return rows, fails
+    return rows, fails, nh.last_error
 
 
 def client_buys(rows, text):
@@ -166,9 +165,11 @@ def main():
         SS.tg_send(cfg, "Deal study: Kite not logged in - send /login, then /dealstudy again.")
         return
     SS.tg_send(cfg, f"Deal study started: {client}, {years:g} years of NSE {label} deals. This takes 5-15 minutes.")
-    rows, fails = nse_history(years, kinds=kinds)
+    rows, fails, err = nse_history(years, kinds=kinds)
     if not rows:
-        SS.tg_send(cfg, "Deal study: NSE deal history could not be downloaded (NSE blocked the requests). Try again later.")
+        SS.tg_send(cfg, "Deal study: NSE refused the deal history (" + (err or "no data") + "). Windows already downloaded are "
+                   "kept in data/deal_history, so a later run continues from there. Try again in a few hours; if it keeps "
+                   "failing, send this message to Claude.")
         return
     buys, trips, n_client = client_buys(rows, client)
     tok = {i["tradingsymbol"]: i["instrument_token"] for i in kite.kc.instruments("NSE")}
