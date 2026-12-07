@@ -231,7 +231,10 @@ def card(kite, sym, token, B, F, live, cfg):
     elif not all(v for _, v in musts[:3]):
         verdict = "🔴 NO BUY"
     elif stage in ("BROKE OUT", "EXTENDED"):
-        verdict = f"🟡 WAIT - already ran {gap:+.1f}% past the level; buy only a retest to {level:.2f}-{level * SW.RETEST_BAND:.2f}"
+        chase = "+1.2%" if gap < 5 else "+0.85%" if gap < 8 else "+1.1% but 35% win"
+        verdict = (f"🟢 HOLD if you bought the {B[k]['d']} breakout (it was the buy day: tested +1.5%/trade)\n"
+                   f"   🟡 NOT IN? now {gap:+.1f}% above the level - chasing tested {chase}/trade with an 8% stop; "
+                   f"better: wait for a retest to {level:.2f}-{level * SW.RETEST_BAND:.2f}")
     elif not musts[3][1]:
         verdict = f"🟡 WAIT - not a buy stage yet ({stage})"
     elif musts[4][1] is None:
