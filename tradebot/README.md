@@ -80,7 +80,16 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   TESTING (just below a rising 200-day avg), BROKEN (below a falling 200-day avg), FLAT (200-day avg not rising).
 - **Screen**: NIFTY 500 stocks (liquid) with score 6/6, monthly RSI > 60, beating NIFTY by 10+ points over 1 year,
   3-year return > 0 and in the BUY ZONE or HEALTHY; BUY ZONE first, then by relative strength; top `lt_screen_top` (10).
-- These are common long-term rules, **not backtested here**. Research only - the bot never places orders.
+- **/lttest** (`python long_term.py test`): 8-year backtest on today's NIFTY 500 list, checked at every month-end with the
+  same rules (no look-ahead). Part 1 ZONES: what each zone / the screen / score 6/6 returned over the next 3, 6 and 12
+  months, and vs NIFTY. Part 2 PORTFOLIOS (10 equal slots, buy screen picks, BUY ZONE first, 0.25% charges): hold until
+  BROKEN / sell below the 200-day avg / sell when score < 4 / hold 12 months / BUY ZONE only / rebalance monthly - CAGR,
+  worst fall, trades, win %, months held, each year. Compared with NIFTY 50 and with the YARDSTICK (all stocks of the list
+  equally): because of survivorship bias (stocks that left the index are missing) a rule is only useful if it beats the
+  yardstick. The first 3 years are warm-up (the screen needs a 3-year return). Excel: Portfolios, Zones, Trades, Monthly returns.
+- First test on 113 large caps (2022-2026): the rules gave +15% to +20% a year vs +17.6% for all stocks equally and +8.7%
+  for NIFTY 50 - "hold 12 months" was best (+20.1%). Run /lttest on the full NIFTY 500 before trusting the screen.
+  Research only - the bot never places orders.
 
 ## Deal study (deal_study.py)
 **/dealstudy SOCIETE GENERALE** (any client name works, e.g. `/dealstudy GOLDMAN SACHS`): downloads 10 years of NSE block

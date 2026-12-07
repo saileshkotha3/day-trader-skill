@@ -3,8 +3,9 @@
 
   python long_term.py report          full weekly report (your list + screen) -> Telegram
   python long_term.py check           your list only; alerts when a stock ENTERS the buy zone or BREAKS its 200-day avg
+  python long_term.py test            backtest (8 years, NIFTY 500 today's list) -> Telegram summary + Excel
   python long_term.py add ITC RBLBANK  /  remove ITC  /  list
-Telegram: /lt (report now), /lt add ITC, /lt remove ITC, /lt list.
+Telegram: /lt (report now), /lt add ITC, /lt remove ITC, /lt list, /lttest (backtest, 10-20 min the first time).
 The bot sends the report every week on lt_day at lt_time (default Friday 16:30, after the close, while Kite is still
 logged in), and runs the alert check on the other weekdays at the same time (setting lt_alerts).
 
@@ -311,6 +312,221 @@ def check(cfg, kite):
     return msgs
 
 
+# ---------------- backtest ----------------
+def point_in_time(B, nifty_r1, liq):
+    """{month-end date: analysis} using only data up to that day (same rules as analyse/screen)."""
+    C, H = [b["c"] for b in B], [b["h"] for b in B]
+    s200 = SW.sma(C, 200)
+    tv = SW.sma([b["c"] * b["v"] for b in B], 50)
+    mK, _, _, mC = SW._resample(B, lambda d: d[:7])
+    mr, ms = SW.rsi(mC), SW.sma(mC, 10)
+    wr = SW.rsi(SW._resample(B, lambda d: dt.date.fromisoformat(d).isocalendar()[:2])[3])
+    wk_index, w = [], -1
+    for i, b in enumerate(B):  # weekly RSI value of the week each bar belongs to (bar closes the week so far)
+        key = dt.date.fromisoformat(b["d"]).isocalendar()[:2]
+        if i == 0 or key != dt.date.fromisoformat(B[i - 1]["d"]).isocalendar()[:2]:
+            w += 1
+        wk_index.append(w)
+    out, k = {}, -1
+    for i, b in enumerate(B):
+        if i == len(B) - 1 or B[i + 1]["d"][:7] == b["d"][:7]:
+            continue  # not the last bar of its month (or the current, unfinished month)
+        k = mK.index(b["d"][:7])
+        if i < 760 or s200[i - 60] is None or mr[k] is None or ms[k] is None or (tv[i] or 0) < liq:
+            continue
+        c = C[i]
+        rising, gap = s200[i] > s200[i - 60], (c / s200[i] - 1) * 100
+        hi52 = max(H[i - 249:i + 1])
+        off_hi = (1 - c / hi52) * 100
+        r1, r3 = (c / C[i - 250] - 1) * 100, (c / C[i - 750] - 1) * 100
+        n1 = nifty_r1.get(b["d"])
+        rs = None if n1 is None else r1 - n1
+        score = sum([mr[k] > 50, mC[k] > ms[k], c > s200[i], rising, rs is not None and rs > 0, off_hi < 25])
+        zone = ("BUY ZONE" if rising and 0 <= gap <= 8 else "HEALTHY" if rising and 8 < gap <= 25 else "EXTENDED" if gap > 25
+                else "TESTING" if rising and gap < 0 else "BROKEN" if gap < 0 else "FLAT")
+        out[b["d"]] = dict(i=i, close=c, zone=zone, score=score, mrsi=mr[k], rs=rs, r3=r3, gap=gap, wrsi=wr[wk_index[i]])
+    return out
+
+
+def passes(a):
+    return (a["score"] == 6 and a["mrsi"] > 60 and a["rs"] is not None and a["rs"] >= 10 and a["r3"] > 0
+            and a["zone"] in ("BUY ZONE", "HEALTHY"))
+
+
+def rank(a):
+    return (a["zone"] != "BUY ZONE", -a["rs"])
+
+
+def stats_of(rets, months_per_step=1):
+    """CAGR, max drawdown, % up months from a list of period returns (%)."""
+    eq, peak, dd = 1.0, 1.0, 0.0
+    for r in rets:
+        eq *= 1 + r / 100
+        peak = max(peak, eq)
+        dd = min(dd, eq / peak - 1)
+    yrs = len(rets) * months_per_step / 12
+    cagr = (eq ** (1 / yrs) - 1) * 100 if yrs > 0 and eq > 0 else float("nan")
+    return dict(cagr=cagr, maxdd=dd * 100, total=(eq - 1) * 100, up=100 * sum(r > 0 for r in rets) / max(len(rets), 1))
+
+
+def run_test(cfg, kite, years=8, slots=10):
+    cost = SW.COST / 2  # % per side
+    NB = SW.daily(kite, "NIFTY_50_INDEX", SW.NIFTY_TOKEN, dt.date.today() - dt.timedelta(days=int(years * 365.25) + 30))
+    nC = [b["c"] for b in NB]
+    nifty_r1 = {b["d"]: (nC[i] / nC[i - 250] - 1) * 100 for i, b in enumerate(NB) if i >= 250}
+    data = SW.load_all(kite, years, cfg)
+    liq = cfg.get("sw_min_turnover_cr", 5) * 1e7
+    pit = {s: point_in_time(B, nifty_r1, liq) for s, B in data.items()}
+    ends = [b["d"] for i, b in enumerate(NB) if i < len(NB) - 1 and NB[i + 1]["d"][:7] != b["d"][:7]]
+    ends = [d for d in ends if any(d in p for p in pit.values())]
+    nidx = {b["d"]: i for i, b in enumerate(NB)}
+
+    def px_at(s, d):  # close of stock s on (or just before) date d
+        B = data[s]
+        lo, hi = 0, len(B) - 1
+        if B[0]["d"] > d:
+            return None
+        while lo < hi:
+            m = (lo + hi + 1) // 2
+            lo, hi = (m, hi) if B[m]["d"] <= d else (lo, m - 1)
+        return B[lo]["c"]
+
+    # A) what happened after each zone (month-end readings, forward 3/6/12 months, vs NIFTY)
+    zone_rows = []
+    for a_i, d in enumerate(ends):
+        for s, p in pit.items():
+            a = p.get(d)
+            if not a:
+                continue
+            row = dict(date=d, stock=s, zone=a["zone"], score=a["score"], screen=passes(a))
+            for m in (3, 6, 12):
+                if a_i + m < len(ends):
+                    e = ends[a_i + m]
+                    x = px_at(s, e)
+                    row[f"r{m}"] = None if x is None else (x / a["close"] - 1) * 100
+                    row[f"x{m}"] = None if x is None else row[f"r{m}"] - (nC[nidx[e]] / nC[nidx[d]] - 1) * 100
+            zone_rows.append(row)
+    zlines, ztable = [], []
+    groups = [(z, lambda r, z=z: r["zone"] == z) for z in ("BUY ZONE", "HEALTHY", "EXTENDED", "FLAT", "TESTING", "BROKEN")]
+    groups += [("SCREEN pass", lambda r: r["screen"]), ("score 6/6", lambda r: r["score"] == 6), ("score 0-2", lambda r: r["score"] <= 2),
+               ("ALL stocks", lambda r: True)]
+    for name, f in groups:
+        g = [r for r in zone_rows if f(r)]
+        t = dict(group=name, readings=len(g))
+        for m in (3, 6, 12):
+            v = [r[f"r{m}"] for r in g if r.get(f"r{m}") is not None]
+            x = [r[f"x{m}"] for r in g if r.get(f"x{m}") is not None]
+            if v:
+                t.update({f"avg_{m}m": round(sum(v) / len(v), 2), f"median_{m}m": round(sorted(v)[len(v) // 2], 2),
+                          f"win_{m}m": round(100 * sum(y > 0 for y in v) / len(v)), f"vs_nifty_{m}m": round(sum(x) / len(x), 2)})
+        ztable.append(t)
+        if "avg_12m" in t:
+            zlines.append(f"{name}: {t['readings']} readings | 12m avg {t['avg_12m']:+.1f}% (median {t['median_12m']:+.1f}%, "
+                          f"up {t['win_12m']}%) | vs NIFTY {t['vs_nifty_12m']:+.1f} pts | 3m {t.get('avg_3m', 0):+.1f}%")
+
+    # B) portfolios: up to `slots` stocks, equal slots, checked every month-end
+    def portfolio(name, entry_ok, exit_rule, max_months=None):
+        held, rets, trades, months = {}, [], [], []
+        for a_i, d in enumerate(ends[:-1]):
+            nxt = ends[a_i + 1]
+            sold = 0
+            for s in list(held):  # exits at this month-end close
+                a = pit[s].get(d)
+                age = a_i - held[s]["m"]
+                why = ("data ends" if a is None else exit_rule(a)) or ("time" if max_months and age >= max_months else None)
+                if why:
+                    x = px_at(s, d) or held[s]["px"]
+                    trades.append(dict(strategy=name, stock=s, entry_date=held[s]["d"], exit_date=d, entry=held[s]["px"], exit=x,
+                                       months=age, exit_why=why, ret_pct=round((x / held[s]["px"] - 1) * 100 - 2 * cost, 2)))
+                    del held[s]
+                    sold += 1
+            cand = sorted([(rank(p[d]), s) for s, p in pit.items() if d in p and s not in held and entry_ok(p[d])])
+            for _, s in cand[:max(0, slots - len(held))]:
+                held[s] = dict(d=d, px=pit[s][d]["close"], m=a_i, new=True)
+            r = -cost * sold
+            for s, h in held.items():
+                x0, x1 = px_at(s, d), px_at(s, nxt)
+                if x0 and x1:
+                    r += (x1 / x0 - 1) * 100 - (cost if h.pop("new", False) else 0)
+            rets.append(r / slots)
+            months.append(dict(strategy=name, month_end=nxt, holdings=len(held), ret_pct=round(r / slots, 2)))
+        for s, h in held.items():
+            x = px_at(s, ends[-1])
+            trades.append(dict(strategy=name, stock=s, entry_date=h["d"], exit_date=ends[-1] + " (open)", entry=h["px"], exit=x,
+                               months=len(ends) - 1 - h["m"], exit_why="still held", ret_pct=round((x / h["px"] - 1) * 100 - cost, 2)))
+        return rets, trades, months
+
+    broken = lambda a: "BROKEN" if a["zone"] == "BROKEN" else None
+    below = lambda a: "below 200-DMA" if a["zone"] in ("BROKEN", "TESTING") else None
+    weak = lambda a: "score < 4" if a["score"] < 4 else None
+    never = lambda a: None
+    VARS = [("1 Screen, hold until BROKEN", passes, broken, None),
+            ("2 Screen, sell when below 200-DMA", passes, below, None),
+            ("3 Screen, sell when score < 4", passes, weak, None),
+            ("4 Screen, hold 12 months", passes, never, 12),
+            ("5 BUY ZONE picks only, hold until BROKEN", lambda a: passes(a) and a["zone"] == "BUY ZONE", broken, None),
+            ("6 Screen, rebalance monthly (sell if it fails)", passes, lambda a: None if passes(a) else "left the screen", None)]
+    plines, all_trades, all_months, ptable = [], [], [], []
+    n_rets = [(nC[nidx[ends[k + 1]]] / nC[nidx[ends[k]]] - 1) * 100 for k in range(len(ends) - 1)]
+    nst = stats_of(n_rets)
+    # fair yardstick under survivorship bias: every liquid stock in today's list, equal weight, monthly
+    ew = []
+    for k in range(len(ends) - 1):
+        d, e = ends[k], ends[k + 1]
+        r = [(px_at(s, e) / p[d]["close"] - 1) * 100 for s, p in pit.items() if d in p and px_at(s, e)]
+        ew.append(sum(r) / len(r) if r else 0.0)
+    est = stats_of(ew)
+    for name, ok, ex, mx in VARS:
+        rets, trades, months = portfolio(name, ok, ex, mx)
+        s_ = stats_of(rets)
+        closed = [t["ret_pct"] for t in trades if t["exit_why"] != "still held"]
+        hold = [t["months"] for t in trades if t["exit_why"] != "still held"]
+        win = 100 * sum(x > 0 for x in closed) / len(closed) if closed else 0
+        yrs = {}
+        for m_, r in zip(ends[1:], rets):
+            yrs.setdefault(m_[:4], []).append(r)
+        by_year = {y: round(stats_of(v)["total"], 1) for y, v in sorted(yrs.items())}
+        ptable.append(dict(strategy=name, cagr=round(s_["cagr"], 1), max_drawdown=round(s_["maxdd"], 1), total=round(s_["total"], 1),
+                           up_months=round(s_["up"]), trades=len(closed), win_pct=round(win), avg_trade=round(sum(closed) / max(len(closed), 1), 1),
+                           avg_months_held=round(sum(hold) / max(len(hold), 1), 1), **{f"y{y}": v for y, v in by_year.items()}))
+        plines.append(f"{name}: CAGR {s_['cagr']:+.1f}%/yr, worst fall {s_['maxdd']:.0f}%, {len(closed)} trades, win {win:.0f}%, "
+                      f"avg {sum(closed)/max(len(closed),1):+.1f}%/trade, held {sum(hold)/max(len(hold),1):.0f} months")
+        all_trades += trades
+        all_months += months
+    nyrs = {}
+    for m_, r in zip(ends[1:], n_rets):
+        nyrs.setdefault(m_[:4], []).append(r)
+    ptable.append(dict(strategy="ALL liquid stocks, equal weight (yardstick)", cagr=round(est["cagr"], 1),
+                       max_drawdown=round(est["maxdd"], 1), total=round(est["total"], 1), up_months=round(est["up"])))
+    ptable.append(dict(strategy="NIFTY 50 buy & hold", cagr=round(nst["cagr"], 1), max_drawdown=round(nst["maxdd"], 1),
+                       total=round(nst["total"], 1), up_months=round(nst["up"]),
+                       **{f"y{y}": round(stats_of(v)["total"], 1) for y, v in sorted(nyrs.items())}))
+    out = os.path.join(DATA, "long_term_test.xlsx")
+    files = []
+    try:
+        import pandas as pd
+        with pd.ExcelWriter(out) as xw:
+            pd.DataFrame(ptable).to_excel(xw, sheet_name="Portfolios", index=False)
+            pd.DataFrame(ztable).to_excel(xw, sheet_name="Zones", index=False)
+            pd.DataFrame(all_trades).to_excel(xw, sheet_name="Trades", index=False)
+            pd.DataFrame(all_months).to_excel(xw, sheet_name="Monthly returns", index=False)
+        files = [out]
+    except Exception as e:
+        print("Excel not written:", e)
+    text = (f"③ LONG-TERM VISION BACKTEST: {cfg.get('sw_universe', 'nifty500').upper()} (today's list), {ends[0]} to {ends[-1]}, "
+            f"{len(data)} stocks, month-end checks, {slots} equal slots, {SW.COST}% charges per round trip.\n"
+            f"NIFTY 50 buy & hold: CAGR {nst['cagr']:+.1f}%/yr, worst fall {nst['maxdd']:.0f}%\n"
+            f"YARDSTICK - all {len(data)} stocks equally (same survivorship bias as the rules): CAGR {est['cagr']:+.1f}%/yr, "
+            f"worst fall {est['maxdd']:.0f}%. A rule is only useful if it beats THIS line.\n"
+            "(The first 3 years of data are warm-up: the screen needs a 3-year return.)\n\n"
+            "PORTFOLIOS (screen = score 6/6, monthly RSI > 60, beats NIFTY by 10+ pts, 3y > 0, BUY ZONE or HEALTHY; buy BUY ZONE first):\n"
+            + "\n".join(plines)
+            + "\n\nZONES: what happened next (all month-end readings, liquid stocks):\n" + "\n".join(zlines)
+            + "\n\nSurvivorship bias: stocks that left the index are missing, so all rows look better than reality - compare rows "
+              "with the YARDSTICK and with 'ALL stocks', not with zero. Per-year results and every trade are in the Excel.")
+    return text, files
+
+
 def main():
     for stream in (sys.stdout, sys.stderr):
         try:
@@ -331,6 +547,11 @@ def main():
         kite = SW.Kite(cfg)
         if not kite.logged_in():
             SW.tg_send(cfg, "Long-term vision: Kite not logged in - send /login, then /lt.")
+            return
+        if mode == "test":
+            text, files = run_test(cfg, kite)
+            SW.tg_send(cfg, text, files)
+            SW.safe_print(text)
             return
         for part in (report(cfg, kite) if mode == "report" else check(cfg, kite)):
             SW.tg_send(cfg, part)

@@ -30,6 +30,7 @@ Telegram commands (only from chat ids listed in config.json):
   and NSE block deals (last block deal noted per stock); big investor buys get the full indicator panel (settings sw_deals, sw_deal_min_cr)
   /lt               LONG-TERM VISION report now: your long-term list + NIFTY 500 long-term screen (3-6 min)
   /lt add ITC RBLBANK   /lt remove ITC   /lt list      manage your long-term list
+  /lttest           long-term backtest: zones + 6 portfolio rules vs NIFTY and an all-stocks yardstick, sends the Excel
   (sent every week on lt_day at lt_time, default Friday 16:30; on other weekdays an alert only when a stock on
    your list enters the BUY ZONE or falls below its 200-day avg - settings lt_weekly, lt_alerts)
 Paper trading only: this program never places an order.
@@ -95,7 +96,8 @@ class Telegram:
                 ("swing", "Stock swing scan + paper positions"), ("swingtest", "Stock swing backtest (8 years)"),
                 ("dealstudy", "What happened after a client's block deal buys: /dealstudy SOCIETE GENERALE"),
                 ("blockdeals", "Latest session's NSE block deals"), ("blockweek", "Block deals of the last 7 days"),
-                ("lt", "Long-term vision: /lt, /lt add ITC, /lt remove ITC, /lt list")]
+                ("lt", "Long-term vision: /lt, /lt add ITC, /lt remove ITC, /lt list"),
+                ("lttest", "Long-term vision backtest (8 years)")]
 
     def send(self, text, chat=None, keyboard=False, inline=None):
         for c in ([chat] if chat else self.chats):
@@ -463,6 +465,8 @@ def handle(m, cfg, kite, tg, live):
         tg.send(f"Deal study for '{who}' started (10 years of NSE block deals; 5-15 minutes). Results + Excel will arrive here.", chat)
     elif cmd in ("/swing", "/swingtest"):
         tg.send(run_swing("test" if cmd == "/swingtest" else "scan"), chat)
+    elif cmd == "/lttest":
+        tg.send(run_long_term("test"), chat)
     elif cmd == "/lt":
         sub = args[0].lower() if args else ""
         if sub in ("add", "remove", "rm", "del"):
@@ -531,6 +535,8 @@ def run_long_term(mode):
     env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
     subprocess.Popen([sys.executable, os.path.join(HERE, "long_term.py"), mode], cwd=HERE, stdout=log, stderr=log,
                      creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=env)
+    if mode == "test":
+        return "Long-term backtest started (8 years of NIFTY 500; 10-20 minutes the first time). Results + Excel will arrive here."
     return "Long-term vision report started (3-6 minutes; longer the first time). It will arrive here."
 
 
