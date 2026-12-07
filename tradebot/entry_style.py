@@ -249,8 +249,8 @@ def live_entry(kite, sym, token, today, now_t, pivot, v50, cfg):
         ok = ok and (style != "option+volume" or pace >= 1.5) and (style != "option6" or prev["align"] >= 6)
         if ok:
             hit = (now, prev["high"] * (1 + SLIP / 100))
-    if not hit or not ltp or ltp > hit[1] * 1.02:
-        return None
+    if not hit or not ltp or ltp > hit[1] * 1.02 or ltp <= pivot:
+        return None  # no trigger, price ran away (> 2% above the trigger) or price is back under the level
     t, trig = hit
     row = sig[sig.index < t].iloc[-1] if (sig.index < t).any() else d.iloc[-1]
     pace = d.volume.sum() / max(SW.vol_fraction(now_t), 0.05) / v50 if v50 else 0

@@ -113,8 +113,16 @@ def card(kite, sym, token, B, F, live, cfg):
         level = max(H[k - 20:k])
         bo_vol = B[k]["v"] / (f["v50"][k] or 1)
         gap = 100 * (px / level - 1)
-        stage = ("RETEST ZONE" if gap <= 1 else "EXTENDED" if gap > 8 else "BROKE OUT")
-        stage_txt = f"{stage}: broke {level:.2f} on {B[k]['d']} at {bo_vol:.1f}x volume, now {gap:+.1f}% vs the level"
+        if gap < -2:
+            stage = "FAILING"
+            note = f" - more than 2% back under the level: breakout failing, no buy (needs a close back above {level:.2f})"
+        elif gap < 0:
+            stage = "BELOW LEVEL"
+            note = f" - back under the level: buy only after price is back above {level:.2f} (5-min trigger) or a close above it"
+        else:
+            stage = "RETEST ZONE" if gap <= 1 else "EXTENDED" if gap > 8 else "BROKE OUT"
+            note = ""
+        stage_txt = f"{stage}: broke {level:.2f} on {B[k]['d']} at {bo_vol:.1f}x volume, now {gap:+.1f}% vs the level" + note
     else:
         level = max(H[i - 19:i + 1])
         gap = 100 * (px / level - 1)
@@ -168,12 +176,15 @@ def card(kite, sym, token, B, F, live, cfg):
             pace = (q.get("volume") or 0) / frac / v50
             r = entry_style.live_entry(kite, sym, token, t.date(), t.time(), level, v50, dict(cfg, sw_entry_style="option"))
             trig = bool(r)
-            trig_txt = f"options trigger {'FIRED' if r else 'not yet'}, volume on pace {pace:.1f}x"
+            trig_txt = f"options trigger {'FIRED' if r else 'not yet'} (price must be above {level:.2f}), today's volume on pace {pace:.1f}x"
+            grade_src = "breakout-day volume" if bo_vol is not None else "today's volume on pace"
             bo_vol = bo_vol if bo_vol is not None else pace
         except Exception as e:
             trig_txt = f"trigger check failed ({e})"
-    grade = "" if bo_vol is None else ("A (volume >= 2x: +2.5%/trade tested)" if bo_vol >= 2 else
-                                         "B (volume 1.5-2x)" if bo_vol >= 1.5 else "C (volume under 1.5x: weak, tested +0.9%)")
+    src = locals().get("grade_src", "breakout-day volume")
+    grade = "" if bo_vol is None else ((f"A ({src} {bo_vol:.1f}x >= 2x: +2.5%/trade tested)" if bo_vol >= 2 else
+                                         f"B ({src} {bo_vol:.1f}x, 1.5-2x)" if bo_vol >= 1.5 else
+                                         f"C ({src} {bo_vol:.1f}x under 1.5x: weak, tested +0.9%)"))
     if stage == "AVOID":
         dec = "AVOID - trend broken"
     elif not idx_ok:
@@ -184,6 +195,11 @@ def card(kite, sym, token, B, F, live, cfg):
         dec = f"READY - {stage.lower()}; wait for the 5-min trigger ({trig_txt or 'market closed: check live'})"
     elif stage == "BREAKOUT WATCH":
         dec = f"WAIT - buy only when price crosses {level:.2f} and the 5-min options trigger fires (best with volume >= 2x)"
+    elif stage == "FAILING":
+        dec = f"NO BUY - breakout failing (more than 2% under {level:.2f}); if you hold, keep the stop {stop:.2f}"
+    elif stage == "BELOW LEVEL":
+        dec = (f"WAIT - back under the breakout level {level:.2f}; buy only if price gets back above it and the 5-min trigger "
+               f"fires, or on a daily close above it")
     elif stage == "BROKE OUT":
         dec = f"HOLD if in / WAIT if not - buy a retest to {level:.2f}-{level * SW.RETEST_BAND:.2f} (tested +2.1%/trade)"
     elif stage == "EXTENDED":
