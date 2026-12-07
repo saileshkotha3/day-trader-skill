@@ -28,6 +28,10 @@ Telegram commands (only from chat ids listed in config.json):
   EARLY BREAKOUT alerts during market hours for the evening watchlist (settings sw_early_alerts, sw_early_every)
   with a news check per stock (Google News + NSE filings; settings sw_news, sw_news_veto)
   and NSE block deals (last block deal noted per stock); big investor buys get the full indicator panel (settings sw_deals, sw_deal_min_cr)
+  /lt               LONG-TERM VISION report now: your long-term list + NIFTY 500 long-term screen (3-6 min)
+  /lt add ITC RBLBANK   /lt remove ITC   /lt list      manage your long-term list
+  (sent every week on lt_day at lt_time, default Friday 16:30; on other weekdays an alert only when a stock on
+   your list enters the BUY ZONE or falls below its 200-day avg - settings lt_weekly, lt_alerts)
 Paper trading only: this program never places an order.
 """
 import csv
@@ -54,6 +58,7 @@ except Exception:  # pragma: no cover
 
 import strategy as S
 import stock_swing
+import long_term
 import regime
 from backtest import backtest, load_cfg, summarize
 from kite_io import Kite, NIFTY_TOKEN
@@ -89,7 +94,8 @@ class Telegram:
                 ("resume", "Resume live paper trading"), ("help", "All commands"), ("hours", "Pick trading hours"),
                 ("swing", "Stock swing scan + paper positions"), ("swingtest", "Stock swing backtest (8 years)"),
                 ("dealstudy", "What happened after a client's block deal buys: /dealstudy SOCIETE GENERALE"),
-                ("blockdeals", "Latest session's NSE block deals"), ("blockweek", "Block deals of the last 7 days")]
+                ("blockdeals", "Latest session's NSE block deals"), ("blockweek", "Block deals of the last 7 days"),
+                ("lt", "Long-term vision: /lt, /lt add ITC, /lt remove ITC, /lt list")]
 
     def send(self, text, chat=None, keyboard=False, inline=None):
         for c in ([chat] if chat else self.chats):
@@ -457,6 +463,19 @@ def handle(m, cfg, kite, tg, live):
         tg.send(f"Deal study for '{who}' started (10 years of NSE block deals; 5-15 minutes). Results + Excel will arrive here.", chat)
     elif cmd in ("/swing", "/swingtest"):
         tg.send(run_swing("test" if cmd == "/swingtest" else "scan"), chat)
+    elif cmd == "/lt":
+        sub = args[0].lower() if args else ""
+        if sub in ("add", "remove", "rm", "del"):
+            if len(args) < 2:
+                tg.send("Usage: /lt add ITC RBLBANK   or   /lt remove ITC", chat)
+            else:
+                tg.send(long_term.add(args[1:]) if sub == "add" else long_term.remove(args[1:]), chat)
+        elif sub == "list":
+            tg.send(long_term.show_list(), chat)
+        elif sub in ("", "now", "report"):
+            tg.send(run_long_term("report"), chat)
+        else:
+            tg.send("Usage: /lt (report now), /lt add ITC RBLBANK, /lt remove ITC, /lt list", chat)
     elif cmd == "/config":
         tg.send(f"Settings - tap one to change it. Lots per trade now: {S.lots_for(cfg)}", chat, inline=settings_menu(cfg))
     elif cmd == "/set":
@@ -486,7 +505,7 @@ BUTTONS = {"today": "/today", "start": "/resume", "stop": "/pause", "status": "/
            "login": "/login", "levels": "/levels", "signal": "/signal", "backtest": "/backtest",
            "help": "/help", "menu": "/help", "hours": "/hours", "ok": "/ok", "paper": "/status",
            "swing": "/swing", "swingtest": "/swingtest",
-           "blockdeals": "/blockdeals", "blockweek": "/blockweek"}
+           "blockdeals": "/blockdeals", "blockweek": "/blockweek", "longterm": "/lt"}
 ALIASES = {"/paper": "/status", "/settings": "/config", "/stop": "/pause", "/menu": "/help"}
 
 def run_swing(mode):
@@ -501,6 +520,46 @@ def run_swing(mode):
                      stdout=log, stderr=log, creationflags=flags, env=env)
     return ("Stock swing backtest started (10-15 minutes the first time). Results and Excel will arrive here."
             if mode == "test" else "Stock swing scan started (2-4 minutes). Report will arrive here.")
+
+
+def run_long_term(mode):
+    """Start long_term.py report|check in the background (it sends its own Telegram messages)."""
+    if os.path.exists(os.path.join(DATA, "lt.lock")) and \
+            time.time() - os.path.getmtime(os.path.join(DATA, "lt.lock")) < 3600:
+        return "A long-term run is already in progress. The report will arrive here."
+    log = open(os.path.join(DATA, "long_term.log"), "a", encoding="utf-8")
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+    subprocess.Popen([sys.executable, os.path.join(HERE, "long_term.py"), mode], cwd=HERE, stdout=log, stderr=log,
+                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=env)
+    return "Long-term vision report started (3-6 minutes; longer the first time). It will arrive here."
+
+
+DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri"]
+
+
+def lt_auto(cfg, kite, tg, state):
+    """Weekdays at lt_time: the full weekly report on lt_day, a change-only alert check on the other weekdays."""
+    if not (cfg.get("lt_weekly", True) or cfg.get("lt_alerts", True)):
+        return
+    n = now()
+    if n.weekday() >= 5 or state.get("day") == n.date():
+        return
+    try:
+        at = S.hhmm(cfg.get("lt_time", "16:30"))
+    except Exception:
+        at = dt.time(16, 30)
+    if not (at <= n.time() <= dt.time(23, 0)):
+        return
+    state["day"] = n.date()
+    weekly = DAYS[n.weekday()] == str(cfg.get("lt_day", "Fri"))[:3].title()
+    if weekly and not cfg.get("lt_weekly", True) or not weekly and not cfg.get("lt_alerts", True):
+        return
+    if not long_term.load_list() and not weekly:
+        return
+    if kite.logged_in():
+        run_long_term("report" if weekly else "check")
+    elif weekly:
+        tg.send("Long-term vision weekly report skipped: Kite not logged in. Send /login, then /lt.")
 
 
 def run_deals_report(mode):
@@ -596,8 +655,12 @@ def set_config(cfg, args):
             new = float(raw)
         else:
             new = raw
-            if key in ("first_entry", "last_entry", "flat_by", "sw_scan_time", "sw_deals_time"):
+            if key in ("first_entry", "last_entry", "flat_by", "sw_scan_time", "sw_deals_time", "lt_time"):
                 S.hhmm(new)  # raises if not HH:MM
+            if key == "lt_day" and new[:3].title() not in DAYS:
+                raise ValueError("use Mon, Tue, Wed, Thu or Fri")
+            if key == "lt_day":
+                new = new[:3].title()
         if isinstance(new, (int, float)) and not isinstance(new, bool) and new < 0:
             raise ValueError("must not be negative")
         if key in ("stoch_low", "stoch_high") and not 0 <= new <= 100:
@@ -672,6 +735,11 @@ MENU = [
     ("\U0001f4ec Daily block deals report", "sw_deals_daily", [(True, "On"), (False, "Off")]),
     ("\u23f0 Block deals report time", "sw_deals_time", [("07:30", "07:30"), ("08:00", "08:00"), ("08:30", "08:30"), ("09:00", "09:00"), ("18:00", "18:00 (same day)")]),
     ("\U0001f4b5 Deal watch: min net buy (Rs cr)", "sw_deal_min_cr", [(10, "10"), (25, "25"), (50, "50"), (100, "100")]),
+    ("\U0001f52d Long-term weekly report", "lt_weekly", [(True, "On"), (False, "Off")]),
+    ("\U0001f4c5 Long-term report day", "lt_day", [(d, d) for d in ("Mon", "Tue", "Wed", "Thu", "Fri")]),
+    ("\u23f0 Long-term report/alert time", "lt_time", [("15:45", "15:45"), ("16:30", "16:30"), ("18:00", "18:00"), ("20:00", "20:00")]),
+    ("\U0001f514 Long-term zone alerts (other days)", "lt_alerts", [(True, "On"), (False, "Off")]),
+    ("\U0001f3c6 Long-term screen: how many picks", "lt_screen_top", [(5, "5"), (10, "10"), (20, "20")]),
 ]
 
 
@@ -780,7 +848,7 @@ def main():
     tg.send("TradeBot started on your computer. Strategy: " + ("Put/Call day" if mode == "regime" else "v6 pattern")
             + ". Paper trading only. Use the buttons below or send /help.", keyboard=True)
     last_err = 0
-    swing_state, swing_early_state, deals_state = {}, {}, {}
+    swing_state, swing_early_state, deals_state, lt_state = {}, {}, {}, {}
     while True:
         try:
             for m in tg.updates(timeout=1):
@@ -799,6 +867,7 @@ def main():
             swing_auto(cfg, kite, tg, swing_state)
             swing_early(cfg, kite, tg, swing_early_state)
             deals_auto(cfg, deals_state)
+            lt_auto(cfg, kite, tg, lt_state)
         except Exception as e:
             traceback.print_exc()
             if time.time() - last_err > 300:

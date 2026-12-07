@@ -73,5 +73,10 @@
   "sw_deal_min_cr": 25,
   "sw_deal_kinds": "block",
   "sw_deals_daily": true,
-  "sw_deals_time": "08:30"
+  "sw_deals_time": "08:30",
+  "lt_weekly": true,
+  "lt_day": "Fri",
+  "lt_time": "16:30",
+  "lt_alerts": true,
+  "lt_screen_top": 10
 }

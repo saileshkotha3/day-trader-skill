@@ -67,6 +67,21 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   biggest parties of the week. Sent automatically every Monday morning with the daily report.
 - Bulk deals are included only if `sw_deal_kinds` is "all". Every day's NSE file is archived in `data/deals/`.
 
+## Long-term vision (long_term.py)
+- **Your list**: `/lt add ITC RBLBANK`, `/lt remove ITC`, `/lt list` (saved in `data/lt_list.json`; the first report
+  remembers the price as your reference, shown later as "since you added").
+- **/lt**: the report now (3-6 minutes). Sent automatically every week on `lt_day` at `lt_time` (default Friday 16:30,
+  after the close while Kite is still logged in; setting `lt_weekly`). On the other weekdays at the same time the bot only
+  sends an **alert when a stock on your list changes zone** into BUY ZONE, TESTING or BROKEN (setting `lt_alerts`).
+- Per stock: price vs the 200-day average (and whether it is rising), 52-week high, 1-year return vs NIFTY 50, 3-year
+  return, monthly/weekly RSI, a 0-6 score (monthly RSI > 50, month close > 10-month avg, price > 200-day avg, 200-day avg
+  rising, beats NIFTY over 1 year, within 25% of the 52-week high), the last block deal and a 7-day news check.
+- **Zones**: BUY ZONE (0-8% above a rising 200-day avg), HEALTHY (8-25% above), EXTENDED (> 25% above, wait for a pullback),
+  TESTING (just below a rising 200-day avg), BROKEN (below a falling 200-day avg), FLAT (200-day avg not rising).
+- **Screen**: NIFTY 500 stocks (liquid) with score 6/6, monthly RSI > 60, beating NIFTY by 10+ points over 1 year,
+  3-year return > 0 and in the BUY ZONE or HEALTHY; BUY ZONE first, then by relative strength; top `lt_screen_top` (10).
+- These are common long-term rules, **not backtested here**. Research only - the bot never places orders.
+
 ## Deal study (deal_study.py)
 **/dealstudy SOCIETE GENERALE** (any client name works, e.g. `/dealstudy GOLDMAN SACHS`): downloads 10 years of NSE block
 deals (bulk too with `--bulk` or setting `sw_deal_kinds` = all; 90-day windows, cached in `data/deal_history/`), keeps that client's BUY deals (same-day buy+sell round trips
