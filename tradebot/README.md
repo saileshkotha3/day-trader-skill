@@ -82,6 +82,14 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   Bollinger squeeze, weekly/monthly trend and room to resistance did NOT improve results as filters (several made them
   worse), so they are shown for reading the chart but never block an entry. The evening report is grouped the same way:
   INDEX, BREAKOUT WATCHING, RETEST ZONE WATCH, BREAKOUT ENTRIES (grade A/B); early alerts show the grade.
+- **Trailing stop** (`sw_trail_pct`, default 2 = your choice; Settings button Off/2/3/5%): once a close is that % above
+  the entry, the stop follows the highest close at that distance (never moves down); the 10-day-low stop, the 21-EMA
+  exit and the 40-day limit stay. Tested Dec 2026 (265 breakouts + VCP + Daily, NIFTY > 50d): no trail +1.96%/trade
+  (43% win, 19 days); trail 2% after +2% +0.69% (59% win, 9 days); trail 5% after +5% +1.63%; trail 2% from day 1
+  only +0.22% (normal daily swings hit it). Small fixed targets: +2% +0.15%, +4% +0.74%; half at +4% +1.31%.
+- **/swingpaper** and segment \u2462 in the evening report: open swing paper positions (entry, how it was bought,
+  live/last price, P&L, stop or TRAIL stop and where the trail starts, days held) and closed-trade stats (win %, average,
+  total Rs, exits by reason, last 5). Ledger `data/swing_paper.json`, closed trades `data/swing_paper_trades.csv`.
 - **/plan RBLBANK ITC**: for any stock, with the live price (and the options-rule status on the latest 5-min bar: which of
   the 6 checks pass, StochRSI, ON/OFF and the buy trigger price): breakout level (20-day high), status (before breakout /
   broke out / retest zone / retest window over), buy rule, SL (10-day low, max 8%), 52-week-high resistance, exit rules

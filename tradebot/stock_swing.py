@@ -654,15 +654,22 @@ def update_paper(cfg, data, feats, L, day, market_ok=True, market_retest=True):
         i = idx.get(p["entry_date"])
         if i is None:
             continue
+        trail = float(cfg.get("sw_trail_pct", 2) or 0)
         for j in range(i + p.get("checked", 0) + 1, len(B)):
             b, why, px = B[j], None, None
             if b["l"] <= p["stop"]:
-                why, px = "stop", min(b["o"], p["stop"])
+                why, px = ("trailing stop" if p.get("trail_on") else "stop"), min(b["o"], p["stop"])
             elif j - i > 5 and F["e21"][j] is not None and b["c"] < F["e21"][j]:
                 why, px = "close below 21-EMA", b["c"]
             elif j - i >= 40:
                 why, px = "40 days", b["c"]
             p["checked"] = j - i
+            if not why and trail > 0:  # trailing stop: starts once a close is +trail% above entry, follows the highest close
+                p["peak"] = max(p.get("peak", p["entry"]), b["c"])
+                if p["peak"] >= p["entry"] * (1 + trail / 100):
+                    new_stop = round(p["peak"] * (1 - trail / 100), 2)
+                    if new_stop > p["stop"]:
+                        p["stop"], p["trail_on"] = new_stop, True
             if why:
                 ret = 100 * (px / p["entry"] - 1) - COST
                 pnl = p["qty"] * (px - p["entry"]) - p["qty"] * p["entry"] * COST / 100
@@ -673,7 +680,7 @@ def update_paper(cfg, data, feats, L, day, market_ok=True, market_retest=True):
     if closed:
         new = not os.path.exists(CLOSED_CSV)
         with open(CLOSED_CSV, "a", newline="") as fh:
-            w = csv.DictWriter(fh, ["stock", "entry_date", "entry", "stop", "qty", "exit_date", "exit", "exit_why", "ret_pct", "pnl"],
+            w = csv.DictWriter(fh, ["stock", "entry_date", "entry", "stop", "qty", "exit_date", "exit", "exit_why", "ret_pct", "pnl", "how"],
                                extrasaction="ignore")
             if new:
                 w.writeheader()
@@ -866,6 +873,9 @@ def run_scan(cfg, kite):
             else ["(paper ledger already updated for today)"])
     L["last_date"] = day
     save_ledger(L)
+    for p in L["open"]:
+        p["last"] = data.get(p["stock"], [{}])[-1].get("c", p.get("last", p["entry"]))
+    save_ledger(L)
     opens = []
     for p in L["open"]:
         last = data.get(p["stock"], [{}])[-1].get("c", p["entry"])
@@ -923,7 +933,45 @@ def run_scan(cfg, kite):
              f"BREAKOUT ENTRIES today (close > 20-day high, 1.5x vol, Daily trend OK; grade A = 2x vol): {len(breakouts)}\n"
              + ("\n".join(b[1] for b in breakouts[:40]) if breakouts else "none")
              + f"\n\nWatchlist (Monthly + Weekly + Daily pass): {len(watch)}, top 15\n" + "\n".join(w[2] for w in watch[:15]))
-    return [head, seg1, seg2, extra]
+    return [head, seg1, seg2, paper_report(cfg), extra]
+
+
+def paper_report(cfg, prices=None):
+    """\u2462 SWING PAPER TRADES segment: open positions with live/last price, P&L, stop (trailing or initial), closed-trade stats."""
+    L = load_ledger()
+    prices = prices or {}
+    cap = cfg.get("capital", 100000)
+    trail = float(cfg.get("sw_trail_pct", 2) or 0)
+    rows, used, upnl = [], 0.0, 0.0
+    for n, p in enumerate(L["open"], 1):
+        last = prices.get(p["stock"]) or p.get("last") or p["entry"]
+        pnl = p["qty"] * (last - p["entry"])
+        used += p["qty"] * p["entry"]
+        upnl += pnl
+        stop_txt = (f"TRAIL stop {p['stop']:.2f}" if p.get("trail_on") else
+                    f"stop {p['stop']:.2f}" + (f" (trail starts above {p['entry'] * (1 + trail / 100):.2f})" if trail else ""))
+        rows.append(f"{n}. {p['stock']} {p['qty']} @ {p['entry']:.2f} ({p['entry_date']}, {p.get('how', 'breakout')}) -> {last:.2f} "
+                    f"{100*(last/p['entry']-1):+.1f}% Rs {pnl:+,.0f} | {stop_txt} | day {p.get('checked', 0)}")
+    closed = []
+    try:
+        with open(CLOSED_CSV) as fh:
+            closed = list(csv.DictReader(fh))
+    except OSError:
+        pass
+    pn = [float(r["pnl"]) for r in closed]
+    rt = [float(r["ret_pct"]) for r in closed]
+    head = (f"\u2462 SWING PAPER TRADES (capital Rs {cap:,.0f}, risk {cfg.get('sw_risk_pct', 1.0)}%/trade, "
+            f"trailing stop {trail:g}% after +{trail:g}%" + (")" if trail else " off)") + "\n"
+            f"Open {len(L['open'])}: invested Rs {used:,.0f}, open P&L Rs {upnl:+,.0f}\n" + ("\n".join(rows) or "no open positions"))
+    if closed:
+        w = [x for x in rt if x > 0]
+        why = collections.Counter(r["exit_why"] for r in closed)
+        head += (f"\n\nClosed {len(closed)}: win {100*len(w)/len(rt):.0f}%, avg {st.mean(rt):+.2f}%/trade, total Rs {sum(pn):+,.0f} | "
+                 + ", ".join(f"{k} {v}" for k, v in why.most_common()) + "\nLast 5: "
+                 + "; ".join(f"{r['stock']} {float(r['ret_pct']):+.1f}% ({r['exit_why']})" for r in closed[-5:]))
+    else:
+        head += "\n\nClosed: none yet"
+    return head
 
 
 def vol_fraction(t):

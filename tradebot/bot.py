@@ -20,6 +20,7 @@ Telegram commands (only from chat ids listed in config.json):
   /swing            stock swing scan now: NIFTY 500 watchlist, breakouts, swing paper positions
   /swingtest        stock swing backtest (8 years, layer by layer), sends the Excel (~5 min)
   /entrytest        options-style entry vs current early-alert entry on 4 years of breakout days (5-min data; 20-40 min first time)
+  /swingpaper       swing paper trades: open positions with live P&L and stops, closed-trade stats
   /plan RBLBANK ITC breakout level, retest buy zone, stop-loss, resistance and exit rules for any stock (live price)
   /blockdeals       latest session's NSE block deals (sent every weekday morning at sw_deals_time, 08:30 = yesterday's)
   /blockweek        block deals of the last 7 days, net buy/sell per stock (sent Monday mornings)
@@ -95,7 +96,7 @@ class Telegram:
                 ("config", "Show settings"), ("set", "Change a setting: /set name value"),
                 ("backtest", "Backtest: /backtest 2026-11-24 2026-11-27"), ("pause", "Pause live paper trading"),
                 ("resume", "Resume live paper trading"), ("help", "All commands"), ("hours", "Pick trading hours"),
-                ("swing", "Stock swing scan + paper positions"), ("plan", "Breakout level + SL: /plan RBLBANK"), ("entrytest", "Options-style entry test for stock breakouts"), ("swingtest", "Stock swing backtest (8 years)"),
+                ("swing", "Stock swing scan + paper positions"), ("plan", "Breakout level + SL: /plan RBLBANK"), ("swingpaper", "Swing paper trades + P&L"), ("entrytest", "Options-style entry test for stock breakouts"), ("swingtest", "Stock swing backtest (8 years)"),
                 ("dealstudy", "What happened after a client's block deal buys: /dealstudy SOCIETE GENERALE"),
                 ("blockdeals", "Latest session's NSE block deals"), ("blockweek", "Block deals of the last 7 days"),
                 ("lt", "Long-term vision: /lt, /lt add ITC, /lt remove ITC, /lt list"),
@@ -474,6 +475,16 @@ def handle(m, cfg, kite, tg, live):
                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=env)
         tg.send("Entry style test started: option-strategy entry vs the current early-alert entry on 4 years of breakout days "
                 "(downloads 5-min bars; 20-40 minutes the first time). Results + Excel will arrive here.", chat)
+    elif cmd == "/swingpaper":
+        prices = {}
+        try:
+            L = stock_swing.load_ledger()
+            if L["open"] and kite.logged_in():
+                q = kite.kc.ltp(["NSE:" + p["stock"] for p in L["open"]])
+                prices = {k[4:]: v.get("last_price") for k, v in q.items()}
+        except Exception as e:
+            print("swingpaper prices:", e)
+        tg.send(stock_swing.paper_report(cfg, prices) + ("" if prices else "\n(prices: last close - log in for live prices)"), chat)
     elif cmd == "/plan":
         syms = [a.upper().replace("NSE:", "").strip(",") for a in args if a.strip(",")]
         if not syms:
@@ -530,7 +541,7 @@ BUTTONS = {"today": "/today", "start": "/resume", "stop": "/pause", "status": "/
            "login": "/login", "levels": "/levels", "signal": "/signal", "backtest": "/backtest",
            "help": "/help", "menu": "/help", "hours": "/hours", "ok": "/ok", "paper": "/status",
            "swing": "/swing", "swingtest": "/swingtest",
-           "blockdeals": "/blockdeals", "blockweek": "/blockweek", "longterm": "/lt"}
+           "blockdeals": "/blockdeals", "blockweek": "/blockweek", "longterm": "/lt", "swingpaper": "/swingpaper"}
 ALIASES = {"/paper": "/status", "/settings": "/config", "/stop": "/pause", "/menu": "/help"}
 
 def run_swing(mode):
@@ -760,6 +771,7 @@ MENU = [
     ("\u23f1 Early check every (min)", "sw_early_every", [(5, "5"), (10, "10"), (15, "15"), (30, "30")]),
     ("\U0001f4dd Early alerts also paper-buy", "sw_early_paper", [(True, "On"), (False, "Off")]),
     ("\U0001f501 Retest buys (2nd chance) paper-buy", "sw_retest_paper", [(True, "On"), (False, "Off")]),
+    ("\U0001f4c9 Swing trailing stop (starts once in that much profit)", "sw_trail_pct", [(0, "Off"), (2, "2%"), (3, "3%"), (5, "5%")]),
     ("\U0001f3af Early alert entry rule", "sw_entry_style", [("option", "Options rules"), ("option+volume", "Options + volume"), ("volume", "Volume surge (old)")]),
     ("\U0001f4f0 Stock swing news check", "sw_news", [(True, "On"), (False, "Off")]),
     ("\u26d4 Skip paper buy on NEGATIVE news", "sw_news_veto", [(False, "Off"), (True, "On")]),
