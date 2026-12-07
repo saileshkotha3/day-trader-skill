@@ -87,6 +87,13 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   exit and the 40-day limit stay. Tested Dec 2026 (265 breakouts + VCP + Daily, NIFTY > 50d): no trail +1.96%/trade
   (43% win, 19 days); trail 2% after +2% +0.69% (59% win, 9 days); trail 5% after +5% +1.63%; trail 2% from day 1
   only +0.22% (normal daily swings hit it). Small fixed targets: +2% +0.15%, +4% +0.74%; half at +4% +1.31%.
+- **Two paper books** (Dec 2026): every swing paper buy opens in both the **2% TRAIL** book (trailing stop) and the
+  **LET WINNERS RUN** book (10-day-low stop max 8%, close < 21-EMA after day 5, 40 days), each with its own `capital`
+  and at most `sw_max_positions` (8) open positions - so you can compare the two exit styles live. Sizing: 1% of capital
+  at risk to the stop (stops average ~7%), so a position is ~13% of capital (max 25%); with Rs 1 lakh about 7-8 fit.
+  2019-2026 on 87 large caps: ~35 paper-rule trades a year, very uneven (66 in 2021, 7 in 2026); 2.6 open on an average
+  day, 8 on busy days, 18 at the peak; no position on 40% of days. NIFTY 500 has ~5x the stocks -> roughly 150-200 trades
+  a year in good markets, few in weak ones (the NIFTY filter pauses buys).
 - **/swingpaper** and segment \u2462 in the evening report: open swing paper positions (entry, how it was bought,
   live/last price, P&L, stop or TRAIL stop and where the trail starts, days held) and closed-trade stats (win %, average,
   total Rs, exits by reason, last 5). Ledger `data/swing_paper.json`, closed trades `data/swing_paper_trades.csv`.

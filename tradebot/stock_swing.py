@@ -642,6 +642,31 @@ def save_ledger(L):
         json.dump(L, fh, indent=1)
 
 
+BOOKS = (("trail", "2% TRAIL book"), ("run", "LET WINNERS RUN book"))
+
+
+def open_paper(cfg, L, stock, day, entry, stop, how):
+    """Open the same paper trade in both books (trail / run), each with its own capital and max open positions.
+    Returns a text like 'PAPER BUY 34 @ 408.90 (trail + run books, risk Rs 980)' or why it was skipped."""
+    cap, risk = cfg.get("capital", 100000), cfg.get("sw_risk_pct", 1.0)
+    mx = int(cfg.get("sw_max_positions", 8) or 0)
+    qty = max(1, min(int(cap * risk / 100 / max(entry - stop, 0.01)), int(cap * 0.25 / entry)))
+    done, full = [], []
+    for book, _ in BOOKS:
+        mine = [q for q in L["open"] if q.get("book", "trail") == book]
+        if any(q["stock"] == stock for q in mine):
+            continue
+        if mx and len(mine) >= mx:
+            full.append(book)
+            continue
+        L["open"].append(dict(stock=stock, entry_date=day, entry=entry, stop=round(stop, 2), qty=qty, checked=0, how=how, book=book))
+        done.append(book)
+    if not done:
+        return f"PAPER BUY SKIPPED: {' + '.join(full) or 'both'} book full ({mx} open positions, setting sw_max_positions)"
+    return (f"PAPER BUY {qty} @ {entry:.2f} = Rs {qty*entry:,.0f} ({' + '.join(done)} book{'s' if len(done) > 1 else ''}, "
+            f"risk Rs {qty*(entry-stop):,.0f})" + (f"; {' + '.join(full)} book full" if full else ""))
+
+
 def update_paper(cfg, data, feats, L, day, market_ok=True, market_retest=True):
     """Manage open paper positions with the same exits as the backtest, then open today's breakouts."""
     msgs, closed = [], []
@@ -664,7 +689,7 @@ def update_paper(cfg, data, feats, L, day, market_ok=True, market_retest=True):
             elif j - i >= 40:
                 why, px = "40 days", b["c"]
             p["checked"] = j - i
-            if not why and trail > 0:  # trailing stop: starts once a close is +trail% above entry, follows the highest close
+            if not why and trail > 0 and p.get("book", "trail") == "trail":  # trailing stop: starts once a close is +trail% above entry, follows the highest close
                 p["peak"] = max(p.get("peak", p["entry"]), b["c"])
                 if p["peak"] >= p["entry"] * (1 + trail / 100):
                     new_stop = round(p["peak"] * (1 - trail / 100), 2)
@@ -674,13 +699,14 @@ def update_paper(cfg, data, feats, L, day, market_ok=True, market_retest=True):
                 ret = 100 * (px / p["entry"] - 1) - COST
                 pnl = p["qty"] * (px - p["entry"]) - p["qty"] * p["entry"] * COST / 100
                 closed.append(dict(p, exit_date=b["d"], exit=round(px, 2), exit_why=why, ret_pct=round(ret, 2), pnl=round(pnl)))
-                msgs.append(f"PAPER SELL {p['qty']} {p['stock']} @ {px:.2f} ({why}) {ret:+.2f}%, Rs {pnl:+,.0f}")
+                msgs.append(f"PAPER SELL {p['qty']} {p['stock']} @ {px:.2f} ({why}) {ret:+.2f}%, Rs {pnl:+,.0f} "
+                            f"[{p.get('book', 'trail')} book]")
                 L["open"].remove(p)
                 break
     if closed:
         new = not os.path.exists(CLOSED_CSV)
         with open(CLOSED_CSV, "a", newline="") as fh:
-            w = csv.DictWriter(fh, ["stock", "entry_date", "entry", "stop", "qty", "exit_date", "exit", "exit_why", "ret_pct", "pnl", "how"],
+            w = csv.DictWriter(fh, ["stock", "entry_date", "entry", "stop", "qty", "exit_date", "exit", "exit_why", "ret_pct", "pnl", "how", "book"],
                                extrasaction="ignore")
             if new:
                 w.writeheader()
@@ -692,10 +718,8 @@ def update_paper(cfg, data, feats, L, day, market_ok=True, market_retest=True):
         if not market_ok or B[i]["d"] != day or s in held or not (F["E"][i] and F["V"][i] and F["D"][i]):
             continue
         entry, stop = B[i]["c"], initial_stop(B, i)
-        qty = max(1, min(int(cap * risk / 100 / max(entry - stop, 0.01)), int(cap * 0.25 / entry)))
-        L["open"].append(dict(stock=s, entry_date=day, entry=entry, stop=round(stop, 2), qty=qty, checked=0))
-        msgs.append(f"PAPER BUY {qty} {s} @ {entry:.2f} (breakout + VCP + Daily). Stop {stop:.2f} "
-                    f"({100*(1-stop/entry):.1f}%), risk Rs {qty*(entry-stop):,.0f}. Exit: stop / close < 21-EMA after day 5 / 40 days")
+        msgs.append(f"{s} breakout + VCP + Daily @ {entry:.2f}, stop {stop:.2f} ({100*(1-stop/entry):.1f}%): "
+                    + open_paper(cfg, L, s, day, entry, stop, "breakout"))
         held.add(s)
     if market_retest and cfg.get("sw_retest_paper", True):
         for s, B in data.items():
@@ -706,11 +730,9 @@ def update_paper(cfg, data, feats, L, day, market_ok=True, market_retest=True):
             if not r:
                 continue
             entry, stop = B[i]["c"], max(initial_stop(B, i), B[i]["c"] * 0.92)
-            qty = max(1, min(int(cap * risk / 100 / max(entry - stop, 0.01)), int(cap * 0.25 / entry)))
-            L["open"].append(dict(stock=s, entry_date=day, entry=entry, stop=round(stop, 2), qty=qty, checked=0, how="retest"))
             held.add(s)
-            msgs.append(f"PAPER BUY {qty} {s} @ {entry:.2f} (RETEST of the {B[r[0]]['d']} breakout above {r[1]:.2f}). "
-                        f"Stop {stop:.2f} ({100*(1-stop/entry):.1f}%), risk Rs {qty*(entry-stop):,.0f}")
+            msgs.append(f"{s} RETEST of the {B[r[0]]['d']} breakout above {r[1]:.2f} @ {entry:.2f}, stop {stop:.2f} "
+                        f"({100*(1-stop/entry):.1f}%): " + open_paper(cfg, L, s, day, entry, stop, "retest"))
     return msgs
 
 
@@ -879,7 +901,8 @@ def run_scan(cfg, kite):
     opens = []
     for p in L["open"]:
         last = data.get(p["stock"], [{}])[-1].get("c", p["entry"])
-        opens.append(f"{p['stock']} {p['qty']} @ {p['entry']:.2f} -> {last:.2f} ({100*(last/p['entry']-1):+.1f}%), stop {p['stop']:.2f}, day {p['checked']}")
+        opens.append(f"[{p.get('book', 'trail')}] {p['stock']} {p['qty']} @ {p['entry']:.2f} -> {last:.2f} ({100*(last/p['entry']-1):+.1f}%), "
+                     f"stop {p['stop']:.2f}, day {p['checked']}")
     tot = []
     try:
         with open(CLOSED_CSV) as fh:
@@ -937,41 +960,55 @@ def run_scan(cfg, kite):
 
 
 def paper_report(cfg, prices=None):
-    """\u2462 SWING PAPER TRADES segment: open positions with live/last price, P&L, stop (trailing or initial), closed-trade stats."""
+    """\u2462 SWING PAPER TRADES: the 2% TRAIL book and the LET WINNERS RUN book side by side (same entries, different exits)."""
     L = load_ledger()
     prices = prices or {}
     cap = cfg.get("capital", 100000)
     trail = float(cfg.get("sw_trail_pct", 2) or 0)
-    rows, used, upnl = [], 0.0, 0.0
-    for n, p in enumerate(L["open"], 1):
-        last = prices.get(p["stock"]) or p.get("last") or p["entry"]
-        pnl = p["qty"] * (last - p["entry"])
-        used += p["qty"] * p["entry"]
-        upnl += pnl
-        stop_txt = (f"TRAIL stop {p['stop']:.2f}" if p.get("trail_on") else
-                    f"stop {p['stop']:.2f}" + (f" (trail starts above {p['entry'] * (1 + trail / 100):.2f})" if trail else ""))
-        rows.append(f"{n}. {p['stock']} {p['qty']} @ {p['entry']:.2f} ({p['entry_date']}, {p.get('how', 'breakout')}) -> {last:.2f} "
-                    f"{100*(last/p['entry']-1):+.1f}% Rs {pnl:+,.0f} | {stop_txt} | day {p.get('checked', 0)}")
+    mx = int(cfg.get("sw_max_positions", 8) or 0)
     closed = []
     try:
         with open(CLOSED_CSV) as fh:
             closed = list(csv.DictReader(fh))
     except OSError:
         pass
-    pn = [float(r["pnl"]) for r in closed]
-    rt = [float(r["ret_pct"]) for r in closed]
-    head = (f"\u2462 SWING PAPER TRADES (capital Rs {cap:,.0f}, risk {cfg.get('sw_risk_pct', 1.0)}%/trade, "
-            f"trailing stop {trail:g}% after +{trail:g}%" + (")" if trail else " off)") + "\n"
-            f"Open {len(L['open'])}: invested Rs {used:,.0f}, open P&L Rs {upnl:+,.0f}\n" + ("\n".join(rows) or "no open positions"))
-    if closed:
-        w = [x for x in rt if x > 0]
-        why = collections.Counter(r["exit_why"] for r in closed)
-        head += (f"\n\nClosed {len(closed)}: win {100*len(w)/len(rt):.0f}%, avg {st.mean(rt):+.2f}%/trade, total Rs {sum(pn):+,.0f} | "
-                 + ", ".join(f"{k} {v}" for k, v in why.most_common()) + "\nLast 5: "
-                 + "; ".join(f"{r['stock']} {float(r['ret_pct']):+.1f}% ({r['exit_why']})" for r in closed[-5:]))
-    else:
-        head += "\n\nClosed: none yet"
-    return head
+    parts, summary = [], []
+    for book, title in BOOKS:
+        rows, used, upnl = [], 0.0, 0.0
+        mine = [q for q in L["open"] if q.get("book", "trail") == book]
+        for n, q in enumerate(mine, 1):
+            last = prices.get(q["stock"]) or q.get("last") or q["entry"]
+            pnl = q["qty"] * (last - q["entry"])
+            used += q["qty"] * q["entry"]
+            upnl += pnl
+            if book == "trail" and q.get("trail_on"):
+                st_txt = f"TRAIL stop {q['stop']:.2f}"
+            elif book == "trail" and trail:
+                st_txt = f"stop {q['stop']:.2f} (trail starts above {q['entry'] * (1 + trail / 100):.2f})"
+            else:
+                st_txt = f"stop {q['stop']:.2f}, exit on a close < 21-EMA after day 5"
+            rows.append(f"{n}. {q['stock']} {q['qty']} @ {q['entry']:.2f} ({q['entry_date']}, {q.get('how', 'breakout')}) -> {last:.2f} "
+                        f"{100*(last/q['entry']-1):+.1f}% Rs {pnl:+,.0f} | {st_txt} | day {q.get('checked', 0)}")
+        cb = [r for r in closed if (r.get("book") or "trail") == book]
+        rt = [float(r["ret_pct"]) for r in cb]
+        pn = [float(r["pnl"]) for r in cb]
+        exits = ("2% trail after +2%, 10-day-low stop, 21-EMA exit, 40 days" if book == "trail" and trail else
+                 "10-day-low stop (max 8%), close < 21-EMA after day 5, 40 days")
+        t = (f"{title} ({exits})\nOpen {len(mine)}/{mx or 'no limit'}: invested Rs {used:,.0f} of Rs {cap:,.0f}, "
+             f"open P&L Rs {upnl:+,.0f}\n" + ("\n".join(rows) or "no open positions"))
+        if cb:
+            w = [x for x in rt if x > 0]
+            t += (f"\nClosed {len(cb)}: win {100*len(w)/len(rt):.0f}%, avg {st.mean(rt):+.2f}%/trade, total Rs {sum(pn):+,.0f} | last: "
+                  + "; ".join(f"{r['stock']} {float(r['ret_pct']):+.1f}% ({r['exit_why']})" for r in cb[-3:]))
+            summary.append(f"{book}: Rs {sum(pn) + upnl:+,.0f}")
+        else:
+            t += "\nClosed: none yet"
+            summary.append(f"{book}: Rs {upnl:+,.0f}")
+        parts.append(t)
+    return (f"\u2462 SWING PAPER TRADES - same entries, two exit styles (capital Rs {cap:,.0f} each, risk "
+            f"{cfg.get('sw_risk_pct', 1.0)}%/trade, max {mx or 'no limit'} open)\nTotal so far (closed + open) - " + " | ".join(summary)
+            + "\n\n" + "\n\n".join(parts)
+            + "\n\nTested 2019-2026: trail +0.69%/trade (59% win, 9 days) vs let winners run +1.96% (43% win, 19 days)")
 
 
 def vol_fraction(t):
@@ -1049,11 +1086,8 @@ def early_check(cfg, kite, now_t, today):
         if veto:
             line += "\nPaper buy SKIPPED: negative news (setting sw_news_veto)."
         if cfg.get("sw_early_paper", True) and x["stock"] not in held and not veto:
-            qty = max(1, min(int(cap * risk / 100 / max(entry - stop, 0.01)), int(cap * 0.25 / entry)))
-            L["open"].append(dict(stock=x["stock"], entry_date=today.isoformat(), entry=entry, stop=round(stop, 2), qty=qty,
-                                  checked=0, how="early"))
             held.add(x["stock"])
-            line += f"\nPAPER BUY {qty} @ {entry:.2f} (risk Rs {qty*(entry-stop):,.0f})."
+            line += "\n" + open_paper(cfg, L, x["stock"], today.isoformat(), entry, stop, "early")
         msgs.append(line)
     if style != "volume" and cfg.get("sw_retest_paper", True) and (not cfg.get("sw_nifty_filter", True) or W.get("market_ok", True)):
         rt = [r for r in W.get("retests", []) if r["stock"] not in W.get("retest_alerted", []) and r["stock"] not in held]
@@ -1080,11 +1114,8 @@ def early_check(cfg, kite, now_t, today):
             line = (f"RETEST ENTRY {r['stock']} @ {entry:.2f}: dipped to {low:.2f} (breakout level {r['level']:.2f} from {r['breakout']}), "
                     f"back above it. Stop {stop:.2f} ({100*(1-stop/entry):.1f}%).\n{how}\n(retest rule tested at the close: +2.1%/trade; "
                     "the intraday options trigger is not backtested)")
-            qty = max(1, min(int(cap * risk / 100 / max(entry - stop, 0.01)), int(cap * 0.25 / entry)))
-            L["open"].append(dict(stock=r["stock"], entry_date=today.isoformat(), entry=entry, stop=round(stop, 2), qty=qty,
-                                  checked=0, how="retest-option"))
             held.add(r["stock"])
-            line += f"\nPAPER BUY {qty} @ {entry:.2f} (risk Rs {qty*(entry-stop):,.0f})."
+            line += "\n" + open_paper(cfg, L, r["stock"], today.isoformat(), entry, stop, "retest-option")
             msgs.append(line)
     save_ledger(L)
     with open(WATCH, "w") as fh:
