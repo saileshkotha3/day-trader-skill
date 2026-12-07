@@ -91,6 +91,7 @@ def card(kite, sym, token, B, F, live, cfg):
             pass
         nx = nlive or nc[-1]
         idx_ok = nx > n50
+        idx20 = nx > n20
         pts = [("NIFTY > 50-day avg (REQUIRED)", idx_ok), ("NIFTY > 20-day avg", nx > n20), ("NIFTY up over 5 days", nx > nc[-6])]
         out.append(f"① INDEX: NIFTY {nx:,.0f} (50d {n50:,.0f}, 20d {n20:,.0f}) " + " ".join(("✓" if ok else "✗") + nm for nm, ok in pts))
         try:
@@ -103,7 +104,7 @@ def card(kite, sym, token, B, F, live, cfg):
         except Exception:
             pass
     except Exception as e:
-        idx_ok = True
+        idx_ok, idx20 = True, None
         out.append(f"① INDEX: check failed ({e})")
     # ---------- 2. STAGE ----------
     k = next((k for k in range(i, max(i - SW.RETEST_DAYS, 260) - 1, -1) if F["E"][k]), None)
@@ -143,13 +144,14 @@ def card(kite, sym, token, B, F, live, cfg):
     tf = ["③ TIMEFRAMES (info - these did not improve results as filters):"]
     mH, mL, mC = _resample(B, lambda d: d[:7])
     wH, wL, wC = _resample(B, lambda d: dt.date.fromisoformat(d).isocalendar()[:2])
-    tf += ["   " + _tf_line("M", mH, mL, mC), "   " + _tf_line("W", wH, wL, wC),
-           "   " + _tf_line("D", H, [b["l"] for b in B], [b["c"] for b in B])]
+    tfs = [_tf_line("M", mH, mL, mC), _tf_line("W", wH, wL, wC),
+           _tf_line("D", H, [b["l"] for b in B], [b["c"] for b in B])]
     for name, iv, days in (("60m", "60minute", 60), ("15m", "15minute", 15), ("5m", "5minute", 5)):
         a = _intraday(kite, token, iv, days)
         if a[2]:
-            tf.append("   " + _tf_line(name, *a))
-    out += tf
+            tfs.append(_tf_line(name, *a))
+    up = {ln.split()[0]: ln.split()[1] == "UP" for ln in tfs if len(ln.split()) > 1}
+    out += tf + ["   " + ln for ln in tfs]
     # ---------- 4. LEVELS ----------
     stop = max(min(b["l"] for b in B[i - 9:i + 1]), px * 0.92)
     sup, res, hi52, rnd = levels(B, px)
@@ -166,7 +168,7 @@ def card(kite, sym, token, B, F, live, cfg):
     elif risk > 0:
         out.append(f"   no resistance above (new highs) - risk {100*risk/px:.1f}% to the stop")
     # ---------- 5. DECISION ----------
-    trig, trig_txt = None, ""
+    trig, trig_txt, pace = None, "", None
     if live:
         try:
             import entry_style
@@ -207,4 +209,36 @@ def card(kite, sym, token, B, F, live, cfg):
     else:
         dec = "WAIT - base still forming"
     out.append("⑤ DECISION: " + dec + (f"\n   grade {grade}" if grade else ""))
-    return "\n".join(out)
+    # ---------- POINTS (one-glance summary, shown first) ----------
+    def mark(ok):
+        return "➖" if ok is None else "✅" if ok else "❌"
+    intra = [up[x] for x in ("60m", "15m", "5m") if x in up]
+    bv = locals().get("bo_vol")
+    musts = [("Trend", bool(F["D"][i])), ("NIFTY>50d", idx_ok),
+             ("Above level", px > level if stage != "BASE BUILDING" else False),
+             ("5m trigger", trig if live else None)]
+    bonus = [("Vol≥1.5x", None if bv is None else bv >= 1.5), ("Vol≥2x", None if bv is None else bv >= 2),
+             ("NIFTY>20d", idx20),
+             ("W+D up", up.get("W", False) and up.get("D", False)),
+             ("60/15/5m up", (sum(intra) >= 2) if intra else None),
+             ("Vol today≥1x", None if pace is None else pace >= 1),
+             ("Risk≤6%", 0 < px - stop <= 0.06 * px), ("Buy stage", stage in ("BREAKOUT ENTRY", "RETEST ZONE"))]
+    m_ok = sum(1 for _, v in musts if v)
+    b_ok = sum(1 for _, v in bonus if v)
+    if not all(v for _, v in musts[:3]):
+        verdict = "🔴 NO BUY"
+    elif musts[3][1] is None:
+        verdict = "🟡 SETUP OK - check live for the 5m trigger"
+    elif not musts[3][1]:
+        verdict = "🟡 WAIT for the 5m trigger"
+    elif b_ok >= 6:
+        verdict = "🟢 STRONG BUY setup"
+    elif b_ok >= 4:
+        verdict = "🟢 BUY setup"
+    else:
+        verdict = "🟡 WEAK - few extra points"
+    pts = [f"🔢 POINTS: MUST {m_ok}/4 + EXTRA {b_ok}/8 -> {verdict}",
+           "   MUST:  " + "  ".join(mark(v) + n for n, v in musts),
+           "   EXTRA: " + "  ".join(mark(v) + n for n, v in bonus),
+           "   (all MUST = entry allowed; EXTRA = strength. Tested edge: NIFTY>50d, Vol≥2x, retest. ➖ = needs live market)"]
+    return "\n".join(pts + out)

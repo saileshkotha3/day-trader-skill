@@ -42,7 +42,7 @@ LATEST = {
     "deal_study.py": "f5b9f05130d4610d",
     "long_term.py": "54b84e785c11fe9e",
     "entry_style.py": "8e1ec1a9d4c9115f",
-    "entry_card.py": "48080e85b2535d77",
+    "entry_card.py": "7414727876223204",
     "stock_swing.py": "39a906c48a9e09c5",
 }
 SECRETS = ("telegram_bot_token", "kite_api_key", "kite_api_secret")
