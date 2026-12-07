@@ -29,6 +29,9 @@ DEALS  : (sw_deals, on) NSE BLOCK deals (bulk too if sw_deal_kinds is "all") of 
          buying >= sw_deal_min_cr (Rs 25 cr) in the last 10 days gets the full indicator panel (Daily/Weekly/Monthly trend,
          VCP, RSI, ADX/DI, MACD, StochRSI, volume, price vs deal price); those with Daily trend + RSI > 55 join the EARLY
          WATCH (marked "deal"). Not backtested at scale (a Nov 2025-Nov 2026 sample of 21 big buys hit +10% about half the time).
+ENTRY  : sw_entry_style chooses the live early-alert trigger: "volume" (default, tested: pivot cross + volume on pace 1.5x),
+         "option" (the NIFTY options entry rules on the stock's 5-min chart: 4 of 6 checks + StochRSI 40-80, then a break
+         of the previous 5-min high, above the pivot) or "option+volume" (both). /entrytest compares them (entry_style.py).
 RETEST : (sw_retest_paper, on) second-chance entry: within 5 sessions of a breakout + VCP + Daily, a day that dips to within
          1% of the breakout level and CLOSES back above it -> paper buy at the close, normal stop. 2019-2026: +2.1%/trade,
          46% win vs +1.9% buying the breakout close. Selling just because the price closed back under the level tested WORSE
@@ -740,7 +743,7 @@ def run_scan(cfg, kite):
             pivot = max(b["h"] for b in B[i - 19:i + 1])
             stop = max(min(b["l"] for b in B[i - 9:i + 1]), pivot * 0.92)
             tomorrow.append(dict(stock=s, pivot=round(pivot, 2), stop=round(stop, 2), v50=f["v50"][i], close=B[i]["c"],
-                                 rsi=round(f["rsi"][i], 1), w=bool(F["W"][i]), m=bool(F["M"][i])))
+                                 rsi=round(f["rsi"][i], 1), w=bool(F["W"][i]), m=bool(F["M"][i]), token=int(TOKENS.get(s, 0))))
     tomorrow.sort(key=lambda x: x["pivot"] / x["close"])
     news = {}
     if cfg.get("sw_news", True):
@@ -802,7 +805,8 @@ def run_scan(cfg, kite):
                     verdict = f"ON WATCH: {gap:.1f}% below the buy level {pivot:.2f}"
                 if F["D"][i] and rsi_v > 55 and s not in have and B[i]["d"] == day:
                     tomorrow.append(dict(stock=s, pivot=round(pivot, 2), stop=round(stop, 2), v50=f["v50"][i], close=B[i]["c"],
-                                         rsi=round(rsi_v, 1), w=bool(F["W"][i]), m=bool(F["M"][i]), src="deal"))
+                                         rsi=round(rsi_v, 1), w=bool(F["W"][i]), m=bool(F["M"][i]), src="deal",
+                                         token=int(TOKENS.get(s, 0))))
                     have.add(s)
                 it.update(close=B[i]["c"], chk=chk, score=score, pivot=pivot, stop=stop, gap=gap, verdict=verdict)
             except Exception as e:
@@ -916,6 +920,9 @@ def early_check(cfg, kite, now_t, today):
         return []
     q = kite.kc.quote(["NSE:" + x["stock"] for x in todo])
     frac = max(vol_fraction(now_t), 0.05)
+    style = cfg.get("sw_entry_style", "volume")
+    if style != "volume" and not TOKENS and any(not x.get("token") for x in todo):
+        TOKENS.update({i["tradingsymbol"]: i["instrument_token"] for i in kite.kc.instruments("NSE")})
     L = load_ledger()
     held = {p["stock"] for p in L["open"]}
     cap, risk = cfg.get("capital", 100000), cfg.get("sw_risk_pct", 1.0)
@@ -926,14 +933,29 @@ def early_check(cfg, kite, now_t, today):
             continue
         ltp, vol, op = d.get("last_price", 0), d.get("volume", 0) or d.get("volume_traded", 0), (d.get("ohlc") or {}).get("open", 0)
         pace = vol / frac / x["v50"] if x["v50"] else 0
-        if not (ltp > x["pivot"] and op <= x["pivot"] * 1.03 and pace >= 1.5):
-            continue
+        how = ""
+        if style == "volume":
+            if not (ltp > x["pivot"] and op <= x["pivot"] * 1.03 and pace >= 1.5):
+                continue
+        else:  # option-strategy entry rules on the stock's 5-min chart (entry_style.py)
+            if not (ltp > x["pivot"] and op <= x["pivot"] * 1.03):
+                continue
+            try:
+                import entry_style
+                tok = x.get("token") or int(TOKENS.get(x["stock"], 0))
+                r = entry_style.live_entry(kite, x["stock"], tok, today, now_t, x["pivot"], x["v50"], cfg) if tok else None
+            except Exception as e:
+                print("option-style check failed", x["stock"], e)
+                r = None
+            if not r:
+                continue
+            ltp, how = r
         W.setdefault("alerted", []).append(x["stock"])
         entry, stop = ltp, min(x["stop"], ltp * 0.995)
         stop = max(stop, entry * 0.92)
         line = (f"EARLY BREAKOUT {x['stock']} @ {ltp:.2f} (pivot {x['pivot']:.2f}, +{100*(ltp/x['pivot']-1):.1f}%), "
                 f"volume on pace for {pace:.1f}x normal, RSI {x['rsi']}" + (" W" if x["w"] else "") + (" M" if x["m"] else "")
-                + f". Stop {stop:.2f} ({100*(1-stop/entry):.1f}%).")
+                + f". Stop {stop:.2f} ({100*(1-stop/entry):.1f}%)." + (f"\n{how}" if how else ""))
         if x.get("src") == "deal":
             line += "\n(from the BLOCK DEAL WATCH - not part of the backtested rule)"
         if x.get("deals"):

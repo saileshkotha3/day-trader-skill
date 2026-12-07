@@ -62,6 +62,14 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   2019-2026 test: +2.1% to +2.7%/trade, 46-47% win, vs +1.9% to +2.4% buying the breakout close. Shown as "RETEST BUYS
   today" in the evening report; every breakout line shows its level, retest zone and SL. Selling just because the price
   closed back under the breakout level tested WORSE (+1.0%/trade), so the bot keeps the 10-day-low stop (max 8%).
+- **Entry rule for early alerts** (`sw_entry_style`, Settings button "Early alert entry rule"): `volume` (default, tested:
+  price crosses the pivot with volume on pace for 1.5x), `option` (the NIFTY options entry on the stock's own 5-min chart:
+  4 of 6 checks - RSI>50, MACD 5m>0, +DI>-DI, close>21-EMA, Supertrend up, MACD 15m>0 - and StochRSI 40-80, close above
+  the pivot, then a break of the previous 5-min high; never more than 2% above that trigger) or `option+volume` (both).
+  **/entrytest** (`python entry_style.py test`) compares them, plus 09:20-12:00 only and 6/6 checks, on 4 years of breakout
+  days with 5-min bars (cached in `data/intraday5`) - same days, same exits. Keep `volume` until it shows a better total.
+  With an option rule, set `sw_early_every` to 5. A 19-day sample (Aug-Dec 2026, 10 stocks) only showed that the option
+  rules trade more often and enter earlier/closer to the pivot - too small to judge.
 - **/plan RBLBANK ITC**: for any stock, with the live price: breakout level (20-day high), status (before breakout /
   broke out / retest zone / retest window over), buy rule, SL (10-day low, max 8%), 52-week-high resistance, exit rules
   (SL / close below the 21-day EMA after day 5 / 40 days) and the last block deal.

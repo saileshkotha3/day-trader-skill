@@ -19,6 +19,7 @@ Telegram commands (only from chat ids listed in config.json):
   send a .csv       your virtual-trade statement -> daily review scorecard
   /swing            stock swing scan now: NIFTY 500 watchlist, breakouts, swing paper positions
   /swingtest        stock swing backtest (8 years, layer by layer), sends the Excel (~5 min)
+  /entrytest        options-style entry vs current early-alert entry on 4 years of breakout days (5-min data; 20-40 min first time)
   /plan RBLBANK ITC breakout level, retest buy zone, stop-loss, resistance and exit rules for any stock (live price)
   /blockdeals       latest session's NSE block deals (sent every weekday morning at sw_deals_time, 08:30 = yesterday's)
   /blockweek        block deals of the last 7 days, net buy/sell per stock (sent Monday mornings)
@@ -94,7 +95,7 @@ class Telegram:
                 ("config", "Show settings"), ("set", "Change a setting: /set name value"),
                 ("backtest", "Backtest: /backtest 2026-11-24 2026-11-27"), ("pause", "Pause live paper trading"),
                 ("resume", "Resume live paper trading"), ("help", "All commands"), ("hours", "Pick trading hours"),
-                ("swing", "Stock swing scan + paper positions"), ("plan", "Breakout level + SL: /plan RBLBANK"), ("swingtest", "Stock swing backtest (8 years)"),
+                ("swing", "Stock swing scan + paper positions"), ("plan", "Breakout level + SL: /plan RBLBANK"), ("entrytest", "Options-style entry test for stock breakouts"), ("swingtest", "Stock swing backtest (8 years)"),
                 ("dealstudy", "What happened after a client's block deal buys: /dealstudy SOCIETE GENERALE"),
                 ("blockdeals", "Latest session's NSE block deals"), ("blockweek", "Block deals of the last 7 days"),
                 ("lt", "Long-term vision: /lt, /lt add ITC, /lt remove ITC, /lt list"),
@@ -466,6 +467,13 @@ def handle(m, cfg, kite, tg, live):
         tg.send(f"Deal study for '{who}' started (10 years of NSE block deals; 5-15 minutes). Results + Excel will arrive here.", chat)
     elif cmd in ("/swing", "/swingtest"):
         tg.send(run_swing("test" if cmd == "/swingtest" else "scan"), chat)
+    elif cmd == "/entrytest":
+        log = open(os.path.join(DATA, "swing.log"), "a", encoding="utf-8")
+        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+        subprocess.Popen([sys.executable, os.path.join(HERE, "entry_style.py"), "test"] + args[:1], cwd=HERE, stdout=log, stderr=log,
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=env)
+        tg.send("Entry style test started: option-strategy entry vs the current early-alert entry on 4 years of breakout days "
+                "(downloads 5-min bars; 20-40 minutes the first time). Results + Excel will arrive here.", chat)
     elif cmd == "/plan":
         syms = [a.upper().replace("NSE:", "").strip(",") for a in args if a.strip(",")]
         if not syms:
@@ -680,6 +688,8 @@ def set_config(cfg, args):
                 raise ValueError("use Mon, Tue, Wed, Thu or Fri")
             if key == "lt_day":
                 new = new[:3].title()
+            if key == "sw_entry_style" and new not in ("volume", "option", "option+volume"):
+                raise ValueError("use volume, option or option+volume")
         if isinstance(new, (int, float)) and not isinstance(new, bool) and new < 0:
             raise ValueError("must not be negative")
         if key in ("stoch_low", "stoch_high") and not 0 <= new <= 100:
@@ -748,6 +758,7 @@ MENU = [
     ("\u23f1 Early check every (min)", "sw_early_every", [(5, "5"), (10, "10"), (15, "15"), (30, "30")]),
     ("\U0001f4dd Early alerts also paper-buy", "sw_early_paper", [(True, "On"), (False, "Off")]),
     ("\U0001f501 Retest buys (2nd chance) paper-buy", "sw_retest_paper", [(True, "On"), (False, "Off")]),
+    ("\U0001f3af Early alert entry rule", "sw_entry_style", [("volume", "Volume surge"), ("option", "Options rules"), ("option+volume", "Both")]),
     ("\U0001f4f0 Stock swing news check", "sw_news", [(True, "On"), (False, "Off")]),
     ("\u26d4 Skip paper buy on NEGATIVE news", "sw_news_veto", [(False, "Off"), (True, "On")]),
     ("\U0001f4b0 Block deals check", "sw_deals", [(True, "On"), (False, "Off")]),
