@@ -226,7 +226,9 @@ def card(kite, sym, token, B, F, live, cfg):
              ("Risk≤6%", 0 < px - stop <= 0.06 * px)]
     m_ok = sum(1 for _, v in musts if v)
     b_ok = sum(1 for _, v in bonus if v)
-    if not all(v for _, v in musts[:3]):
+    if stage == "BELOW LEVEL" and all(v for _, v in musts[:2]):
+        verdict = f"🟡 WAIT - back under the level; buy only when price is back above {level:.2f}"
+    elif not all(v for _, v in musts[:3]):
         verdict = "🔴 NO BUY"
     elif stage in ("BROKE OUT", "EXTENDED"):
         verdict = f"🟡 WAIT - already ran {gap:+.1f}% past the level; buy only a retest to {level:.2f}-{level * SW.RETEST_BAND:.2f}"
