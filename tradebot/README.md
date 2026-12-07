@@ -57,6 +57,14 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   last 10 days gets the indicator panel (Daily/Weekly/Monthly trend, VCP, RSI>55, ADX>20 with +DI leading, MACD rising,
   StochRSI rising, volume dry-up, price vs average deal price). Only those with Daily trend + RSI>55 (and liquid) join the
   EARLY WATCH, marked [deal]; the rest are listed with their failed checks. Not backtested.
+- **Retest buy** (`sw_retest_paper`, on): a second chance after a breakout + VCP + Daily: within 5 sessions, a day that
+  dips to within 1% of the breakout level and CLOSES back above it is paper-bought at the close with the normal stop.
+  2019-2026 test: +2.1% to +2.7%/trade, 46-47% win, vs +1.9% to +2.4% buying the breakout close. Shown as "RETEST BUYS
+  today" in the evening report; every breakout line shows its level, retest zone and SL. Selling just because the price
+  closed back under the breakout level tested WORSE (+1.0%/trade), so the bot keeps the 10-day-low stop (max 8%).
+- **/plan RBLBANK ITC**: for any stock, with the live price: breakout level (20-day high), status (before breakout /
+  broke out / retest zone / retest window over), buy rule, SL (10-day low, max 8%), 52-week-high resistance, exit rules
+  (SL / close below the 21-day EMA after day 5 / 40 days) and the last block deal.
 - Data is cached in `data/swing_cache/`, so after the first run only new days are downloaded.
 
 ## Block deal reports (swing_deals.py)

@@ -19,6 +19,7 @@ Telegram commands (only from chat ids listed in config.json):
   send a .csv       your virtual-trade statement -> daily review scorecard
   /swing            stock swing scan now: NIFTY 500 watchlist, breakouts, swing paper positions
   /swingtest        stock swing backtest (8 years, layer by layer), sends the Excel (~5 min)
+  /plan RBLBANK ITC breakout level, retest buy zone, stop-loss, resistance and exit rules for any stock (live price)
   /blockdeals       latest session's NSE block deals (sent every weekday morning at sw_deals_time, 08:30 = yesterday's)
   /blockweek        block deals of the last 7 days, net buy/sell per stock (sent Monday mornings)
   /dealstudy ALL    every big investor block buy (>= sw_deal_min_cr) - largest sample for the strategy test
@@ -93,7 +94,7 @@ class Telegram:
                 ("config", "Show settings"), ("set", "Change a setting: /set name value"),
                 ("backtest", "Backtest: /backtest 2026-11-24 2026-11-27"), ("pause", "Pause live paper trading"),
                 ("resume", "Resume live paper trading"), ("help", "All commands"), ("hours", "Pick trading hours"),
-                ("swing", "Stock swing scan + paper positions"), ("swingtest", "Stock swing backtest (8 years)"),
+                ("swing", "Stock swing scan + paper positions"), ("plan", "Breakout level + SL: /plan RBLBANK"), ("swingtest", "Stock swing backtest (8 years)"),
                 ("dealstudy", "What happened after a client's block deal buys: /dealstudy SOCIETE GENERALE"),
                 ("blockdeals", "Latest session's NSE block deals"), ("blockweek", "Block deals of the last 7 days"),
                 ("lt", "Long-term vision: /lt, /lt add ITC, /lt remove ITC, /lt list"),
@@ -465,6 +466,18 @@ def handle(m, cfg, kite, tg, live):
         tg.send(f"Deal study for '{who}' started (10 years of NSE block deals; 5-15 minutes). Results + Excel will arrive here.", chat)
     elif cmd in ("/swing", "/swingtest"):
         tg.send(run_swing("test" if cmd == "/swingtest" else "scan"), chat)
+    elif cmd == "/plan":
+        syms = [a.upper().replace("NSE:", "").strip(",") for a in args if a.strip(",")]
+        if not syms:
+            tg.send("Usage: /plan RBLBANK   (or several: /plan RBLBANK ITC FLUOROCHEM)", chat)
+        elif not kite.logged_in():
+            tg.send("Kite not logged in - send /login first.", chat)
+        else:
+            log = open(os.path.join(DATA, "swing.log"), "a", encoding="utf-8")
+            env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+            subprocess.Popen([sys.executable, os.path.join(HERE, "stock_swing.py"), "plan"] + syms[:10], cwd=HERE,
+                             stdout=log, stderr=log, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=env)
+            tg.send(f"Plan for {', '.join(syms[:10])} coming (under a minute).", chat)
     elif cmd == "/lttest":
         tg.send(run_long_term("test"), chat)
     elif cmd == "/lt":
@@ -734,6 +747,7 @@ MENU = [
     ("\u26a1 Stock swing EARLY breakout alerts", "sw_early_alerts", [(True, "On"), (False, "Off")]),
     ("\u23f1 Early check every (min)", "sw_early_every", [(5, "5"), (10, "10"), (15, "15"), (30, "30")]),
     ("\U0001f4dd Early alerts also paper-buy", "sw_early_paper", [(True, "On"), (False, "Off")]),
+    ("\U0001f501 Retest buys (2nd chance) paper-buy", "sw_retest_paper", [(True, "On"), (False, "Off")]),
     ("\U0001f4f0 Stock swing news check", "sw_news", [(True, "On"), (False, "Off")]),
     ("\u26d4 Skip paper buy on NEGATIVE news", "sw_news_veto", [(False, "Off"), (True, "On")]),
     ("\U0001f4b0 Block deals check", "sw_deals", [(True, "On"), (False, "Off")]),

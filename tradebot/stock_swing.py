@@ -3,6 +3,7 @@
 
   python stock_swing.py scan    evening scan: watchlist, today's breakouts, swing paper positions -> Telegram
   python stock_swing.py test    8-year layer-by-layer backtest -> Telegram summary + Excel   (about 5 minutes)
+  python stock_swing.py plan RBLBANK ITC   breakout level, retest zone, stop-loss, exits for any stock -> Telegram
 Telegram: /swing (scan now), /swingtest (backtest). The bot also runs the scan by itself after the close
 (config: sw_auto_scan, sw_scan_time). Needs today's Kite login.
 
@@ -28,6 +29,10 @@ DEALS  : (sw_deals, on) NSE BLOCK deals (bulk too if sw_deal_kinds is "all") of 
          buying >= sw_deal_min_cr (Rs 25 cr) in the last 10 days gets the full indicator panel (Daily/Weekly/Monthly trend,
          VCP, RSI, ADX/DI, MACD, StochRSI, volume, price vs deal price); those with Daily trend + RSI > 55 join the EARLY
          WATCH (marked "deal"). Not backtested at scale (a Nov 2025-Nov 2026 sample of 21 big buys hit +10% about half the time).
+RETEST : (sw_retest_paper, on) second-chance entry: within 5 sessions of a breakout + VCP + Daily, a day that dips to within
+         1% of the breakout level and CLOSES back above it -> paper buy at the close, normal stop. 2019-2026: +2.1%/trade,
+         46% win vs +1.9% buying the breakout close. Selling just because the price closed back under the level tested WORSE
+         (+1.0%), so the bot keeps the 10-day-low stop. /plan SYMBOL shows level, retest zone, SL and exits for any stock.
 MARKET : sw_nifty_filter (default on): new paper buys only when NIFTY 50 closes above its 50-day average
          (in the 2019-2026 test this lifted the paper rule from +1.7% to +2.2%/trade and turned 2026 positive).
 Universe: today's NIFTY 500 list (setting sw_universe: nifty500 / nifty200); stocks trading less than sw_min_turnover_cr
@@ -420,6 +425,137 @@ def early_vcp(B, F, i):
             and F["f"]["v10"][i] is not None and F["f"]["v10"][i] < F["f"]["v50"][i])
 
 
+RETEST_DAYS = 5   # a retest must come within 5 sessions of the breakout
+RETEST_BAND = 1.01  # the dip must reach within 1% of the breakout level
+
+
+def find_retest(B, F, i, need=lambda F, k: F["E"][k] and F["V"][k] and F["D"][k]):
+    """Retest BUY on bar i: a breakout k in the last RETEST_DAYS sessions (rule `need`), no close more than 2% under its
+    level since, no earlier retest, and today: low within 1% of the level and close back above it. -> (k, level) or None."""
+    for k in range(i - 1, max(i - RETEST_DAYS, 260) - 1, -1):
+        if not need(F, k):
+            continue
+        level = max(b["h"] for b in B[k - 20:k])
+        between = B[k + 1:i]
+        if any(b["c"] < level * 0.98 for b in between) or any(b["l"] <= level * RETEST_BAND and b["c"] > level for b in between):
+            return None
+        if B[i]["l"] <= level * RETEST_BAND and B[i]["c"] > level:
+            return k, level
+        return None
+    return None
+
+
+def retest_rows(data, feats):
+    """Backtest of the retest entry (tested Dec 2026: paper-rule stocks +2.1%/trade vs +1.9% buying the breakout close)."""
+    name, out = "9 RETEST: dip to breakout level + close above (within 5 days) + NIFTY>50d", []
+    for s, B in data.items():
+        F, i = feats[s], 262
+        need = lambda F, k: F["E"][k] and F["V"][k] and F["D"][k] and F["N"][k]
+        while i < len(B) - 1:
+            r = find_retest(B, F, i, need)
+            if not r:
+                i += 1
+                continue
+            entry, stop = B[i]["c"], max(initial_stop(B, i), B[i]["c"] * 0.92)
+            j, px, why = None, None, None
+            for k in range(i + 1, min(i + 41, len(B))):
+                if B[k]["l"] <= stop:
+                    j, px, why = k, min(B[k]["o"], stop), "stop"
+                    break
+                if k - i > 5 and F["f"]["e21"][k] is not None and B[k]["c"] < F["f"]["e21"][k]:
+                    j, px, why = k, B[k]["c"], "below 21-EMA"
+                    break
+            if j is None:
+                if i + 40 >= len(B):
+                    break
+                j, px, why = i + 40, B[i + 40]["c"], "40 days"
+            out.append(dict(variant=name, stock=s, entry_date=B[i]["d"], exit_date=B[j]["d"], entry=round(entry, 2),
+                            exit=round(px, 2), days=max(j - i, 1), exit_why=why, ret_pct=round(100 * (px / entry - 1) - COST, 2)))
+            i = j + 1
+    return out
+
+
+def trade_plan(sym, B, F, live=None):
+    """Breakout level, buy zones, stop-loss and exits for one stock (tested swing rules). live = last traded price."""
+    i = len(B) - 1
+    H = [b["h"] for b in B]
+    px = live or B[i]["c"]
+    f = F["f"]
+    k = next((k for k in range(i, max(i - RETEST_DAYS, 260) - 1, -1) if F["E"][k]), None)
+    hi52 = max(H[i - 249:i + 1])
+    lines = [f"\U0001f3af PLAN {sym} {px:.2f}" + (" (live)" if live else f" (close {B[i]['d']})")
+             + f" | RSI {f['rsi'][i] or 0:.0f} | trend {'OK' if F['D'][i] else 'NOT OK'} (50>150>200 DMA)"
+             + (" | VCP" if early_vcp(B, F, i) else "")]
+    if k is None:
+        level = max(H[i - 19:i + 1])
+        stop = max(min(b["l"] for b in B[i - 9:i + 1]), level * 0.92)
+        lines += [f"Status: BEFORE BREAKOUT. Breakout level {level:.2f} ({100*(level/px-1):+.1f}% away) = 20-day high",
+                  f"BUY: above {level:.2f} on volume >= 1.5x the 50-day average (tested entry)",
+                  f"SL: {stop:.2f} ({100*(1-stop/level):.1f}% below the level) = 10-day low, never more than 8%"]
+    else:
+        level = max(H[k - 20:k])
+        bo_stop = initial_stop(B, k)
+        after = B[k + 1:i + 1]
+        failed = any(b["c"] < level * 0.98 for b in after)
+        retest_today = k < i and B[i]["l"] <= level * RETEST_BAND and B[i]["c"] > level and not live
+        left = RETEST_DAYS - (i - k)
+        lines.append(f"Status: BROKE OUT on {B[k]['d']} above {level:.2f} (close {B[k]['c']:.2f}, {B[k]['v']/(f['v50'][k] or 1):.1f}x volume)")
+        if failed:
+            lines.append(f"Closed more than 2% under {level:.2f} since: no retest buy. If you hold, keep the stop below - "
+                         "selling just because it slipped under the level tested WORSE (+1.0% vs +1.9%/trade)")
+        elif retest_today:
+            lines.append(f"✅ RETEST BUY today: dipped to {B[i]['l']:.2f}, closed back above {level:.2f} (tested +2.1%/trade, 46% win)")
+        elif left > 0:
+            lines.append(f"RETEST BUY zone {level:.2f}-{level*RETEST_BAND:.2f}: buy only if a day CLOSES back above {level:.2f} "
+                         f"(next {left} session{'s' if left > 1 else ''}). Don't chase in between "
+                         f"(now {100*(px/level-1):+.1f}% above the level)")
+        else:
+            lines.append("Retest window (5 days) is over: wait for a new base and breakout")
+        r_stop = max(min(b["l"] for b in B[i - 9:i + 1]), px * 0.92)
+        lines.append(f"SL: {bo_stop:.2f} if bought on the breakout ({100*(1-bo_stop/B[k]['c']):.1f}%), "
+                     f"{r_stop:.2f} if bought now/on the retest ({100*(1-r_stop/px):.1f}%) = 10-day low, max 8%")
+    lines.append(f"Resistance: 52-week high {hi52:.2f} ({100*(hi52/px-1):+.1f}%)" + (" - at NEW highs" if px >= hi52 else "")
+                 + "; partial profit there is your choice (not tested)")
+    lines.append(f"EXIT: SL hit / after day 5 a close below the 21-day EMA ({f['e21'][i] or 0:.2f} now) / 40 trading days")
+    if not F["D"][i]:
+        lines.append("⚠️ Daily trend not OK: the tested rules only buy stocks with price > 50 > 150 > 200-day avg")
+    return "\n".join(lines)
+
+
+def plan_cmd(cfg, kite, syms):
+    if not TOKENS:
+        TOKENS.update({x["tradingsymbol"]: x["instrument_token"] for x in kite.kc.instruments("NSE")})
+    start = dt.date.today() - dt.timedelta(days=int(2.5 * 365.25) + 30)
+    out = []
+    try:
+        q = kite.kc.ltp(["NSE:" + s for s in syms if s in TOKENS])
+    except Exception:
+        q = {}
+    for s in syms:
+        if s not in TOKENS:
+            out.append(f"{s}: not an NSE symbol")
+            continue
+        try:
+            B = daily(kite, s, int(TOKENS[s]), start)
+            if len(B) < 300:
+                out.append(f"{s}: under 300 days of history (new listing) - no plan")
+                continue
+            live = (q.get("NSE:" + s) or {}).get("last_price")
+            if live and B[-1]["d"] == dt.date.today().isoformat():
+                B = B[:-1]  # today's unfinished bar: plan from yesterday's close + live price
+            text = trade_plan(s, B, features(B), live)
+            if cfg.get("sw_deals", True):
+                try:
+                    import swing_deals
+                    text += "\n\U0001f4bc " + (swing_deals.last_deal(swing_deals.load_recent(365), s) or "No block deal in 365 days")
+                except Exception:
+                    pass
+            out.append(text)
+        except Exception as e:
+            out.append(f"{s}: plan failed ({e})")
+    return "\n\n".join(out) + "\n\nTested swing rules (2019-2026). Research only - the bot never places orders."
+
+
 def run_test(cfg, kite, years=8):
     data = load_all(kite, years, cfg)
     nok, _ = nifty_ok(kite, years)
@@ -444,9 +580,9 @@ def run_test(cfg, kite, years=8):
                     i = j + 1
                 else:
                     i += 1
-    rows += early_rows(data, feats)
+    rows += early_rows(data, feats) + retest_rows(data, feats)
     lines, by_year = [], []
-    for name in [v for v, _ in VARIANTS] + sorted({x["variant"] for x in rows if x["variant"].startswith("8 ")}):
+    for name in [v for v, _ in VARIANTS] + sorted({x["variant"] for x in rows if x["variant"][:2] in ("8 ", "9 ")}):
         r = [x["ret_pct"] for x in rows if x["variant"] == name]
         if not r:
             continue
@@ -493,7 +629,7 @@ def save_ledger(L):
         json.dump(L, fh, indent=1)
 
 
-def update_paper(cfg, data, feats, L, day, market_ok=True):
+def update_paper(cfg, data, feats, L, day, market_ok=True, market_retest=True):
     """Manage open paper positions with the same exits as the backtest, then open today's breakouts."""
     msgs, closed = [], []
     for p in list(L["open"]):
@@ -540,6 +676,21 @@ def update_paper(cfg, data, feats, L, day, market_ok=True):
         L["open"].append(dict(stock=s, entry_date=day, entry=entry, stop=round(stop, 2), qty=qty, checked=0))
         msgs.append(f"PAPER BUY {qty} {s} @ {entry:.2f} (breakout + VCP + Daily). Stop {stop:.2f} "
                     f"({100*(1-stop/entry):.1f}%), risk Rs {qty*(entry-stop):,.0f}. Exit: stop / close < 21-EMA after day 5 / 40 days")
+        held.add(s)
+    if market_retest and cfg.get("sw_retest_paper", True):
+        for s, B in data.items():
+            F, i = feats[s], len(B) - 1
+            if B[i]["d"] != day or s in held or i < 262:
+                continue
+            r = find_retest(B, F, i)
+            if not r:
+                continue
+            entry, stop = B[i]["c"], max(initial_stop(B, i), B[i]["c"] * 0.92)
+            qty = max(1, min(int(cap * risk / 100 / max(entry - stop, 0.01)), int(cap * 0.25 / entry)))
+            L["open"].append(dict(stock=s, entry_date=day, entry=entry, stop=round(stop, 2), qty=qty, checked=0, how="retest"))
+            held.add(s)
+            msgs.append(f"PAPER BUY {qty} {s} @ {entry:.2f} (RETEST of the {B[r[0]]['d']} breakout above {r[1]:.2f}). "
+                        f"Stop {stop:.2f} ({100*(1-stop/entry):.1f}%), risk Rs {qty*(entry-stop):,.0f}")
     return msgs
 
 
@@ -558,13 +709,19 @@ def run_scan(cfg, kite):
                  + ("" if use_filter else " (market filter OFF in settings)"))
     except Exception as e:
         market_ok, mline = True, f"NIFTY check failed ({e}); market filter skipped"
-    watch, breakouts = [], []
+    watch, breakouts, retests = [], [], []
     for s, B in data.items():
         F, i = feats[s], len(B) - 1
         if B[i]["d"] != day:
             continue
         if F["E"][i] and F["D"][i]:
-            breakouts.append((s, f"{s} {B[i]['c']:.2f}" + (" VCP" if F["V"][i] else "") + (" W" if F["W"][i] else "") + (" M" if F["M"][i] else "")))
+            lvl, stp = max(b["h"] for b in B[i - 20:i]), initial_stop(B, i)
+            breakouts.append((s, f"{s} {B[i]['c']:.2f} broke {lvl:.2f} | retest zone {lvl:.2f}-{lvl*RETEST_BAND:.2f} | SL {stp:.2f}"
+                              + (" VCP" if F["V"][i] else "") + (" W" if F["W"][i] else "") + (" M" if F["M"][i] else "")))
+        rt = find_retest(B, F, i) if i >= 262 else None
+        if rt:
+            retests.append(f"{s} {B[i]['c']:.2f}: dipped to {B[i]['l']:.2f}, closed back above the {B[rt[0]]['d']} breakout level "
+                           f"{rt[1]:.2f}; SL {max(initial_stop(B, i), B[i]['c'] * 0.92):.2f}")
         if F["M"][i] and F["W"][i] and F["D"][i]:
             rng = F["rng"]
             vcp = rng(i - 39, i - 19) > rng(i - 19, i - 9) > rng(i - 9, i + 1) and rng(i - 9, i + 1) <= 0.10
@@ -671,7 +828,8 @@ def run_scan(cfg, kite):
     with open(WATCH, "w") as fh:
         json.dump(dict(date=day, market_ok=market_ok, stocks=tomorrow, alerted=[]), fh, indent=1)
     L = load_ledger()
-    msgs = update_paper(cfg, data, feats, L, day, market_ok and not early_on) if L.get("last_date") != day else ["(paper ledger already updated for today)"]
+    msgs = (update_paper(cfg, data, feats, L, day, market_ok and not early_on, market_ok) if L.get("last_date") != day
+            else ["(paper ledger already updated for today)"])
     L["last_date"] = day
     save_ledger(L)
     opens = []
@@ -724,7 +882,9 @@ def run_scan(cfg, kite):
                 "(same-day buy+sell round trips ignored; entry check = our swing rules)\n" + ("\n\n".join(rows) or "none"))
     else:
         seg2 = "\u2461 BLOCK DEALS: off (setting sw_deals)"
-    extra = (f"Breakouts today (close > 20-day high, 1.5x vol, Daily trend OK): {len(breakouts)}\n"
+    extra = (f"RETEST BUYS today (breakout + VCP + Daily in the last 5 days, dipped to the level, closed back above; "
+             f"tested +2.1%/trade): {len(retests)}\n" + ("\n".join(retests) if retests else "none") + "\n\n"
+             f"Breakouts today (close > 20-day high, 1.5x vol, Daily trend OK): {len(breakouts)}\n"
              + ("\n".join(b[1] for b in breakouts[:40]) if breakouts else "none")
              + f"\n\nWatchlist (Monthly + Weekly + Daily pass): {len(watch)}, top 15\n" + "\n".join(w[2] for w in watch[:15]))
     return [head, seg1, seg2, extra]
@@ -823,7 +983,11 @@ def main():
         if not kite.logged_in():
             tg_send(cfg, "Stock swing: Kite not logged in - send /login, then /swing.")
             return
-        if mode == "test":
+        if mode == "plan":
+            text = plan_cmd(cfg, kite, [x.upper().replace("NSE:", "") for x in sys.argv[2:]] or ["RBLBANK"])
+            tg_send(cfg, text)
+            safe_print(text)
+        elif mode == "test":
             text, files = run_test(cfg, kite)
             tg_send(cfg, text, files)
             safe_print(text)

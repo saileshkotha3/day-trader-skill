@@ -24,8 +24,8 @@ os.chdir(HERE)
 # fingerprints of the latest files (07 Dec 2026), line endings ignored
 LATEST = {
     "backtest.py": "b1041c8bca02c434",
-    "bot.py": "9ba1bc148e243429",
-    "config.example.json": "99abd4f68adfd889",
+    "bot.py": "10345d2e8d419ab4",
+    "config.example.json": "3ac316aade8530e8",
     "diag.py": "1f7b913c3800fcdf",
     "install_autostart.bat": "d98028ffad3d5ff8",
     "kite_io.py": "a25bca3fc8bbaf80",
@@ -41,7 +41,7 @@ LATEST = {
     "swing_deals.py": "f74a7a7a28dcacb3",
     "deal_study.py": "f5b9f05130d4610d",
     "long_term.py": "54b84e785c11fe9e",
-    "stock_swing.py": "dd43d16ad5ff0297",
+    "stock_swing.py": "c64dba4b1aa3ad5c",
 }
 SECRETS = ("telegram_bot_token", "kite_api_key", "kite_api_secret")
 counts = {"OK": 0, "WARN": 0, "FIX": 0}
