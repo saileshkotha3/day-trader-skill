@@ -62,15 +62,18 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   2019-2026 test: +2.1% to +2.7%/trade, 46-47% win, vs +1.9% to +2.4% buying the breakout close. Shown as "RETEST BUYS
   today" in the evening report; every breakout line shows its level, retest zone and SL. Selling just because the price
   closed back under the breakout level tested WORSE (+1.0%/trade), so the bot keeps the 10-day-low stop (max 8%).
-- **Entry rule for early alerts** (`sw_entry_style`, Settings button "Early alert entry rule"): `volume` (default, tested:
-  price crosses the pivot with volume on pace for 1.5x), `option` (the NIFTY options entry on the stock's own 5-min chart:
-  4 of 6 checks - RSI>50, MACD 5m>0, +DI>-DI, close>21-EMA, Supertrend up, MACD 15m>0 - and StochRSI 40-80, close above
-  the pivot, then a break of the previous 5-min high; never more than 2% above that trigger) or `option+volume` (both).
-  **/entrytest** (`python entry_style.py test`) compares them, plus 09:20-12:00 only and 6/6 checks, on 4 years of breakout
-  days with 5-min bars (cached in `data/intraday5`) - same days, same exits. Keep `volume` until it shows a better total.
-  With an option rule, set `sw_early_every` to 5. A 19-day sample (Aug-Dec 2026, 10 stocks) only showed that the option
-  rules trade more often and enter earlier/closer to the pivot - too small to judge.
-- **/plan RBLBANK ITC**: for any stock, with the live price: breakout level (20-day high), status (before breakout /
+- **Entry rule = your NIFTY options entry** (`sw_entry_style` "option", default from 07-Dec-2026; Settings button "Early alert
+  entry rule"): on the stock's own 5-min chart, 4 of 6 checks (RSI>50, MACD 5m>0, +DI>-DI, close>21-EMA, Supertrend up,
+  MACD 15m>0) + StochRSI 40-80, a 5-min close above the breakout level (opening no more than 3% above it), then a break of
+  that 5-min bar's high; never more than 2% above the trigger. The bot checks every 5 min (09:20-15:00) and replays all of
+  today's completed bars, so a signal between two checks is not missed. Stops and exits stay the tested swing exits.
+  **Intraday retest**: breakouts (+ VCP + Daily) of the last 5 sessions are saved as RETEST WATCH; if one dips to within 1%
+  of its level and the options rule triggers back above it, the bot alerts + paper-buys right away (the close-based
+  retest remains as a fallback). Other styles: `option+volume` (also needs volume on pace for 1.5x) and `volume` (the
+  earlier tested rule). **/entrytest** compares them on 4 years of breakout days (5-min bars cached in `data/intraday5`);
+  the options trigger itself is not yet backtested at scale - run it once and check.
+- **/plan RBLBANK ITC**: for any stock, with the live price (and the options-rule status on the latest 5-min bar: which of
+  the 6 checks pass, StochRSI, ON/OFF and the buy trigger price): breakout level (20-day high), status (before breakout /
   broke out / retest zone / retest window over), buy rule, SL (10-day low, max 8%), 52-week-high resistance, exit rules
   (SL / close below the 21-day EMA after day 5 / 40 days) and the last block deal.
 - Data is cached in `data/swing_cache/`, so after the first run only new days are downloaded.

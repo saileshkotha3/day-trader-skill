@@ -622,6 +622,8 @@ def swing_early(cfg, kite, tg, state):
     if n.weekday() >= 5 or not (dt.time(9, 30) <= n.time() <= dt.time(15, 15)):
         return
     every = max(5, int(cfg.get("sw_early_every", 15)))
+    if cfg.get("sw_entry_style", "option") != "volume":
+        every = 5  # the options rule works on 5-min bars: check every bar
     slot = (n.hour * 60 + n.minute) // every
     if state.get("slot") == (n.date(), slot):
         return
@@ -758,7 +760,7 @@ MENU = [
     ("\u23f1 Early check every (min)", "sw_early_every", [(5, "5"), (10, "10"), (15, "15"), (30, "30")]),
     ("\U0001f4dd Early alerts also paper-buy", "sw_early_paper", [(True, "On"), (False, "Off")]),
     ("\U0001f501 Retest buys (2nd chance) paper-buy", "sw_retest_paper", [(True, "On"), (False, "Off")]),
-    ("\U0001f3af Early alert entry rule", "sw_entry_style", [("volume", "Volume surge"), ("option", "Options rules"), ("option+volume", "Both")]),
+    ("\U0001f3af Early alert entry rule", "sw_entry_style", [("option", "Options rules"), ("option+volume", "Options + volume"), ("volume", "Volume surge (old)")]),
     ("\U0001f4f0 Stock swing news check", "sw_news", [(True, "On"), (False, "Off")]),
     ("\u26d4 Skip paper buy on NEGATIVE news", "sw_news_veto", [(False, "Off"), (True, "On")]),
     ("\U0001f4b0 Block deals check", "sw_deals", [(True, "On"), (False, "Off")]),

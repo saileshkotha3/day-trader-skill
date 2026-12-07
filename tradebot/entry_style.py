@@ -28,6 +28,7 @@ import stock_swing as SW  # noqa: E402
 import strategy as S  # noqa: E402
 
 INTRA = os.path.join(SW.DATA, "intraday5")
+CHECKS = ["RSI>50", "MACD5", "+DI", ">EMA21", "Supertrend", "MACD15"]
 SLIP = 0.1  # % slippage on entry
 
 
@@ -50,6 +51,8 @@ def signals(df, cfg):
     checks = np.vstack([(r > 50).values, (h5 > 0).values, (p > m).values, (c > e21).values, (st > 0).values,
                         np.nan_to_num(h15_at, nan=-1) > 0])
     out = df.copy()
+    for name, row in zip(CHECKS, checks):
+        out[name] = row
     out["align"] = checks.sum(axis=0)
     out["stoch"] = k.values
     out["on"] = (out["align"] >= cfg.get("min_align", 4)) & (out["stoch"] > cfg.get("stoch_low", 40)) & (out["stoch"] < cfg.get("stoch_high", 80))
@@ -234,7 +237,7 @@ def live_entry(kite, sym, token, today, now_t, pivot, v50, cfg):
     if len(df) < 80:
         return None
     sig = signals(df, cfg)
-    style = cfg.get("sw_entry_style", "volume")
+    style = cfg.get("sw_entry_style", "option")
     last = cfg.get("sw_entry_last", "15:00")
     ltp = (kite.kc.ltp(["NSE:" + sym]).get("NSE:" + sym) or {}).get("last_price", 0)
     hit = find_entry(sig, today.isoformat(), pivot, v50, style, cfg, last)
@@ -253,6 +256,37 @@ def live_entry(kite, sym, token, today, now_t, pivot, v50, cfg):
     pace = d.volume.sum() / max(SW.vol_fraction(now_t), 0.05) / v50 if v50 else 0
     return ltp, (f"option-style entry: {int(row['align'])}/6 checks, StochRSI {row['stoch']:.0f}, broke the 5-min high "
                  f"at {t:%H:%M} (trigger {trig:.2f}), volume pace {pace:.1f}x")
+
+
+def status_now(kite, sym, token, level, cfg, now=None):
+    """One-line options-rule status on the latest COMPLETED 5-min bar, for /plan."""
+    now = now or dt.datetime.now()
+    df = intraday5(kite, sym, token, now.date().isoformat())
+    if df is None or len(df) < 80:
+        return "Options rule (5-min): not enough intraday data"
+    df = df[df.index + pd.Timedelta(minutes=5) <= pd.Timestamp(now)]
+    if len(df) < 80:
+        return "Options rule (5-min): not enough intraday data"
+    b = signals(df, cfg).iloc[-1]
+    ticks = " ".join(("\u2713" if b[c] else "\u2717") + c for c in CHECKS)
+    on = bool(b["on"])
+    t = (f"Options rule now (5-min bar {b.name:%d-%b %H:%M}): {int(b['align'])}/6 [{ticks}], StochRSI {b['stoch']:.0f} "
+         f"(needs {cfg.get('stoch_low', 40)}-{cfg.get('stoch_high', 80)}) -> {'ON' if on else 'OFF'}")
+    if on and b["close"] > level:
+        t += f"\n   BUY TRIGGER: price above {b['high']:.2f} (this 5-min bar's high), not more than 2% above it"
+    elif on:
+        t += f"\n   Signal ON, but the 5-min close {b['close']:.2f} is below the level {level:.2f}: wait for a close above it"
+    else:
+        t += "\n   No entry now: wait until >= %d checks agree and StochRSI is in range" % cfg.get("min_align", 4)
+    return t
+
+
+def live_retest(kite, sym, token, today, now_t, level, v50, cfg, day_low):
+    """Intraday RETEST entry with the options rules: today the price dipped to within 1% of the breakout level
+    (day_low), a completed 5-min bar closed back above the level with the signal ON, and the price breaks its high."""
+    if not day_low or day_low > level * SW.RETEST_BAND:
+        return None
+    return live_entry(kite, sym, token, today, now_t, level, v50, dict(cfg, sw_entry_style="option"))
 
 
 if __name__ == "__main__":

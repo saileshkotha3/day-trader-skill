@@ -29,9 +29,10 @@ DEALS  : (sw_deals, on) NSE BLOCK deals (bulk too if sw_deal_kinds is "all") of 
          buying >= sw_deal_min_cr (Rs 25 cr) in the last 10 days gets the full indicator panel (Daily/Weekly/Monthly trend,
          VCP, RSI, ADX/DI, MACD, StochRSI, volume, price vs deal price); those with Daily trend + RSI > 55 join the EARLY
          WATCH (marked "deal"). Not backtested at scale (a Nov 2025-Nov 2026 sample of 21 big buys hit +10% about half the time).
-ENTRY  : sw_entry_style chooses the live early-alert trigger: "volume" (default, tested: pivot cross + volume on pace 1.5x),
-         "option" (the NIFTY options entry rules on the stock's 5-min chart: 4 of 6 checks + StochRSI 40-80, then a break
-         of the previous 5-min high, above the pivot) or "option+volume" (both). /entrytest compares them (entry_style.py).
+ENTRY  : sw_entry_style chooses the live early-alert trigger: "option" (default from Dec 2026, your choice: the NIFTY options entry rules on the stock's 5-min chart: 4 of 6 checks + StochRSI 40-80, then a break
+         of the previous 5-min high, above the pivot), "volume" (the earlier tested rule: pivot cross + volume on pace 1.5x)
+         or "option+volume" (both). With an options style the bot checks every 5 min and also takes RETEST entries
+         intraday: a breakout of the last 5 sessions that dips to within 1% of its level and triggers the options rule. /entrytest compares them (entry_style.py).
 RETEST : (sw_retest_paper, on) second-chance entry: within 5 sessions of a breakout + VCP + Daily, a day that dips to within
          1% of the breakout level and CLOSES back above it -> paper buy at the close, normal stop. 2019-2026: +2.1%/trade,
          46% win vs +1.9% buying the breakout close. Selling just because the price closed back under the level tested WORSE
@@ -493,7 +494,8 @@ def trade_plan(sym, B, F, live=None):
         level = max(H[i - 19:i + 1])
         stop = max(min(b["l"] for b in B[i - 9:i + 1]), level * 0.92)
         lines += [f"Status: BEFORE BREAKOUT. Breakout level {level:.2f} ({100*(level/px-1):+.1f}% away) = 20-day high",
-                  f"BUY: above {level:.2f} on volume >= 1.5x the 50-day average (tested entry)",
+                  f"BUY: above {level:.2f} when the options rule triggers on the 5-min chart (4/6 checks + StochRSI 40-80, "
+                  "then a break of a 5-min high); see the line below",
                   f"SL: {stop:.2f} ({100*(1-stop/level):.1f}% below the level) = 10-day low, never more than 8%"]
     else:
         level = max(H[k - 20:k])
@@ -546,7 +548,17 @@ def plan_cmd(cfg, kite, syms):
             live = (q.get("NSE:" + s) or {}).get("last_price")
             if live and B[-1]["d"] == dt.date.today().isoformat():
                 B = B[:-1]  # today's unfinished bar: plan from yesterday's close + live price
-            text = trade_plan(s, B, features(B), live)
+            F = features(B)
+            text = trade_plan(s, B, F, live)
+            if live:
+                try:
+                    import entry_style
+                    i = len(B) - 1
+                    k = next((k for k in range(i, max(i - RETEST_DAYS, 260) - 1, -1) if F["E"][k]), None)
+                    level = max(b["h"] for b in B[k - 20:k]) if k is not None else max(b["h"] for b in B[i - 19:i + 1])
+                    text += "\n" + entry_style.status_now(kite, s, int(TOKENS[s]), level, cfg)
+                except Exception as e:
+                    text += f"\nOptions rule check failed ({e})"
             if cfg.get("sw_deals", True):
                 try:
                     import swing_deals
@@ -829,8 +841,22 @@ def run_scan(cfg, kite):
         if cfg.get("sw_deals", True):
             x["last_block"] = (__import__("swing_deals").last_deal(deal_rows, x["stock"])
                                or "Last block deal: none in the last 365 days" + (" (archive still building)" if not deal_rows else ""))
+    retest_watch = []  # breakouts (paper rule) of the last 5 sessions still above their level: intraday retest entries tomorrow
+    for s, B in data.items():
+        F, i = feats[s], len(B) - 1
+        if B[i]["d"] != day or i < 262:
+            continue
+        for k in range(i, max(i - RETEST_DAYS + 1, 261) - 1, -1):
+            if not (F["E"][k] and F["V"][k] and F["D"][k]):
+                continue
+            level = max(b["h"] for b in B[k - 20:k])
+            after = B[k + 1:i + 1]
+            if not any(b["c"] < level * 0.98 for b in after) and not any(b["l"] <= level * RETEST_BAND and b["c"] > level for b in after):
+                retest_watch.append(dict(stock=s, level=round(level, 2), breakout=B[k]["d"], v50=F["f"]["v50"][i],
+                                         stop=round(min(b["l"] for b in B[i - 8:i + 1]), 2), token=int(TOKENS.get(s, 0))))
+            break
     with open(WATCH, "w") as fh:
-        json.dump(dict(date=day, market_ok=market_ok, stocks=tomorrow, alerted=[]), fh, indent=1)
+        json.dump(dict(date=day, market_ok=market_ok, stocks=tomorrow, alerted=[], retests=retest_watch, retest_alerted=[]), fh, indent=1)
     L = load_ledger()
     msgs = (update_paper(cfg, data, feats, L, day, market_ok and not early_on, market_ok) if L.get("last_date") != day
             else ["(paper ledger already updated for today)"])
@@ -886,7 +912,9 @@ def run_scan(cfg, kite):
                 "(same-day buy+sell round trips ignored; entry check = our swing rules)\n" + ("\n\n".join(rows) or "none"))
     else:
         seg2 = "\u2461 BLOCK DEALS: off (setting sw_deals)"
-    extra = (f"RETEST BUYS today (breakout + VCP + Daily in the last 5 days, dipped to the level, closed back above; "
+    rw = ", ".join(f"{r['stock']} {r['level']:.2f}" for r in retest_watch[:20]) or "none"
+    extra = (f"RETEST WATCH for next session (intraday entry with the options rules if it dips to the level): {rw}\n\n"
+             f"RETEST BUYS today (breakout + VCP + Daily in the last 5 days, dipped to the level, closed back above; "
              f"tested +2.1%/trade): {len(retests)}\n" + ("\n".join(retests) if retests else "none") + "\n\n"
              f"Breakouts today (close > 20-day high, 1.5x vol, Daily trend OK): {len(breakouts)}\n"
              + ("\n".join(b[1] for b in breakouts[:40]) if breakouts else "none")
@@ -911,16 +939,16 @@ def early_check(cfg, kite, now_t, today):
             W = json.load(fh)
     except (OSError, ValueError):
         return []
-    if not W.get("stocks") or W.get("date", "") >= today.isoformat():  # watchlist must come from a previous session
+    if not (W.get("stocks") or W.get("retests")) or W.get("date", "") >= today.isoformat():  # watchlist must come from a previous session
         return []
     if cfg.get("sw_nifty_filter", True) and not W.get("market_ok", True):
         return []
     todo = [x for x in W["stocks"] if x["stock"] not in W.get("alerted", [])]
-    if not todo:
+    if not todo and not W.get("retests"):
         return []
-    q = kite.kc.quote(["NSE:" + x["stock"] for x in todo])
+    q = kite.kc.quote(["NSE:" + x["stock"] for x in todo]) if todo else {}
     frac = max(vol_fraction(now_t), 0.05)
-    style = cfg.get("sw_entry_style", "volume")
+    style = cfg.get("sw_entry_style", "option")
     if style != "volume" and not TOKENS and any(not x.get("token") for x in todo):
         TOKENS.update({i["tradingsymbol"]: i["instrument_token"] for i in kite.kc.instruments("NSE")})
     L = load_ledger()
@@ -974,6 +1002,37 @@ def early_check(cfg, kite, now_t, today):
             held.add(x["stock"])
             line += f"\nPAPER BUY {qty} @ {entry:.2f} (risk Rs {qty*(entry-stop):,.0f})."
         msgs.append(line)
+    if style != "volume" and cfg.get("sw_retest_paper", True) and (not cfg.get("sw_nifty_filter", True) or W.get("market_ok", True)):
+        rt = [r for r in W.get("retests", []) if r["stock"] not in W.get("retest_alerted", []) and r["stock"] not in held]
+        rq = kite.kc.quote(["NSE:" + r["stock"] for r in rt]) if rt else {}
+        for r in rt:
+            d = rq.get("NSE:" + r["stock"]) or {}
+            low, ltp = (d.get("ohlc") or {}).get("low", 0), d.get("last_price", 0)
+            if not (low and ltp > r["level"] and low <= r["level"] * RETEST_BAND):
+                continue
+            try:
+                import entry_style
+                tok = r.get("token") or int(TOKENS.get(r["stock"], 0))
+                hit = entry_style.live_retest(kite, r["stock"], tok, today, now_t, r["level"], r["v50"], cfg, low) if tok else None
+            except Exception as e:
+                print("retest check failed", r["stock"], e)
+                hit = None
+            if not hit:
+                continue
+            entry, how = hit
+            stop = max(min(r["stop"], low), entry * 0.92)
+            if stop >= entry:
+                continue
+            W.setdefault("retest_alerted", []).append(r["stock"])
+            line = (f"RETEST ENTRY {r['stock']} @ {entry:.2f}: dipped to {low:.2f} (breakout level {r['level']:.2f} from {r['breakout']}), "
+                    f"back above it. Stop {stop:.2f} ({100*(1-stop/entry):.1f}%).\n{how}\n(retest rule tested at the close: +2.1%/trade; "
+                    "the intraday options trigger is not backtested)")
+            qty = max(1, min(int(cap * risk / 100 / max(entry - stop, 0.01)), int(cap * 0.25 / entry)))
+            L["open"].append(dict(stock=r["stock"], entry_date=today.isoformat(), entry=entry, stop=round(stop, 2), qty=qty,
+                                  checked=0, how="retest-option"))
+            held.add(r["stock"])
+            line += f"\nPAPER BUY {qty} @ {entry:.2f} (risk Rs {qty*(entry-stop):,.0f})."
+            msgs.append(line)
     save_ledger(L)
     with open(WATCH, "w") as fh:
         json.dump(W, fh, indent=1)
