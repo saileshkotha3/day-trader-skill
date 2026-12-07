@@ -42,7 +42,8 @@ LATEST = {
     "deal_study.py": "f5b9f05130d4610d",
     "long_term.py": "54b84e785c11fe9e",
     "entry_style.py": "c560f22b16d9ad5d",
-    "stock_swing.py": "0931889c24e7ebb3",
+    "entry_card.py": "c55b76200c9991b4",
+    "stock_swing.py": "0769c65021b2ab86",
 }
 SECRETS = ("telegram_bot_token", "kite_api_key", "kite_api_secret")
 counts = {"OK": 0, "WARN": 0, "FIX": 0}

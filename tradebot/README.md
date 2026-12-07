@@ -72,6 +72,16 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   retest remains as a fallback). Other styles: `option+volume` (also needs volume on pace for 1.5x) and `volume` (the
   earlier tested rule). **/entrytest** compares them on 4 years of breakout days (5-min bars cached in `data/intraday5`);
   the options trigger itself is not yet backtested at scale - run it once and check.
+- **Entry scorecard** (`entry_card.py`, shown first in /plan): (1) INDEX - NIFTY vs its 50-day (required) and 20-day
+  average, 5-day change, NIFTY 5-min momentum; (2) STAGE - AVOID / BASE BUILDING / BREAKOUT WATCH / BREAKOUT ENTRY /
+  BROKE OUT / RETEST ZONE / EXTENDED; (3) TIMEFRAMES - Monthly, Weekly, Daily, 60-min, 15-min, 5-min: trend, price vs
+  20-EMA, RSI, ADX with DI, MACD, Bollinger %B; (4) LEVELS - breakout level, 21-EMA, 50-day, stop, swing-low supports,
+  swing-high resistances, 52-week high, round number, R:R; (5) DECISION - ENTER / READY / WAIT / HOLD / AVOID + grade.
+  Tested Dec 2026 (313 breakouts + VCP + Daily, 2018-2026): NIFTY > 50-day avg +2.00%/trade vs -0.77% (required);
+  breakout volume >= 2x +2.52%/trade, 47% win (grade A) vs +0.87% under 1.5x. RSI range, ADX, MACD, MA stack,
+  Bollinger squeeze, weekly/monthly trend and room to resistance did NOT improve results as filters (several made them
+  worse), so they are shown for reading the chart but never block an entry. The evening report is grouped the same way:
+  INDEX, BREAKOUT WATCHING, RETEST ZONE WATCH, BREAKOUT ENTRIES (grade A/B); early alerts show the grade.
 - **/plan RBLBANK ITC**: for any stock, with the live price (and the options-rule status on the latest 5-min bar: which of
   the 6 checks pass, StochRSI, ON/OFF and the buy trigger price): breakout level (20-day high), status (before breakout /
   broke out / retest zone / retest window over), buy rule, SL (10-day low, max 8%), 52-week-high resistance, exit rules

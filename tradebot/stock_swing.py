@@ -550,15 +550,13 @@ def plan_cmd(cfg, kite, syms):
                 B = B[:-1]  # today's unfinished bar: plan from yesterday's close + live price
             F = features(B)
             text = trade_plan(s, B, F, live)
-            if live:
-                try:
-                    import entry_style
-                    i = len(B) - 1
-                    k = next((k for k in range(i, max(i - RETEST_DAYS, 260) - 1, -1) if F["E"][k]), None)
-                    level = max(b["h"] for b in B[k - 20:k]) if k is not None else max(b["h"] for b in B[i - 19:i + 1])
-                    text += "\n" + entry_style.status_now(kite, s, int(TOKENS[s]), level, cfg)
-                except Exception as e:
-                    text += f"\nOptions rule check failed ({e})"
+            try:
+                import entry_card
+                tp = text.split("\n")
+                keep = [ln for ln in tp[1:] if ln.startswith(("SL:", "EXIT:", "\u26a0"))]
+                text = "\n".join([tp[0], entry_card.card(kite, s, int(TOKENS[s]), B, F, live, cfg)] + keep)
+            except Exception as e:
+                text += f"\nScorecard failed ({type(e).__name__}: {e})"
             if cfg.get("sw_deals", True):
                 try:
                     import swing_deals
@@ -719,7 +717,12 @@ def run_scan(cfg, kite):
     try:
         nok, (nd, nc, nm) = nifty_ok(kite, 1)
         market_ok = nok.get(day, False) if use_filter else True
-        mline = (f"NIFTY 50 {nc:,.0f} vs 50-day avg {nm:,.0f}: "
+        _nb = daily(kite, "NIFTY_50_INDEX", NIFTY_TOKEN, dt.date.today() - dt.timedelta(days=120))
+        _c = [b["c"] for b in _nb]
+        _n20 = sum(_c[-20:]) / 20
+        mline = (f"INDEX: NIFTY 50 {nc:,.0f} | {'above' if nc > _n20 else 'below'} 20-day avg {_n20:,.0f} | "
+                 f"5 days {100*(_c[-1]/_c[-6]-1):+.1f}%\n"
+                 f"NIFTY 50 {nc:,.0f} vs 50-day avg {nm:,.0f}: "
                  + ("ABOVE -> new paper buys allowed" if nc > nm else "BELOW -> new paper buys paused")
                  + ("" if use_filter else " (market filter OFF in settings)"))
     except Exception as e:
@@ -731,7 +734,8 @@ def run_scan(cfg, kite):
             continue
         if F["E"][i] and F["D"][i]:
             lvl, stp = max(b["h"] for b in B[i - 20:i]), initial_stop(B, i)
-            breakouts.append((s, f"{s} {B[i]['c']:.2f} broke {lvl:.2f} | retest zone {lvl:.2f}-{lvl*RETEST_BAND:.2f} | SL {stp:.2f}"
+            gr = "A" if B[i]["v"] >= 2 * (F["f"]["v50"][i] or 1) else "B"
+            breakouts.append((s, f"[{gr}] {s} {B[i]['c']:.2f} broke {lvl:.2f} | retest zone {lvl:.2f}-{lvl*RETEST_BAND:.2f} | SL {stp:.2f}"
                               + (" VCP" if F["V"][i] else "") + (" W" if F["W"][i] else "") + (" M" if F["M"][i] else "")))
         rt = find_retest(B, F, i) if i >= 262 else None
         if rt:
@@ -885,7 +889,7 @@ def run_scan(cfg, kite):
             "Paper actions:\n" + ("\n".join(msgs) if msgs else "none")
             + f"\n\nOpen swing paper positions: {len(opens)}\n" + ("\n".join(opens) if opens else "none")
             + (f"\n\nClosed swing paper trades: {len(tot)}, total Rs {sum(tot):+,.0f}" if tot else ""))
-    seg1 = (f"\u2460 EARLY WATCH for next session ({len(tomorrow)}) - live check every {cfg.get('sw_early_every', 15)} min, 09:30-15:15"
+    seg1 = (f"\u2460 BREAKOUT WATCHING - EARLY WATCH for next session ({len(tomorrow)}) - live check every {5 if cfg.get('sw_entry_style', 'option') != 'volume' else cfg.get('sw_early_every', 15)} min, 09:30-15:15"
             + ("" if market_ok else "\nPAUSED: NIFTY below its 50-day avg (no alerts)") + "\n"
             + ("\n\n".join(
                 f"{n}. {x['stock']}  buy above {x['pivot']:.2f} ({100*(x['pivot']/x['close']-1):+.1f}%) on volume surge | stop {x['stop']:.2f} "
@@ -913,10 +917,10 @@ def run_scan(cfg, kite):
     else:
         seg2 = "\u2461 BLOCK DEALS: off (setting sw_deals)"
     rw = ", ".join(f"{r['stock']} {r['level']:.2f}" for r in retest_watch[:20]) or "none"
-    extra = (f"RETEST WATCH for next session (intraday entry with the options rules if it dips to the level): {rw}\n\n"
+    extra = (f"RETEST ZONE WATCH for next session (intraday entry with the options rules if it dips to the level): {rw}\n\n"
              f"RETEST BUYS today (breakout + VCP + Daily in the last 5 days, dipped to the level, closed back above; "
              f"tested +2.1%/trade): {len(retests)}\n" + ("\n".join(retests) if retests else "none") + "\n\n"
-             f"Breakouts today (close > 20-day high, 1.5x vol, Daily trend OK): {len(breakouts)}\n"
+             f"BREAKOUT ENTRIES today (close > 20-day high, 1.5x vol, Daily trend OK; grade A = 2x vol): {len(breakouts)}\n"
              + ("\n".join(b[1] for b in breakouts[:40]) if breakouts else "none")
              + f"\n\nWatchlist (Monthly + Weekly + Daily pass): {len(watch)}, top 15\n" + "\n".join(w[2] for w in watch[:15]))
     return [head, seg1, seg2, extra]
@@ -981,7 +985,8 @@ def early_check(cfg, kite, now_t, today):
         W.setdefault("alerted", []).append(x["stock"])
         entry, stop = ltp, min(x["stop"], ltp * 0.995)
         stop = max(stop, entry * 0.92)
-        line = (f"EARLY BREAKOUT {x['stock']} @ {ltp:.2f} (pivot {x['pivot']:.2f}, +{100*(ltp/x['pivot']-1):.1f}%), "
+        grade = "A" if pace >= 2 else "B" if pace >= 1.5 else "C"
+        line = (f"EARLY BREAKOUT {x['stock']} @ {ltp:.2f} (pivot {x['pivot']:.2f}, +{100*(ltp/x['pivot']-1):.1f}%), grade {grade}, "
                 f"volume on pace for {pace:.1f}x normal, RSI {x['rsi']}" + (" W" if x["w"] else "") + (" M" if x["m"] else "")
                 + f". Stop {stop:.2f} ({100*(1-stop/entry):.1f}%)." + (f"\n{how}" if how else ""))
         if x.get("src") == "deal":
