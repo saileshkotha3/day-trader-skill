@@ -72,10 +72,11 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   retest remains as a fallback). Other styles: `option+volume` (also needs volume on pace for 1.5x) and `volume` (the
   earlier tested rule). **/entrytest** compares them on 4 years of breakout days (5-min bars cached in `data/intraday5`);
   the options trigger itself is not yet backtested at scale - run it once and check.
-- **POINTS line** (top of /plan): MUST 4 (trend 50>150>200, NIFTY > 50-day, price above the breakout level,
-  5-min options trigger fired) + EXTRA 8 (breakout volume >= 1.5x, >= 2x, NIFTY > 20-day, weekly+daily up, 2 of
-  60/15/5-min up, today's volume on pace >= 1x, risk to stop <= 6%, stage = breakout entry/retest zone).
-  Verdict: a MUST missing -> NO BUY / WAIT; all MUST + EXTRA 6+ STRONG, 4-5 BUY, under 4 WEAK.
+- **POINTS line** (top of /plan): MUST 5 (trend 50>150>200, NIFTY > 50-day, price above the breakout level,
+  buy stage = breakout entry or retest zone (within 1% of the level), 5-min options trigger fired) + EXTRA 7
+  (breakout volume >= 1.5x, >= 2x, NIFTY > 20-day, weekly+daily up, 2 of 60/15/5-min up, today's volume on
+  pace >= 1x, risk to stop <= 6%). Verdict: a MUST missing -> NO BUY / WAIT (BROKE OUT/EXTENDED: wait for a
+  retest); all MUST + EXTRA 5+ STRONG, 3-4 BUY, under 3 WEAK.
   ✅ yes, ❌ no, ➖ needs the live market. Only NIFTY>50d, volume >= 2x and the retest are tested edges.
 - **Entry scorecard** (`entry_card.py`, shown first in /plan): (1) INDEX - NIFTY vs its 50-day (required) and 20-day
   average, 5-day change, NIFTY 5-min momentum; (2) STAGE - AVOID / BASE BUILDING / BREAKOUT WATCH / BREAKOUT ENTRY /

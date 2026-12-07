@@ -216,28 +216,33 @@ def card(kite, sym, token, B, F, live, cfg):
     bv = locals().get("bo_vol")
     musts = [("Trend", bool(F["D"][i])), ("NIFTY>50d", idx_ok),
              ("Above level", px > level if stage != "BASE BUILDING" else False),
+             ("Buy stage", stage in ("BREAKOUT ENTRY", "RETEST ZONE")),
              ("5m trigger", trig if live else None)]
     bonus = [("Vol≥1.5x", None if bv is None else bv >= 1.5), ("Vol≥2x", None if bv is None else bv >= 2),
              ("NIFTY>20d", idx20),
              ("W+D up", up.get("W", False) and up.get("D", False)),
              ("60/15/5m up", (sum(intra) >= 2) if intra else None),
              ("Vol today≥1x", None if pace is None else pace >= 1),
-             ("Risk≤6%", 0 < px - stop <= 0.06 * px), ("Buy stage", stage in ("BREAKOUT ENTRY", "RETEST ZONE"))]
+             ("Risk≤6%", 0 < px - stop <= 0.06 * px)]
     m_ok = sum(1 for _, v in musts if v)
     b_ok = sum(1 for _, v in bonus if v)
     if not all(v for _, v in musts[:3]):
         verdict = "🔴 NO BUY"
-    elif musts[3][1] is None:
-        verdict = "🟡 SETUP OK - check live for the 5m trigger"
+    elif stage in ("BROKE OUT", "EXTENDED"):
+        verdict = f"🟡 WAIT - already ran {gap:+.1f}% past the level; buy only a retest to {level:.2f}-{level * SW.RETEST_BAND:.2f}"
     elif not musts[3][1]:
+        verdict = f"🟡 WAIT - not a buy stage yet ({stage})"
+    elif musts[4][1] is None:
+        verdict = "🟡 SETUP OK - check live for the 5m trigger"
+    elif not musts[4][1]:
         verdict = "🟡 WAIT for the 5m trigger"
-    elif b_ok >= 6:
+    elif b_ok >= 5:
         verdict = "🟢 STRONG BUY setup"
-    elif b_ok >= 4:
+    elif b_ok >= 3:
         verdict = "🟢 BUY setup"
     else:
         verdict = "🟡 WEAK - few extra points"
-    pts = [f"🔢 POINTS: MUST {m_ok}/4 + EXTRA {b_ok}/8 -> {verdict}",
+    pts = [f"🔢 POINTS: MUST {m_ok}/5 + EXTRA {b_ok}/7 -> {verdict}",
            "   MUST:  " + "  ".join(mark(v) + n for n, v in musts),
            "   EXTRA: " + "  ".join(mark(v) + n for n, v in bonus),
            "   (all MUST = entry allowed; EXTRA = strength. Tested edge: NIFTY>50d, Vol≥2x, retest. ➖ = needs live market)"]
