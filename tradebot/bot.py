@@ -23,6 +23,7 @@ Telegram commands (only from chat ids listed in config.json):
   /swingpaper       swing paper trades: open positions with live P&L and stops, closed-trade stats
   /plan RBLBANK ITC simple answer: buy / wait / don't buy, why, buy price, stop-loss, when to sell (live price)
   /plan RBLBANK full  the full scorecard (points, timeframes, levels)
+  /plan RBLBANK 04-12-2026  status as it was at that day's close + what happened next
   /whatsapptest     send a test WhatsApp message (setup: top of notify.py)
   /blockdeals       latest session's NSE block deals (sent every weekday morning at sw_deals_time, 08:30 = yesterday's)
   /blockweek        block deals of the last 7 days, net buy/sell per stock (sent Monday mornings)
@@ -496,16 +497,26 @@ def handle(m, cfg, kite, tg, live):
         syms = [a.upper().replace("NSE:", "").strip(",") for a in args if a.strip(",")]
         full = "FULL" in syms
         syms = [x for x in syms if x != "FULL"]
+        asof = None
+        for x in list(syms):
+            for fmt in ("%d-%m-%Y", "%d/%m/%Y", "%Y-%m-%d", "%d-%m-%y", "%d/%m/%y", "%d.%m.%Y"):
+                try:
+                    asof = dt.datetime.strptime(x, fmt).date()
+                    syms.remove(x)
+                    break
+                except ValueError:
+                    pass
         if not syms:
-            tg.send("Usage: /plan RBLBANK   (or several: /plan RBLBANK ITC FLUOROCHEM; add 'full' for all details)", chat)
+            tg.send("Usage: /plan RBLBANK   (or several: /plan RBLBANK ITC FLUOROCHEM; add 'full' for all details; add a date like 04-12-2026 for a past day)", chat)
         elif not kite.logged_in():
             tg.send("Kite not logged in - send /login first.", chat)
         else:
             log = open(os.path.join(DATA, "swing.log"), "a", encoding="utf-8")
             env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
-            subprocess.Popen([sys.executable, os.path.join(HERE, "stock_swing.py"), "plan"] + syms[:10] + (["FULL"] if full else []), cwd=HERE,
+            subprocess.Popen([sys.executable, os.path.join(HERE, "stock_swing.py"), "plan"] + syms[:10] + (["FULL"] if full else [])
+                             + ([f"DATE={asof.isoformat()}"] if asof else []), cwd=HERE,
                              stdout=log, stderr=log, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=env)
-            tg.send(f"Plan for {', '.join(syms[:10])} coming (under a minute).", chat)
+            tg.send(f"Plan for {', '.join(syms[:10])}" + (f" as on {asof:%d-%m-%Y}" if asof else "") + " coming (under a minute).", chat)
     elif cmd == "/lttest":
         tg.send(run_long_term("test"), chat)
     elif cmd == "/lt":

@@ -527,10 +527,40 @@ def trade_plan(sym, B, F, live=None):
     return "\n".join(lines)
 
 
-def plan_cmd(cfg, kite, syms, full=False):
+def after_date(B, i):
+    """What happened after bar i: price after 5/10/20 sessions, highest and lowest, and the result of the tested rules."""
+    c0 = B[i]["c"]
+    rest = B[i + 1:]
+    if not rest:
+        return ""
+    pct = lambda x: f"{100 * (x / c0 - 1):+.1f}%"
+    parts = [f"after {n} days {pct(B[i + n]['c'])}" for n in (5, 10, 20) if i + n < len(B)]
+    hi = max(rest[:40], key=lambda b: b["h"])
+    lo = min(rest[:40], key=lambda b: b["l"])
+    F = features(B)
+    j, px, why = None, None, None
+    stop = initial_stop(B, i)
+    for jj in range(i + 1, min(i + 41, len(B))):
+        if B[jj]["l"] <= stop:
+            j, px, why = jj, min(B[jj]["o"], stop), "stop-loss"
+            break
+        e = F["f"]["e21"][jj]
+        if jj - i > 5 and e is not None and B[jj]["c"] < e:
+            j, px, why = jj, B[jj]["c"], "close below 21-day avg"
+            break
+    if j is None and i + 40 < len(B):
+        j, px, why = i + 40, B[i + 40]["c"], "40 days"
+    rule = (f"bought at that close and sold by the rules: {pct(px)} on {B[j]['d']} ({why}, {j - i} days)" if j else
+            f"bought at that close: still open by the rules, now {pct(B[-1]['c'])} (stop {stop:.2f})")
+    return ("\U0001f50e WHAT HAPPENED NEXT: " + (", ".join(parts) + " | " if parts else "") + f"latest {B[-1]['c']:.2f} ({pct(B[-1]['c'])}) on {B[-1]['d']}\n"
+            f"   highest {hi['h']:.2f} ({pct(hi['h'])}) on {hi['d']}, lowest {lo['l']:.2f} ({pct(lo['l'])}) on {lo['d']} (next 40 days)\n"
+            f"   {rule}")
+
+
+def plan_cmd(cfg, kite, syms, full=False, asof=None):
     if not TOKENS:
         TOKENS.update({x["tradingsymbol"]: x["instrument_token"] for x in kite.kc.instruments("NSE")})
-    start = dt.date.today() - dt.timedelta(days=int(2.5 * 365.25) + 30)
+    start = min(dt.date.today(), asof or dt.date.today()) - dt.timedelta(days=int(2.5 * 365.25) + 30)
     out = []
     try:
         q = kite.kc.ltp(["NSE:" + s for s in syms if s in TOKENS])
@@ -546,6 +576,14 @@ def plan_cmd(cfg, kite, syms, full=False):
                 out.append(f"{s}: under 300 days of history (new listing) - no plan")
                 continue
             live = (q.get("NSE:" + s) or {}).get("last_price")
+            later = ""
+            if asof:
+                n = len([b for b in B if b["d"] <= asof.isoformat()])
+                if n < 300:
+                    out.append(f"{s}: not enough history before {asof}")
+                    continue
+                later = after_date(B, n - 1)
+                B, live = B[:n], None
             if live and B[-1]["d"] == dt.date.today().isoformat():
                 B = B[:-1]  # today's unfinished bar: plan from yesterday's close + live price
             F = features(B)
@@ -554,9 +592,11 @@ def plan_cmd(cfg, kite, syms, full=False):
                 import entry_card
                 tp = text.split("\n")
                 keep = [ln for ln in tp[1:] if ln.startswith(("SL:", "EXIT:", "\u26a0"))]
-                text = "\n".join([tp[0], entry_card.card(kite, s, int(TOKENS[s]), B, F, live, cfg)] + keep)
+                text = "\n".join([tp[0], entry_card.card(kite, s, int(TOKENS[s]), B, F, live, cfg, asof)] + keep)
                 if not full:
                     text = entry_card.simple(s)
+                if later:
+                    text += "\n" + later
             except Exception as e:
                 text += f"\nScorecard failed ({type(e).__name__}: {e})"
             if cfg.get("sw_deals", True):
@@ -1162,7 +1202,9 @@ def main():
             return
         if mode == "plan":
             args = [x.upper().replace("NSE:", "") for x in sys.argv[2:]]
-            text = plan_cmd(cfg, kite, [x for x in args if x != "FULL"] or ["RBLBANK"], full="FULL" in args)
+            asof = next((dt.date.fromisoformat(x[5:]) for x in args if x.startswith("DATE=")), None)
+            text = plan_cmd(cfg, kite, [x for x in args if x != "FULL" and not x.startswith("DATE=")] or ["RBLBANK"],
+                            full="FULL" in args, asof=asof)
             tg_send(cfg, text)
             safe_print(text)
         elif mode == "test":

@@ -74,7 +74,9 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   the options trigger itself is not yet backtested at scale - run it once and check.
 - **Simple messages**: `/plan RBLBANK` now answers in plain words - BUY NOW / GET READY / WAIT / WATCH / DON'T BUY,
   why, the buy price or zone, stop-loss, when to sell, what to do if you already hold it, quality grade and 5 checks.
-  `/plan RBLBANK full` shows the full scorecard. BUY alerts start with a short headline (stock, price, why, stop-loss,
+  `/plan RBLBANK full` shows the full scorecard. `/plan RBLBANK 04-12-2026` shows the status as it was at that
+  day's close (daily rules only, no live 5-min data) plus WHAT HAPPENED NEXT: price after 5/10/20 days, highest/lowest
+  in the next 40 days, and the result if bought at that close and sold by the tested rules. BUY alerts start with a short headline (stock, price, why, stop-loss,
   grade); the details follow after "---details---".
 - **WhatsApp BUY alerts** (`notify.py`, CallMeBot, free): save +34 644 71 81 99 in contacts, send it on WhatsApp
   "I allow callmebot to send me messages", put the apikey it replies with in config.json (`whatsapp_alerts: true`,

@@ -73,7 +73,7 @@ def levels(B, px):
     return sup, res, max(H[-250:]), rnd
 
 
-def card(kite, sym, token, B, F, live, cfg):
+def card(kite, sym, token, B, F, live, cfg, asof=None):
     i = len(B) - 1
     f = F["f"]
     H = [b["h"] for b in B]
@@ -81,11 +81,15 @@ def card(kite, sym, token, B, F, live, cfg):
     out = []
     # ---------- 1. INDEX ----------
     try:
-        NB = SW.daily(kite, "NIFTY_50_INDEX", SW.NIFTY_TOKEN, dt.date.today() - dt.timedelta(days=200))
+        NB = SW.daily(kite, "NIFTY_50_INDEX", SW.NIFTY_TOKEN, (asof or dt.date.today()) - dt.timedelta(days=200))
+        if asof:
+            NB = [b for b in NB if b["d"] <= asof.isoformat()]
         nc = [b["c"] for b in NB]
         n50, n20 = SW.sma(nc, 50)[-1], SW.sma(nc, 20)[-1]
         nlive = None
         try:
+            if asof:
+                raise ValueError("past date")
             nlive = (kite.kc.ltp(["NSE:NIFTY 50"]).get("NSE:NIFTY 50") or {}).get("last_price")
         except Exception:
             pass
@@ -95,6 +99,8 @@ def card(kite, sym, token, B, F, live, cfg):
         pts = [("NIFTY > 50-day avg (REQUIRED)", idx_ok), ("NIFTY > 20-day avg", nx > n20), ("NIFTY up over 5 days", nx > nc[-6])]
         out.append(f"① INDEX: NIFTY {nx:,.0f} (50d {n50:,.0f}, 20d {n20:,.0f}) " + " ".join(("✓" if ok else "✗") + nm for nm, ok in pts))
         try:
+            if asof:
+                raise ValueError("past date")
             import entry_style
             df = entry_style.intraday5(kite, "NIFTY_50_INDEX", SW.NIFTY_TOKEN, dt.date.today().isoformat())
             if df is not None and len(df) > 80:
@@ -120,6 +126,9 @@ def card(kite, sym, token, B, F, live, cfg):
         elif gap < 0:
             stage = "BELOW LEVEL"
             note = f" - back under the level: buy only after price is back above {level:.2f} (5-min trigger) or a close above it"
+        elif k == i:
+            stage = "BREAKOUT ENTRY"
+            note = " - this is the breakout close itself: the tested buy (at the close, +1.5%/trade)"
         else:
             stage = "RETEST ZONE" if gap <= 1 else "EXTENDED" if gap > 8 else "BROKE OUT"
             note = ""
@@ -146,7 +155,7 @@ def card(kite, sym, token, B, F, live, cfg):
     wH, wL, wC = _resample(B, lambda d: dt.date.fromisoformat(d).isocalendar()[:2])
     tfs = [_tf_line("M", mH, mL, mC), _tf_line("W", wH, wL, wC),
            _tf_line("D", H, [b["l"] for b in B], [b["c"] for b in B])]
-    for name, iv, days in (("60m", "60minute", 60), ("15m", "15minute", 15), ("5m", "5minute", 5)):
+    for name, iv, days in (() if asof else (("60m", "60minute", 60), ("15m", "15minute", 15), ("5m", "5minute", 5))):
         a = _intraday(kite, token, iv, days)
         if a[2]:
             tfs.append(_tf_line(name, *a))
@@ -254,7 +263,7 @@ def card(kite, sym, token, B, F, live, cfg):
            "   EXTRA: " + "  ".join(mark(v) + n for n, v in bonus),
            "   (all MUST = entry allowed; EXTRA = strength. Tested edge: NIFTY>50d, Vol≥2x, retest. ➖ = needs live market)"]
     INFO.clear()
-    INFO.update(px=px, live=live, stage=stage, level=level, gap=gap, stop=stop, e21=e21, idx_ok=idx_ok, trig=trig,
+    INFO.update(asof=asof.isoformat() if asof else None, px=px, live=live, stage=stage, level=level, gap=gap, stop=stop, e21=e21, idx_ok=idx_ok, trig=trig,
                 musts=musts, m_ok=m_ok, b_ok=b_ok, grade=grade[:1], bo_vol=bv,
                 bo_day=B[k]["d"] if k is not None else None,
                 hold_stop=SW.initial_stop(B, k) if k is not None else None,
@@ -275,7 +284,7 @@ def simple(sym):
     px, lv, st, stage, gap = d["px"], d["level"], d["stop"], d["stage"], d["gap"]
     lo, hi = lv, lv * SW.RETEST_BAND
     hold = d.get("hold_stop")
-    L = [f"\U0001f4cc {sym}  {rs(px)}" + ("" if d["live"] else " (last close)")]
+    L = [f"\U0001f4cc {sym}  {rs(px)}" + ("" if d["live"] else f" (close on {d['asof']})" if d.get("asof") else " (last close)")]
     buy_stop = st
     if stage == "AVOID":
         L += ["\U0001f534 DON'T BUY", "Why: the stock is not in an uptrend (price must be above its 50, 150 and 200-day averages)"]
@@ -292,7 +301,8 @@ def simple(sym):
             L += ["\U0001f7e1 GET READY - not yet", f"Why: price {where} the breakout price {rs(lv)}, but the 5-min buy signal has not fired",
                   "\U0001f449 The bot will alert you when it fires (or send /plan again)"]
         else:
-            L += ["\U0001f7e1 CHECK IN MARKET HOURS", f"Why: price {where} the breakout price {rs(lv)}; the buy signal needs the live market"]
+            L += ["\U0001f7e2 BUY ZONE at that close" if d.get("asof") else "\U0001f7e1 CHECK IN MARKET HOURS",
+                  f"Why: price {where} the breakout price {rs(lv)}" + ("" if d.get("asof") else "; the buy signal needs the live market")]
     elif stage in ("BROKE OUT", "EXTENDED"):
         L += ["\U0001f7e1 WAIT - don't buy now", f"Why: it already went {gap:.1f}% above the breakout price {rs(lv)}, so the risk is too big",
               f"\U0001f449 Buy only if it comes back to {rs(lo)} - {rs(hi)}"]
@@ -315,7 +325,7 @@ def simple(sym):
         ref = px if stage in ("BREAKOUT ENTRY", "RETEST ZONE") else lv
         L.append(f"\U0001f6d1 Stop-loss if you buy: {rs(buy_stop)} ({100 * (buy_stop / ref - 1):.1f}%)")
         L.append(f"\U0001f6aa Sell when: stop-loss hit, or after day 5 a daily close below {rs(d['e21'] or 0)} (21-day avg), or after 40 days")
-    if hold and stage != "AVOID":
+    if hold and stage != "AVOID" and d.get("bo_day") != d.get("asof"):
         L.append(f"\U0001f64b Already holding (bought {d['bo_day']})? " + ("Keep it. " if stage not in ("FAILING",) else "")
                  + f"Stop-loss {rs(hold)}")
     if d["grade"]:
@@ -324,5 +334,5 @@ def simple(sym):
     names = {"Trend": "Uptrend", "NIFTY>50d": "Market OK", "Above level": "Above breakout", "Buy stage": "In buy zone",
              "5m trigger": "5-min signal"}
     L.append("Checks: " + "  ".join(("\u2796" if v is None else "\u2705" if v else "\u274c") + names[n] for n, v in d["musts"]))
-    L.append(f"Details: /plan {sym} full")
+    L.append(f"Details: /plan {sym} full" + (f" {dt.date.fromisoformat(d['asof']):%d-%m-%Y}" if d.get("asof") else ""))
     return "\n".join(L)
