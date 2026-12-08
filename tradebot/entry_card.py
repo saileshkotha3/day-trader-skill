@@ -253,4 +253,76 @@ def card(kite, sym, token, B, F, live, cfg):
            "   MUST:  " + "  ".join(mark(v) + n for n, v in musts),
            "   EXTRA: " + "  ".join(mark(v) + n for n, v in bonus),
            "   (all MUST = entry allowed; EXTRA = strength. Tested edge: NIFTY>50d, Vol≥2x, retest. ➖ = needs live market)"]
+    INFO.clear()
+    INFO.update(px=px, live=live, stage=stage, level=level, gap=gap, stop=stop, e21=e21, idx_ok=idx_ok, trig=trig,
+                musts=musts, m_ok=m_ok, b_ok=b_ok, grade=grade[:1], bo_vol=bv,
+                bo_day=B[k]["d"] if k is not None else None,
+                hold_stop=SW.initial_stop(B, k) if k is not None else None,
+                level_stop=max(min(b["l"] for b in B[i - 9:i + 1]), level * 0.92))
     return "\n".join(pts + out)
+
+
+INFO = {}  # key numbers of the last card, for the simple message
+
+
+def rs(x):
+    return f"\u20b9{x:,.2f}"
+
+
+def simple(sym):
+    """Plain-language version of the last card: what to do, why, buy price, stop, when to sell."""
+    d = INFO
+    px, lv, st, stage, gap = d["px"], d["level"], d["stop"], d["stage"], d["gap"]
+    lo, hi = lv, lv * SW.RETEST_BAND
+    hold = d.get("hold_stop")
+    L = [f"\U0001f4cc {sym}  {rs(px)}" + ("" if d["live"] else " (last close)")]
+    buy_stop = st
+    if stage == "AVOID":
+        L += ["\U0001f534 DON'T BUY", "Why: the stock is not in an uptrend (price must be above its 50, 150 and 200-day averages)"]
+        buy_stop = None
+    elif not d["idx_ok"]:
+        L += ["\U0001f534 DON'T BUY (any stock)", "Why: the market is weak - NIFTY is below its 50-day average"]
+        buy_stop = None
+    elif stage in ("BREAKOUT ENTRY", "RETEST ZONE"):
+        where = "just crossed" if stage == "BREAKOUT ENTRY" else "is back near"
+        if d["trig"]:
+            L += ["\U0001f7e2 BUY NOW", f"Why: price {where} the breakout price {rs(lv)} and the 5-min buy signal fired",
+                  f"\U0001f449 Buy around {rs(px)} (not above {rs(lv * 1.02)})"]
+        elif d["live"]:
+            L += ["\U0001f7e1 GET READY - not yet", f"Why: price {where} the breakout price {rs(lv)}, but the 5-min buy signal has not fired",
+                  "\U0001f449 The bot will alert you when it fires (or send /plan again)"]
+        else:
+            L += ["\U0001f7e1 CHECK IN MARKET HOURS", f"Why: price {where} the breakout price {rs(lv)}; the buy signal needs the live market"]
+    elif stage in ("BROKE OUT", "EXTENDED"):
+        L += ["\U0001f7e1 WAIT - don't buy now", f"Why: it already went {gap:.1f}% above the breakout price {rs(lv)}, so the risk is too big",
+              f"\U0001f449 Buy only if it comes back to {rs(lo)} - {rs(hi)}"]
+        buy_stop = d["level_stop"]
+    elif stage == "BELOW LEVEL":
+        L += ["\U0001f7e1 WAIT", f"Why: it fell back below the breakout price {rs(lv)}",
+              f"\U0001f449 Buy only if it goes back above {rs(lv)} and the 5-min signal fires"]
+        buy_stop = d["level_stop"]
+    elif stage == "FAILING":
+        L += ["\U0001f534 DON'T BUY", f"Why: the breakout is failing - price is {-gap:.1f}% below the breakout price {rs(lv)}"]
+        buy_stop = None
+    elif stage == "BREAKOUT WATCH":
+        L += ["\U0001f440 WATCH", f"Why: {-gap:.1f}% below the breakout price {rs(lv)}",
+              f"\U0001f449 Buy only when it crosses {rs(lv)} (best with heavy volume) - the bot will alert you"]
+        buy_stop = d["level_stop"]
+    else:
+        L += ["\u26aa NOT READY", f"Why: {-gap:.1f}% below the breakout price {rs(lv)} - still forming a base"]
+        buy_stop = None
+    if buy_stop:
+        ref = px if stage in ("BREAKOUT ENTRY", "RETEST ZONE") else lv
+        L.append(f"\U0001f6d1 Stop-loss if you buy: {rs(buy_stop)} ({100 * (buy_stop / ref - 1):.1f}%)")
+        L.append(f"\U0001f6aa Sell when: stop-loss hit, or after day 5 a daily close below {rs(d['e21'] or 0)} (21-day avg), or after 40 days")
+    if hold and stage != "AVOID":
+        L.append(f"\U0001f64b Already holding (bought {d['bo_day']})? " + ("Keep it. " if stage not in ("FAILING",) else "")
+                 + f"Stop-loss {rs(hold)}")
+    if d["grade"]:
+        word = {"A": "strong", "B": "OK", "C": "weak"}[d["grade"]]
+        L.append(f"\u2b50 Quality: {d['grade']} ({word} volume {d['bo_vol']:.1f}x normal)")
+    names = {"Trend": "Uptrend", "NIFTY>50d": "Market OK", "Above level": "Above breakout", "Buy stage": "In buy zone",
+             "5m trigger": "5-min signal"}
+    L.append("Checks: " + "  ".join(("\u2796" if v is None else "\u2705" if v else "\u274c") + names[n] for n, v in d["musts"]))
+    L.append(f"Details: /plan {sym} full")
+    return "\n".join(L)

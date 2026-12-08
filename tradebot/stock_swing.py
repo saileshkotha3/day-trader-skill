@@ -527,7 +527,7 @@ def trade_plan(sym, B, F, live=None):
     return "\n".join(lines)
 
 
-def plan_cmd(cfg, kite, syms):
+def plan_cmd(cfg, kite, syms, full=False):
     if not TOKENS:
         TOKENS.update({x["tradingsymbol"]: x["instrument_token"] for x in kite.kc.instruments("NSE")})
     start = dt.date.today() - dt.timedelta(days=int(2.5 * 365.25) + 30)
@@ -555,6 +555,8 @@ def plan_cmd(cfg, kite, syms):
                 tp = text.split("\n")
                 keep = [ln for ln in tp[1:] if ln.startswith(("SL:", "EXIT:", "\u26a0"))]
                 text = "\n".join([tp[0], entry_card.card(kite, s, int(TOKENS[s]), B, F, live, cfg)] + keep)
+                if not full:
+                    text = entry_card.simple(s)
             except Exception as e:
                 text += f"\nScorecard failed ({type(e).__name__}: {e})"
             if cfg.get("sw_deals", True):
@@ -566,7 +568,8 @@ def plan_cmd(cfg, kite, syms):
             out.append(text)
         except Exception as e:
             out.append(f"{s}: plan failed ({e})")
-    return "\n\n".join(out) + "\n\nTested swing rules (2019-2026). Research only - the bot never places orders."
+    return "\n\n".join(out) + ("\n\nTested swing rules (2019-2026). Research only - the bot never places orders." if full
+                                else "\n\nResearch only - the bot never places orders.")
 
 
 def run_test(cfg, kite, years=8):
@@ -1071,7 +1074,12 @@ def early_check(cfg, kite, now_t, today):
         entry, stop = ltp, min(x["stop"], ltp * 0.995)
         stop = max(stop, entry * 0.92)
         grade = "A" if pace >= 2 else "B" if pace >= 1.5 else "C"
-        line = (f"EARLY BREAKOUT {x['stock']} @ {ltp:.2f} (pivot {x['pivot']:.2f}, +{100*(ltp/x['pivot']-1):.1f}%), grade {grade}, "
+        head = (f"\U0001f7e2 BUY ALERT: {x['stock']} at \u20b9{ltp:,.2f}\n"
+                f"Why: crossed its breakout price \u20b9{x['pivot']:,.2f} with the 5-min buy signal\n"
+                f"\U0001f6d1 Stop-loss \u20b9{stop:,.2f} ({100*(stop/entry-1):.1f}%)\n"
+                f"\u2b50 Quality {grade} (volume on pace {pace:.1f}x normal)\n"
+                f"Check first: /plan {x['stock']}  |  Research only - you decide\n---details---\n")
+        line = head + (f"EARLY BREAKOUT {x['stock']} @ {ltp:.2f} (pivot {x['pivot']:.2f}, +{100*(ltp/x['pivot']-1):.1f}%), grade {grade}, "
                 f"volume on pace for {pace:.1f}x normal, RSI {x['rsi']}" + (" W" if x["w"] else "") + (" M" if x["m"] else "")
                 + f". Stop {stop:.2f} ({100*(1-stop/entry):.1f}%)." + (f"\n{how}" if how else ""))
         if x.get("src") == "deal":
@@ -1111,7 +1119,11 @@ def early_check(cfg, kite, now_t, today):
             if stop >= entry:
                 continue
             W.setdefault("retest_alerted", []).append(r["stock"])
-            line = (f"RETEST ENTRY {r['stock']} @ {entry:.2f}: dipped to {low:.2f} (breakout level {r['level']:.2f} from {r['breakout']}), "
+            line = (f"\U0001f7e2 BUY ALERT (pullback): {r['stock']} at \u20b9{entry:,.2f}\n"
+                    f"Why: came back to its breakout price \u20b9{r['level']:,.2f} and turned up (5-min buy signal)\n"
+                    f"\U0001f6d1 Stop-loss \u20b9{stop:,.2f} ({100*(stop/entry-1):.1f}%)\n"
+                    f"Check first: /plan {r['stock']}  |  Research only - you decide\n---details---\n"
+                    f"RETEST ENTRY {r['stock']} @ {entry:.2f}: dipped to {low:.2f} (breakout level {r['level']:.2f} from {r['breakout']}), "
                     f"back above it. Stop {stop:.2f} ({100*(1-stop/entry):.1f}%).\n{how}\n(retest rule tested at the close: +2.1%/trade; "
                     "the intraday options trigger is not backtested)")
             held.add(r["stock"])
@@ -1149,7 +1161,8 @@ def main():
             tg_send(cfg, "Stock swing: Kite not logged in - send /login, then /swing.")
             return
         if mode == "plan":
-            text = plan_cmd(cfg, kite, [x.upper().replace("NSE:", "") for x in sys.argv[2:]] or ["RBLBANK"])
+            args = [x.upper().replace("NSE:", "") for x in sys.argv[2:]]
+            text = plan_cmd(cfg, kite, [x for x in args if x != "FULL"] or ["RBLBANK"], full="FULL" in args)
             tg_send(cfg, text)
             safe_print(text)
         elif mode == "test":

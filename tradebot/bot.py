@@ -21,7 +21,9 @@ Telegram commands (only from chat ids listed in config.json):
   /swingtest        stock swing backtest (8 years, layer by layer), sends the Excel (~5 min)
   /entrytest        options-style entry vs current early-alert entry on 4 years of breakout days (5-min data; 20-40 min first time)
   /swingpaper       swing paper trades: open positions with live P&L and stops, closed-trade stats
-  /plan RBLBANK ITC breakout level, retest buy zone, stop-loss, resistance and exit rules for any stock (live price)
+  /plan RBLBANK ITC simple answer: buy / wait / don't buy, why, buy price, stop-loss, when to sell (live price)
+  /plan RBLBANK full  the full scorecard (points, timeframes, levels)
+  /whatsapptest     send a test WhatsApp message (setup: top of notify.py)
   /blockdeals       latest session's NSE block deals (sent every weekday morning at sw_deals_time, 08:30 = yesterday's)
   /blockweek        block deals of the last 7 days, net buy/sell per stock (sent Monday mornings)
   /dealstudy ALL    every big investor block buy (>= sw_deal_min_cr) - largest sample for the strategy test
@@ -63,6 +65,7 @@ except Exception:  # pragma: no cover
 import strategy as S
 import stock_swing
 import long_term
+import notify
 import regime
 from backtest import backtest, load_cfg, summarize
 from kite_io import Kite, NIFTY_TOKEN
@@ -475,6 +478,10 @@ def handle(m, cfg, kite, tg, live):
                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=env)
         tg.send("Entry style test started: option-strategy entry vs the current early-alert entry on 4 years of breakout days "
                 "(downloads 5-min bars; 20-40 minutes the first time). Results + Excel will arrive here.", chat)
+    elif cmd == "/whatsapptest":
+        err = notify.whatsapp(cfg, "\u2705 TradeBot WhatsApp test - alerts will arrive here.", force=True)
+        tg.send("WhatsApp test sent - check WhatsApp." if not err else "WhatsApp test failed: " + err
+                + "\nSetup: see the top of notify.py (CallMeBot, about 2 minutes).", chat)
     elif cmd == "/swingpaper":
         prices = {}
         try:
@@ -487,14 +494,16 @@ def handle(m, cfg, kite, tg, live):
         tg.send(stock_swing.paper_report(cfg, prices) + ("" if prices else "\n(prices: last close - log in for live prices)"), chat)
     elif cmd == "/plan":
         syms = [a.upper().replace("NSE:", "").strip(",") for a in args if a.strip(",")]
+        full = "FULL" in syms
+        syms = [x for x in syms if x != "FULL"]
         if not syms:
-            tg.send("Usage: /plan RBLBANK   (or several: /plan RBLBANK ITC FLUOROCHEM)", chat)
+            tg.send("Usage: /plan RBLBANK   (or several: /plan RBLBANK ITC FLUOROCHEM; add 'full' for all details)", chat)
         elif not kite.logged_in():
             tg.send("Kite not logged in - send /login first.", chat)
         else:
             log = open(os.path.join(DATA, "swing.log"), "a", encoding="utf-8")
             env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
-            subprocess.Popen([sys.executable, os.path.join(HERE, "stock_swing.py"), "plan"] + syms[:10], cwd=HERE,
+            subprocess.Popen([sys.executable, os.path.join(HERE, "stock_swing.py"), "plan"] + syms[:10] + (["FULL"] if full else []), cwd=HERE,
                              stdout=log, stderr=log, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=env)
             tg.send(f"Plan for {', '.join(syms[:10])} coming (under a minute).", chat)
     elif cmd == "/lttest":
@@ -541,7 +550,7 @@ BUTTONS = {"today": "/today", "start": "/resume", "stop": "/pause", "status": "/
            "login": "/login", "levels": "/levels", "signal": "/signal", "backtest": "/backtest",
            "help": "/help", "menu": "/help", "hours": "/hours", "ok": "/ok", "paper": "/status",
            "swing": "/swing", "swingtest": "/swingtest",
-           "blockdeals": "/blockdeals", "blockweek": "/blockweek", "longterm": "/lt", "swingpaper": "/swingpaper"}
+           "blockdeals": "/blockdeals", "blockweek": "/blockweek", "longterm": "/lt", "swingpaper": "/swingpaper", "whatsapptest": "/whatsapptest"}
 ALIASES = {"/paper": "/status", "/settings": "/config", "/stop": "/pause", "/menu": "/help"}
 
 def run_swing(mode):
@@ -642,6 +651,10 @@ def swing_early(cfg, kite, tg, state):
     try:
         for m in stock_swing.early_check(cfg, kite, n.time(), n.date()):
             tg.send(m)
+            if notify.enabled(cfg):
+                err = notify.whatsapp(cfg, m)
+                if err:
+                    print("WhatsApp:", err)
     except Exception as e:
         print("swing early check failed:", e)
 
@@ -770,6 +783,7 @@ MENU = [
     ("\u26a1 Stock swing EARLY breakout alerts", "sw_early_alerts", [(True, "On"), (False, "Off")]),
     ("\u23f1 Early check every (min)", "sw_early_every", [(5, "5"), (10, "10"), (15, "15"), (30, "30")]),
     ("\U0001f4dd Early alerts also paper-buy", "sw_early_paper", [(True, "On"), (False, "Off")]),
+    ("\U0001f4f1 WhatsApp BUY alerts", "whatsapp_alerts", [(True, "On"), (False, "Off")]),
     ("\U0001f501 Retest buys (2nd chance) paper-buy", "sw_retest_paper", [(True, "On"), (False, "Off")]),
     ("\U0001f4c9 Swing trailing stop (starts once in that much profit)", "sw_trail_pct", [(0, "Off"), (2, "2%"), (3, "3%"), (5, "5%")]),
     ("\U0001f4bc Swing paper: max open positions per book", "sw_max_positions", [(5, "5"), (8, "8"), (10, "10"), (15, "15"), (0, "No limit")]),

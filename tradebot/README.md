@@ -72,7 +72,15 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   retest remains as a fallback). Other styles: `option+volume` (also needs volume on pace for 1.5x) and `volume` (the
   earlier tested rule). **/entrytest** compares them on 4 years of breakout days (5-min bars cached in `data/intraday5`);
   the options trigger itself is not yet backtested at scale - run it once and check.
-- **POINTS line** (top of /plan): MUST 5 (trend 50>150>200, NIFTY > 50-day, price above the breakout level,
+- **Simple messages**: `/plan RBLBANK` now answers in plain words - BUY NOW / GET READY / WAIT / WATCH / DON'T BUY,
+  why, the buy price or zone, stop-loss, when to sell, what to do if you already hold it, quality grade and 5 checks.
+  `/plan RBLBANK full` shows the full scorecard. BUY alerts start with a short headline (stock, price, why, stop-loss,
+  grade); the details follow after "---details---".
+- **WhatsApp BUY alerts** (`notify.py`, CallMeBot, free): save +34 644 71 81 99 in contacts, send it on WhatsApp
+  "I allow callmebot to send me messages", put the apikey it replies with in config.json (`whatsapp_alerts: true`,
+  `whatsapp_phone: "+91..."`, `whatsapp_apikey`), restart, send `/whatsapptest`. Only the short headline of the
+  intraday BUY / pullback-BUY alerts goes to WhatsApp; Telegram keeps everything. Keep config.json private.
+- **POINTS line** (top of /plan full): MUST 5 (trend 50>150>200, NIFTY > 50-day, price above the breakout level,
   buy stage = breakout entry or retest zone (within 1% of the level), 5-min options trigger fired) + EXTRA 7
   (breakout volume >= 1.5x, >= 2x, NIFTY > 20-day, weekly+daily up, 2 of 60/15/5-min up, today's volume on
   pace >= 1x, risk to stop <= 6%). Verdict: a MUST missing -> NO BUY / WAIT (BROKE OUT/EXTENDED: wait for a

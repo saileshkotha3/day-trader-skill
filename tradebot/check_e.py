@@ -24,8 +24,8 @@ os.chdir(HERE)
 # fingerprints of the latest files (07 Dec 2026), line endings ignored
 LATEST = {
     "backtest.py": "b1041c8bca02c434",
-    "bot.py": "f95a85c2bcb2f857",
-    "config.example.json": "5c5447c46576dc94",
+    "bot.py": "77bb3ca7fccd1699",
+    "config.example.json": "3e5a804dc8de3f87",
     "diag.py": "1f7b913c3800fcdf",
     "install_autostart.bat": "d98028ffad3d5ff8",
     "kite_io.py": "a25bca3fc8bbaf80",
@@ -42,8 +42,9 @@ LATEST = {
     "deal_study.py": "f5b9f05130d4610d",
     "long_term.py": "54b84e785c11fe9e",
     "entry_style.py": "8e1ec1a9d4c9115f",
-    "entry_card.py": "2eb54101f4758b15",
-    "stock_swing.py": "39a906c48a9e09c5",
+    "entry_card.py": "ebf9eba4e2074195",
+    "stock_swing.py": "5fcc885101f35d2e",
+    "notify.py": "5dd14fca843c5f9b",
 }
 SECRETS = ("telegram_bot_token", "kite_api_key", "kite_api_secret")
 counts = {"OK": 0, "WARN": 0, "FIX": 0}
@@ -127,6 +128,8 @@ if cfg is not None:
             say("FIX", f"{k} is empty - fill it in config.json (never paste it in chat)")
         else:
             say("OK", f"{k} is filled ({len(v)} characters)")
+    if cfg.get("whatsapp_alerts") and not (cfg.get("whatsapp_phone") and cfg.get("whatsapp_apikey")):
+        say("WARN", "whatsapp_alerts is on but whatsapp_phone / whatsapp_apikey is empty (setup: top of notify.py)")
     ids = [i for i in cfg.get("telegram_chat_ids", []) if i]
     say("OK" if ids else "FIX", f"telegram_chat_ids: {len(ids)} chat id(s)" if ids else "telegram_chat_ids is empty/0")
 
