@@ -151,6 +151,8 @@ def card(kite, sym, token, B, F, live, cfg):
         if a[2]:
             tfs.append(_tf_line(name, *a))
     up = {ln.split()[0]: ln.split()[1] == "UP" for ln in tfs if len(ln.split()) > 1}
+    if live and B[-1]["d"] < dt.date.today().isoformat():
+        tf.append(f"   (M/W/D use closes up to {B[-1]['d']}; today's move to {px:.2f} ({100 * (px / B[-1]['c'] - 1):+.1f}%) counts after today's close)")
     out += tf + ["   " + ln for ln in tfs]
     # ---------- 4. LEVELS ----------
     stop = max(min(b["l"] for b in B[i - 9:i + 1]), px * 0.92)
@@ -159,7 +161,7 @@ def card(kite, sym, token, B, F, live, cfg):
     s50 = f["s50"][i]
     sup_txt = ", ".join(f"{x:.2f}" for x in sup) or "-"
     res_txt = ", ".join(f"{x:.2f}" for x in res) or "none (at new highs)"
-    out.append(f"④ LEVELS: breakout level {level:.2f} | 21-EMA {e21 or 0:.2f} | 50-day {s50 or 0:.2f} | stop (10-day low, max 8%) {stop:.2f}")
+    out.append(f"④ LEVELS: breakout level {level:.2f} | 21-EMA {e21 or 0:.2f} | 50-day {s50 or 0:.2f} | stop if bought now (10-day low, max 8% under {px:.2f}) {stop:.2f}")
     out.append(f"   support (swing lows): {sup_txt} | resistance (swing highs): {res_txt} | 52w high {hi52:.2f} | round {rnd}")
     risk = px - stop
     if res and risk > 0:
@@ -184,7 +186,7 @@ def card(kite, sym, token, B, F, live, cfg):
         except Exception as e:
             trig_txt = f"trigger check failed ({e})"
     src = locals().get("grade_src", "breakout-day volume")
-    grade = "" if bo_vol is None else ((f"A ({src} {bo_vol:.1f}x >= 2x: +2.5%/trade tested)" if bo_vol >= 2 else
+    grade = "" if bo_vol is None or stage == "AVOID" else ((f"A ({src} {bo_vol:.1f}x >= 2x: +2.5%/trade tested)" if bo_vol >= 2 else
                                          f"B ({src} {bo_vol:.1f}x, 1.5-2x)" if bo_vol >= 1.5 else
                                          f"C ({src} {bo_vol:.1f}x under 1.5x: weak, tested +0.9%)"))
     if stage == "AVOID":
