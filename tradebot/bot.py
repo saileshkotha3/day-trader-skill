@@ -32,6 +32,9 @@ Telegram commands (only from chat ids listed in config.json):
   /tipchannels      status of the automatic channel reader (setup: top of channel_reader.py)
   /tipchannel add @name   add a channel for the auto-reader (also: remove @name, list)
   /update           download the latest code from GitHub and restart (keeps config.json and data)
+  /movers           intraday: strongest shares now + BUY above / stop / +1% +2% targets
+  /movers auto on 15   repeat every 15 min (5-30) with only NEW names; /movers auto off
+  /movertest        test the intraday movers rule on ~90 days of 5-min data
   /sectors          sector status: today / 1 week / 1 month / 3 months, vs NIFTY, strong or weak (/sectors today | 1w | 3m)
   /bigmove          today's candidates for a +20-30% move in 3-4 months (leader stocks, ranked)
   /bigtest          test which conditions came before +20-30% moves (NIFTY 500, 7 years; 10-20 min)
@@ -583,6 +586,21 @@ def handle(m, cfg, kite, tg, live):
                 + ("Auto-reader: ready - it restarts with this list within a minute (check /tipchannels)." if ready else
                    "Auto-reader not set up yet (needs a one-time login on the PC - see the top of channel_reader.py). "
                    "Until then FORWARD the channel's posts to me."), chat)
+    elif cmd in ("/movers", "/movertest"):
+        if cmd == "/movers" and args[:1] == ["auto"]:
+            on = (args[1:2] or ["on"])[0].lower() in ("on", "true", "yes", "1")
+            every = next((int(x) for x in args[2:3] if x.isdigit()), int(cfg.get("intraday_every", 15)))
+            tg.send(set_config(cfg, ["intraday_movers", "true" if on else "false"]) + "\n"
+                    + set_config(cfg, ["intraday_every", str(min(30, max(5, every)))]), chat)
+        elif not kite.logged_in():
+            tg.send("Kite not logged in - send /login first.", chat)
+        else:
+            log = open(os.path.join(DATA, "swing.log"), "a", encoding="utf-8")
+            env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+            subprocess.Popen([sys.executable, os.path.join(HERE, "intraday.py"), "test" if cmd == "/movertest" else "now"], cwd=HERE,
+                             stdout=log, stderr=log, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=env)
+            tg.send("Intraday movers test started: ~90 days of 5-min data for liquid NIFTY 500 shares (5-10 min the first time)."
+                    if cmd == "/movertest" else "Intraday movers coming (under a minute).", chat)
     elif cmd in ("/sectors", "/sector"):
         if not kite.logged_in():
             tg.send("Kite not logged in - send /login first.", chat)
@@ -682,7 +700,7 @@ BUTTONS = {"today": "/today", "start": "/resume", "stop": "/pause", "status": "/
            "login": "/login", "levels": "/levels", "signal": "/signal", "backtest": "/backtest",
            "help": "/help", "menu": "/help", "hours": "/hours", "ok": "/ok", "paper": "/status",
            "swing": "/swing", "swingtest": "/swingtest",
-           "blockdeals": "/blockdeals", "blockweek": "/blockweek", "longterm": "/lt", "swingpaper": "/swingpaper", "whatsapptest": "/whatsapptest", "ipotest": "/ipotest", "tips": "/tips", "tipchannels": "/tipchannels", "update": "/update", "bigmove": "/bigmove", "bigtest": "/bigtest", "sectors": "/sectors"}
+           "blockdeals": "/blockdeals", "blockweek": "/blockweek", "longterm": "/lt", "swingpaper": "/swingpaper", "whatsapptest": "/whatsapptest", "ipotest": "/ipotest", "tips": "/tips", "tipchannels": "/tipchannels", "update": "/update", "bigmove": "/bigmove", "bigtest": "/bigtest", "sectors": "/sectors", "movers": "/movers", "movertest": "/movertest"}
 ALIASES = {"/paper": "/status", "/settings": "/config", "/stop": "/pause", "/menu": "/help"}
 
 def run_swing(mode):
@@ -792,6 +810,24 @@ def swing_early(cfg, kite, tg, state):
 
 
 TIP_READER = {}
+
+
+def intraday_auto(cfg, kite, state):
+    """Every intraday_every minutes (09:30-14:30, weekdays) when intraday_movers is on: send NEW intraday movers."""
+    if not cfg.get("intraday_movers"):
+        return
+    n = now()
+    if n.weekday() >= 5 or not (dt.time(9, 30) <= n.time() <= dt.time(14, 30)) or not kite.logged_in():
+        return
+    every = min(30, max(5, int(cfg.get("intraday_every", 15))))
+    slot = (n.date(), (n.hour * 60 + n.minute) // every)
+    if state.get("slot") == slot:
+        return
+    state["slot"] = slot
+    log = open(os.path.join(DATA, "swing.log"), "a", encoding="utf-8")
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+    subprocess.Popen([sys.executable, os.path.join(HERE, "intraday.py"), "auto"], cwd=HERE, stdout=log, stderr=log,
+                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=env)
 
 
 def tips_auto(cfg, kite, state):
@@ -1088,7 +1124,7 @@ def main():
     tg.send("TradeBot started on your computer. Strategy: " + ("Put/Call day" if mode == "regime" else "v6 pattern")
             + ". Paper trading only. Use the buttons below or send /help.", keyboard=True)
     last_err = 0
-    swing_state, swing_early_state, deals_state, lt_state, tips_state = {}, {}, {}, {}, {}
+    swing_state, swing_early_state, deals_state, lt_state, tips_state, intra_state = {}, {}, {}, {}, {}, {}
     while True:
         try:
             for m in tg.updates(timeout=1):
@@ -1109,6 +1145,7 @@ def main():
             deals_auto(cfg, deals_state)
             lt_auto(cfg, kite, tg, lt_state)
             tips_auto(cfg, kite, tips_state)
+            intraday_auto(cfg, kite, intra_state)
         except Exception as e:
             traceback.print_exc()
             if time.time() - last_err > 300:

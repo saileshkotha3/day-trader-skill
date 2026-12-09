@@ -90,6 +90,11 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   pace >= 1.5x (C) +3.46%/trade, 44% win, profit factor 2.22 (764 trades); volume only (A) +2.91%, PF 2.00 (1,155);
   options only (B) +2.11%, PF 1.75 (1,743) - its extra trades without a volume surge averaged only +0.8%. Default is
   now sw_entry_style = option+volume (live alerts and the /plan 5-min check).
+- **Intraday movers** (`intraday.py`): `/movers` = strongest liquid NIFTY 500 shares now (one quote call): up 1.5-6%,
+  above VWAP, top 30% of today's range, volume on pace 2x+, Rs 20 cr+/day; BUY above today's high, stop = higher of
+  VWAP and -1%, targets +1% / +2%, square off 15:15; sector % today. `/movers auto on 15` repeats every 5-30 min
+  (09:30-14:30) with only NEW names (settings intraday_movers, intraday_every; off by default). `/movertest` = the
+  same rule on ~90 days of 5-min data vs a no-filter baseline, 0.08% costs, by check time. Not tested yet.
 - **/sectors** (`sectors.py`): 28 NSE sector indices from Kite - today, 1 week, 1 month, 3 months, 1-month strength vs
   NIFTY, above/below 50- and 200-day avg; STRONG (beats NIFTY by 2%+ in a month and above 50-day) / NEUTRAL / WEAK.
   Sort: /sectors today | 1w | 3m. Every /plan and BUY alert gets a line "Sector: Auto STRONG (1M +3.2% vs NIFTY ...)"

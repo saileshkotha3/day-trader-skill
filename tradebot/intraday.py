@@ -1,0 +1,269 @@
+#!/usr/bin/env python3
+"""INTRADAY MOVERS: the strongest NIFTY 500 shares right now + an entry level for a 1-2% intraday move.
+
+  /movers            -> now: top shares (one Kite quote call for all 500), with sector, entry / stop / targets
+  /movers auto on    -> repeat every intraday_every minutes (5-15) in market hours, sending only NEW names
+  /movertest         -> backtest the same rule on ~90 days of 5-min data (PC, 5-10 min) - does 1-2% work after costs?
+
+MOVER (all must pass, at the moment of the check):
+  up >= +1.5% and <= +6% vs yesterday's close | price above VWAP (today's average price) | in the top 30% of
+  today's range | volume on pace for >= 2x its 20-day average | average traded value >= Rs 20 cr/day
+ENTRY: buy only if price breaks today's high (+0.1%) within the next 30 minutes - no chasing an old move.
+STOP:  the higher of VWAP and 1% under the entry. TARGETS: +1% and +2%. Square off by 15:15.
+Costs used in the test: 0.08% per round trip (MIS). Research only - the bot never places orders.
+"""
+import datetime as dt
+import json
+import os
+import statistics as st
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import stock_swing as S  # noqa: E402
+
+COST = 0.08
+M5 = os.path.join(S.DATA, "m5_cache")
+AVGV = os.path.join(S.DATA, "intraday_avgvol.json")
+SEEN = os.path.join(S.DATA, "intraday_seen.json")
+RULE = dict(min_up=1.5, max_up=6.0, range_pos=0.7, vol_pace=2.0, min_value_cr=20)
+
+
+def avg_volumes(kite, cfg):
+    """{sym: (token, 20-day avg volume, 20-day avg value Rs)} from the daily cache - refreshed once a day."""
+    try:
+        c = json.load(open(AVGV))
+        if c.get("day") == dt.date.today().isoformat():
+            return c["v"]
+    except (OSError, ValueError):
+        pass
+    out = {}
+    start = dt.date.today() - dt.timedelta(days=60)
+    for s, tok in S.universe(kite, cfg):
+        try:
+            B = S.daily(kite, s, tok, start)
+        except Exception:
+            continue
+        B = [b for b in B if b["d"] < dt.date.today().isoformat()][-20:]
+        if len(B) >= 10:
+            out[s] = (tok, sum(b["v"] for b in B) / len(B), sum(b["v"] * b["c"] for b in B) / len(B))
+    json.dump(dict(day=dt.date.today().isoformat(), v=out), open(AVGV, "w"))
+    return out
+
+
+def movers_now(kite, cfg, now=None):
+    now = now or dt.datetime.now()
+    av = avg_volumes(kite, cfg)
+    syms = [s for s, (_, _, val) in av.items() if val >= RULE["min_value_cr"] * 1e7]
+    q = {}
+    for k in range(0, len(syms), 450):
+        try:
+            q.update(kite.kc.quote(["NSE:" + s for s in syms[k:k + 450]]))
+        except Exception as e:
+            print("quote failed:", e)
+    frac = max(S.vol_fraction(now.time()), 0.05)
+    rows = []
+    for s in syms:
+        d = q.get("NSE:" + s) or {}
+        ltp, o = d.get("last_price"), d.get("ohlc") or {}
+        prev, hi, lo, vwap, vol = o.get("close"), o.get("high"), o.get("low"), d.get("average_price"), d.get("volume") or 0
+        if not (ltp and prev and hi and lo and vwap):
+            continue
+        up = 100 * (ltp / prev - 1)
+        pos = (ltp - lo) / (hi - lo) if hi > lo else 0
+        pace = vol / frac / (av[s][1] or 1e18)
+        if RULE["min_up"] <= up <= RULE["max_up"] and ltp > vwap and pos >= RULE["range_pos"] and pace >= RULE["vol_pace"]:
+            entry = round(hi * 1.001, 2)
+            stop = round(max(vwap, entry * 0.99), 2)
+            rows.append(dict(s=s, ltp=ltp, up=up, pace=pace, vwap=vwap, hi=hi, entry=entry, stop=stop,
+                             t1=round(entry * 1.01, 2), t2=round(entry * 1.02, 2), score=pace * up))
+    rows.sort(key=lambda r: -r["score"])
+    return rows
+
+
+def movers_text(kite, cfg, rows, only_new=False):
+    sec = {}
+    try:
+        import sectors
+        im = sectors.industry_map()
+        st_ = {r["label"]: r for r in sectors.status(kite, max_age_min=10)}
+        for r in rows:
+            lab = im.get(r["s"])
+            if lab and lab in st_:
+                sec[r["s"]] = f"{lab} {st_[lab]['d1']:+.1f}%"
+    except Exception as e:
+        print("sector info:", e)
+    seen = set()
+    if only_new:
+        try:
+            c = json.load(open(SEEN))
+            seen = set(c["s"]) if c.get("day") == dt.date.today().isoformat() else set()
+        except (OSError, ValueError):
+            pass
+        rows = [r for r in rows if r["s"] not in seen]
+        json.dump(dict(day=dt.date.today().isoformat(), s=sorted(seen | {r["s"] for r in rows[:10]})), open(SEEN, "w"))
+        if not rows:
+            return ""
+    out = [f"⚡ INTRADAY MOVERS {dt.datetime.now():%H:%M} - {len(rows)} shares: up 1.5-6%, above VWAP, near today's high, "
+           "volume on pace 2x+"]
+    for n, r in enumerate(rows[:10], 1):
+        out.append(f"{n}. {r['s']} {r['ltp']:,.2f} ({r['up']:+.1f}%, vol {r['pace']:.1f}x)" + (f" | sector {sec[r['s']]}" if r["s"] in sec else "")
+                   + f"\n   BUY above {r['entry']:,.2f} (today's high) | stop {r['stop']:,.2f} ({100 * (r['stop'] / r['entry'] - 1):+.1f}%)"
+                   f" | targets {r['t1']:,.2f} (+1%) / {r['t2']:,.2f} (+2%) | square off by 15:15")
+    if not rows:
+        out.append("none right now")
+    out.append("Intraday (MIS) - fast, risky. Only if the price breaks the BUY level in the next 30 min. Test: /movertest. "
+               "Research only - the bot never places orders.")
+    return "\n".join(out)
+
+
+# ---------------- backtest ----------------
+def m5(kite, sym, tok, days=95):
+    """~95 days of 5-min bars, cached (refreshed once a day)."""
+    os.makedirs(M5, exist_ok=True)
+    p = os.path.join(M5, sym.replace("&", "_") + ".json")
+    try:
+        c = json.load(open(p))
+        if c.get("day") == dt.date.today().isoformat():
+            return c["b"]
+    except (OSError, ValueError):
+        pass
+    to = dt.datetime.now()
+    rows = kite.kc.historical_data(tok, to - dt.timedelta(days=days), to, "5minute")
+    b = [(str(r["date"])[:16].replace("T", " "), r["open"], r["high"], r["low"], r["close"], r["volume"]) for r in rows]
+    json.dump(dict(day=dt.date.today().isoformat(), b=b), open(p, "w"))
+    time.sleep(0.35)
+    return b
+
+
+CHECKS = ("10:00", "10:30", "11:00", "11:30", "12:00", "13:00")
+EXITS = [("target +1% / stop VWAP or -1%", 1.0, None), ("target +1.5% / stop VWAP or -1%", 1.5, None),
+         ("target +2% / stop VWAP or -1%", 2.0, None), ("target +1% / stop -0.5%", 1.0, 0.5),
+         ("no target, stop VWAP or -1%, sell 15:15", None, None)]
+
+
+def day_trades(bars, prev_close, avgv, filt=True):
+    """bars: one day's 5-min (t, o, h, l, c, v). Returns list of (check_time, {exit_name: ret%})."""
+    out, done = [], False
+    cum_pv = cum_v = 0.0
+    hi, lo = -1e18, 1e18
+    for k, (t, o, h, l, c, v) in enumerate(bars):
+        cum_pv += (h + l + c) / 3 * v
+        cum_v += v
+        hi, lo = max(hi, h), min(lo, l)
+        hm = t[11:16]
+        end = (dt.datetime.strptime(hm, "%H:%M") + dt.timedelta(minutes=5)).strftime("%H:%M")  # bar close time
+        if done or end not in CHECKS:
+            continue
+        vwap = cum_pv / cum_v if cum_v else c
+        up = 100 * (c / prev_close - 1)
+        pos = (c - lo) / (hi - lo) if hi > lo else 0
+        pace = cum_v / max(S.vol_fraction(dt.time(int(end[:2]), int(end[3:]))), 0.05) / (avgv or 1e18)
+        if filt and not (RULE["min_up"] <= up <= RULE["max_up"] and c > vwap and pos >= RULE["range_pos"] and pace >= RULE["vol_pace"]):
+            continue
+        entry_lvl = hi * 1.001
+        j = next((x for x in range(k + 1, min(k + 7, len(bars))) if bars[x][2] >= entry_lvl), None)
+        if j is None:
+            continue
+        entry = max(bars[j][1], entry_lvl)
+        done = True
+        res = {}
+        for name, tgt, stp in EXITS:
+            stop = entry * (1 - stp / 100) if stp else max(vwap, entry * 0.99)
+            px = None
+            for x in range(j, len(bars)):
+                tt, oo, hh, ll, cc, _ = bars[x]
+                if ll <= stop and (x > j or cc < entry):  # entry bar: stop only if it also closed below the entry (cautious)
+                    px = min(oo, stop)
+                    break
+                if tgt and hh >= entry * (1 + tgt / 100) and not (x == j and oo < entry):
+                    px = entry * (1 + tgt / 100)
+                    break
+                if tt[11:16] >= "15:10":
+                    px = cc
+                    break
+            if px is None:
+                px = bars[-1][4]
+            res[name] = 100 * (px / entry - 1) - COST
+        out.append((end, res))
+    return out
+
+
+def run_test(cfg, kite):
+    av = avg_volumes(kite, cfg)
+    syms = [(s, tok) for s, (tok, _, val) in av.items() if val >= RULE["min_value_cr"] * 1e7]
+    res = {n: [] for n, _, _ in EXITS}
+    base = {n: [] for n, _, _ in EXITS}
+    by_time, by_day = {}, {}
+    for n, (s, tok) in enumerate(syms, 1):
+        try:
+            bars = m5(kite, s, tok)
+        except Exception as e:
+            print("skip", s, e)
+            continue
+        days = {}
+        for b in bars:
+            days.setdefault(b[0][:10], []).append(b)
+        keys = sorted(days)
+        vols = [sum(x[5] for x in days[k]) for k in keys]
+        for i in range(21, len(keys)):
+            d = days[keys[i]]
+            if len(d) < 60:
+                continue
+            prev_close, avgv = days[keys[i - 1]][-1][4], sum(vols[i - 20:i]) / 20
+            for when, r in day_trades(d, prev_close, avgv):
+                for name, v in r.items():
+                    res[name].append(v)
+                by_time.setdefault(when, []).append(r[EXITS[0][0]])
+                by_day.setdefault(keys[i], []).append(r[EXITS[0][0]])
+            for when, r in day_trades(d, prev_close, avgv, filt=False):
+                for name, v in r.items():
+                    base[name].append(v)
+        if n % 50 == 0:
+            print(f"  {n}/{len(syms)}")
+    line = lambda name, R: (f"{name[:42]:42s} n={len(R):5d} win {100 * sum(x > 0 for x in R) / len(R):3.0f}% avg {st.mean(R):+.3f}% "
+                            f"total {sum(R):+7.0f}%" if R else f"{name}: no trades")
+    out = [f"⚡ INTRADAY MOVERS TEST - {len(syms)} liquid NIFTY 500 shares, last ~{len(by_day)} trading days of 5-min data",
+           f"MOVER rule at {', '.join(CHECKS)}: up 1.5-6%, above VWAP, top 30% of the day's range, volume pace 2x+; buy on a",
+           "break of today's high within 30 min; 0.08% costs; stop checked before target in the same bar (cautious).", "",
+           "MOVERS:"] + [line(n_, R) for n_, R in res.items()] + \
+          ["", "BASELINE (same entry - break of the day's high - on ANY liquid share, no mover filter):"] + \
+          [line(n_, R) for n_, R in base.items()] + ["", "By check time (target +1% / stop VWAP or -1%):"] + \
+          [f"  {t}  n={len(v):4d} avg {st.mean(v):+.3f}% win {100 * sum(x > 0 for x in v) / len(v):.0f}%" for t, v in sorted(by_time.items())]
+    good = sum(1 for v in by_day.values() if st.mean(v) > 0)
+    out += [f"Days with a positive average: {good}/{len(by_day)}",
+            "", "Read: avg is per trade after costs. Below +0.10% is not worth the risk and effort. Research only - no orders."]
+    return "\n".join(out)
+
+
+def main():
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+    mode = sys.argv[1] if len(sys.argv) > 1 else "now"
+    cfg = S.load_cfg()
+    kite = S.Kite(cfg)
+    if not kite.logged_in():
+        S.tg_send(cfg, "Intraday movers: Kite not logged in - send /login first.")
+        return
+    try:
+        if mode == "test":
+            text = run_test(cfg, kite)
+        else:
+            text = movers_text(kite, cfg, movers_now(kite, cfg), only_new=(mode == "auto"))
+        if text:
+            S.tg_send(cfg, text)
+            if mode == "auto" and cfg.get("whatsapp_alerts"):
+                import notify
+                notify.whatsapp(cfg, text.split("\n")[0] + "\n" + "\n".join(x for x in text.split("\n")[1:7] if x[:1].isdigit()))
+        print(text)
+    except Exception as e:
+        print("intraday failed:", e)
+        S.tg_send(cfg, f"Intraday movers {mode} failed: {type(e).__name__}: {e}")
+
+
+if __name__ == "__main__":
+    main()

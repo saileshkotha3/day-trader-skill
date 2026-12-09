@@ -77,6 +77,8 @@
   "sw_trend_rule": "200",
   "sw_company": true,
   "sw_bigmove": true,
+  "intraday_movers": false,
+  "intraday_every": 15,
   "sw_bigmove_paper": true,
   "tip_reader": false,
   "tip_channels": [],
