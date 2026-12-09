@@ -94,7 +94,11 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   above VWAP, top 30% of today's range, volume on pace 2x+, Rs 20 cr+/day; BUY above today's high, stop = higher of
   VWAP and -1%, targets +1% / +2%, square off 15:15; sector % today. `/movers auto on 15` repeats every 5-30 min
   (09:30-14:30) with only NEW names (settings intraday_movers, intraday_every; off by default). `/movertest` = the
-  same rule on ~90 days of 5-min data vs a no-filter baseline, 0.08% costs, by check time. Not tested yet.
+  same rule on ~90 days of 5-min data vs a no-filter baseline, 0.08% costs, by check time.
+  RESULT (436 shares, 41 days, 427 trades): hold to 15:15 with stop VWAP/-1% +0.114%/trade (43% win), +2% target
+  +0.077%, +1.5% +0.038%, +1% target -0.020%, +1%/-0.5% -0.119%; baseline (no mover filter) -0.06% to -0.13% for every
+  exit; 19/41 days positive. The filter helps, but the edge is thin: watch / paper only. /movers now shows
+  "no fixed target: hold to 15:15" (tested best).
 - **/sectors** (`sectors.py`): 28 NSE sector indices from Kite - today, 1 week, 1 month, 3 months, 1-month strength vs
   NIFTY, above/below 50- and 200-day avg; STRONG (beats NIFTY by 2%+ in a month and above 50-day) / NEUTRAL / WEAK.
   Sort: /sectors today | 1w | 3m. Every /plan and BUY alert gets a line "Sector: Auto STRONG (1M +3.2% vs NIFTY ...)"

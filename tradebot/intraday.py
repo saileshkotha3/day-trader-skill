@@ -110,11 +110,12 @@ def movers_text(kite, cfg, rows, only_new=False):
     for n, r in enumerate(rows[:10], 1):
         out.append(f"{n}. {r['s']} {r['ltp']:,.2f} ({r['up']:+.1f}%, vol {r['pace']:.1f}x)" + (f" | sector {sec[r['s']]}" if r["s"] in sec else "")
                    + f"\n   BUY above {r['entry']:,.2f} (today's high) | stop {r['stop']:,.2f} ({100 * (r['stop'] / r['entry'] - 1):+.1f}%)"
-                   f" | targets {r['t1']:,.2f} (+1%) / {r['t2']:,.2f} (+2%) | square off by 15:15")
+                   f" | no fixed target: hold to 15:15 (tested best), or book at {r['t2']:,.2f} (+2%)")
     if not rows:
         out.append("none right now")
-    out.append("Intraday (MIS) - fast, risky. Only if the price breaks the BUY level in the next 30 min. Test: /movertest. "
-               "Research only - the bot never places orders.")
+    out.append("Test (436 shares, 41 days): hold to 15:15 +0.11%/trade after costs, +2% target +0.08%, +1% target -0.02%;"
+               " only 19/41 days positive - WEAK edge, watch or paper only. Only if the price breaks the BUY level in the next"
+               " 30 min. Research only - the bot never places orders.")
     return "\n".join(out)
 
 

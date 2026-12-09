@@ -44,7 +44,7 @@ LATEST = {
     "entry_style.py": "cf8ea01b90bcb319",
     "entry_card.py": "4cf7fc0cfdba9060",
     "self_update.bat": "570f641c124a1dd6",
-    "intraday.py": "2a5e912d82f03bde",
+    "intraday.py": "d52daf07ec3b9dcc",
     "sectors.py": "5c9c6936a517d649",
     "bigmove.py": "a86c9600d0fa0d5a",
     "tips.py": "e7f337e0faa10265",
