@@ -24,8 +24,8 @@ os.chdir(HERE)
 # fingerprints of the latest files (07 Dec 2026), line endings ignored
 LATEST = {
     "backtest.py": "b1041c8bca02c434",
-    "bot.py": "0c0f06686eb5977a",
-    "config.example.json": "7b137f634a71e626",
+    "bot.py": "549eaec6a0b5ee1c",
+    "config.example.json": "0cdea6f34c5adebb",
     "diag.py": "1f7b913c3800fcdf",
     "install_autostart.bat": "d98028ffad3d5ff8",
     "kite_io.py": "a25bca3fc8bbaf80",
@@ -41,14 +41,14 @@ LATEST = {
     "swing_deals.py": "f74a7a7a28dcacb3",
     "deal_study.py": "f5b9f05130d4610d",
     "long_term.py": "54b84e785c11fe9e",
-    "entry_style.py": "8e1ec1a9d4c9115f",
-    "entry_card.py": "b977fd7bd684f445",
+    "entry_style.py": "cf8ea01b90bcb319",
+    "entry_card.py": "4cf7fc0cfdba9060",
     "self_update.bat": "570f641c124a1dd6",
     "tips.py": "b3531d1ac7dabef6",
     "channel_reader.py": "8316541b3907dfd2",
     "ipo_test.py": "e4f23a9dfd6b1afc",
     "fund.py": "ee2c64f38fab57d2",
-    "stock_swing.py": "f62ea982eb7ed873",
+    "stock_swing.py": "4a4d8399eb94250c",
     "notify.py": "5dd14fca843c5f9b",
 }
 SECRETS = ("telegram_bot_token", "kite_api_key", "kite_api_secret")

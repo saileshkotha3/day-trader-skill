@@ -86,6 +86,10 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   first close / high / low since listing, price vs 20/50/100-day avg, 20-day breakout level and volume, an
   "IPO base breakout" note when price is above its highest price since listing, a 10-day-low stop idea, company
   check and pattern; with a date also WHAT HAPPENED NEXT. Info only: the tested rules need 300+ days.
+- **Entry test result (/entrytest, 2022-2026, 391 NIFTY 500 stocks, ~2,850 breakout days)**: options rules + volume on
+  pace >= 1.5x (C) +3.46%/trade, 44% win, profit factor 2.22 (764 trades); volume only (A) +2.91%, PF 2.00 (1,155);
+  options only (B) +2.11%, PF 1.75 (1,743) - its extra trades without a volume surge averaged only +0.8%. Default is
+  now sw_entry_style = option+volume (live alerts and the /plan 5-min check).
 - **/update** (`self_update.bat`): from Telegram, the bot downloads the latest code of this branch from GitHub
   (needs Git on the PC, as update_from_github.bat), keeps config.json and data\, runs the self-check, restarts and
   reports "Updated to: <version>" plus any FIX lines. If nothing arrives in 5 minutes run update_from_github.bat.

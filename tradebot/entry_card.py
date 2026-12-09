@@ -187,7 +187,7 @@ def card(kite, sym, token, B, F, live, cfg, asof=None):
             frac = max(SW.vol_fraction(t.time()), 0.05)
             q = kite.kc.quote(["NSE:" + sym]).get("NSE:" + sym) or {}
             pace = (q.get("volume") or 0) / frac / v50
-            r = entry_style.live_entry(kite, sym, token, t.date(), t.time(), level, v50, dict(cfg, sw_entry_style="option"))
+            r = entry_style.live_entry(kite, sym, token, t.date(), t.time(), level, v50, dict(cfg, sw_entry_style=cfg.get("sw_entry_style", "option+volume")))
             trig = bool(r)
             trig_txt = f"options trigger {'FIRED' if r else 'not yet'} (price must be above {level:.2f}), today's volume on pace {pace:.1f}x"
             grade_src = "breakout-day volume" if bo_vol is not None else "today's volume on pace"

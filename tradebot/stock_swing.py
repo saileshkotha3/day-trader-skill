@@ -29,9 +29,10 @@ DEALS  : (sw_deals, on) NSE BLOCK deals (bulk too if sw_deal_kinds is "all") of 
          buying >= sw_deal_min_cr (Rs 25 cr) in the last 10 days gets the full indicator panel (Daily/Weekly/Monthly trend,
          VCP, RSI, ADX/DI, MACD, StochRSI, volume, price vs deal price); those with Daily trend + RSI > 55 join the EARLY
          WATCH (marked "deal"). Not backtested at scale (a Nov 2025-Nov 2026 sample of 21 big buys hit +10% about half the time).
-ENTRY  : sw_entry_style chooses the live early-alert trigger: "option" (default from Dec 2026, your choice: the NIFTY options entry rules on the stock's 5-min chart: 4 of 6 checks + StochRSI 40-80, then a break
+ENTRY  : sw_entry_style chooses the live early-alert trigger: "option+volume" (default from 09 Dec 2026 after /entrytest: +3.46%/trade,
+         PF 2.22), "option" (the NIFTY options entry rules on the stock's 5-min chart: 4 of 6 checks + StochRSI 40-80, then a break
          of the previous 5-min high, above the pivot), "volume" (the earlier tested rule: pivot cross + volume on pace 1.5x)
-         or "option+volume" (both). With an options style the bot checks every 5 min and also takes RETEST entries
+         or "option+volume" (both: tested best). With an options style the bot checks every 5 min and also takes RETEST entries
          intraday: a breakout of the last 5 sessions that dips to within 1% of its level and triggers the options rule. /entrytest compares them (entry_style.py).
 RETEST : (sw_retest_paper, on) second-chance entry: within 5 sessions of a breakout + VCP + Daily, a day that dips to within
          1% of the breakout level and CLOSES back above it -> paper buy at the close, normal stop. 2019-2026: +2.1%/trade,
@@ -1065,7 +1066,7 @@ def run_scan(cfg, kite):
             "Paper actions:\n" + ("\n".join(msgs) if msgs else "none")
             + f"\n\nOpen swing paper positions: {len(opens)}\n" + ("\n".join(opens) if opens else "none")
             + (f"\n\nClosed swing paper trades: {len(tot)}, total Rs {sum(tot):+,.0f}" if tot else ""))
-    seg1 = (f"\u2460 BREAKOUT WATCHING - EARLY WATCH for next session ({len(tomorrow)}) - live check every {5 if cfg.get('sw_entry_style', 'option') != 'volume' else cfg.get('sw_early_every', 15)} min, 09:30-15:15"
+    seg1 = (f"\u2460 BREAKOUT WATCHING - EARLY WATCH for next session ({len(tomorrow)}) - live check every {5 if cfg.get('sw_entry_style', 'option+volume') != 'volume' else cfg.get('sw_early_every', 15)} min, 09:30-15:15"
             + ("" if market_ok else "\nPAUSED: NIFTY below its 50-day avg (no alerts)") + "\n"
             + ("\n\n".join(
                 f"{n}. {x['stock']}  buy above {x['pivot']:.2f} ({100*(x['pivot']/x['close']-1):+.1f}%) on volume surge | stop {x['stop']:.2f} "
@@ -1194,7 +1195,7 @@ def early_check(cfg, kite, now_t, today):
         return []
     q = kite.kc.quote(["NSE:" + x["stock"] for x in todo]) if todo else {}
     frac = max(vol_fraction(now_t), 0.05)
-    style = cfg.get("sw_entry_style", "option")
+    style = cfg.get("sw_entry_style", "option+volume")
     if style != "volume" and not TOKENS and any(not x.get("token") for x in todo):
         TOKENS.update({i["tradingsymbol"]: i["instrument_token"] for i in kite.kc.instruments("NSE")})
     L = load_ledger()

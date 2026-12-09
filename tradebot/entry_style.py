@@ -237,7 +237,7 @@ def live_entry(kite, sym, token, today, now_t, pivot, v50, cfg):
     if len(df) < 80:
         return None
     sig = signals(df, cfg)
-    style = cfg.get("sw_entry_style", "option")
+    style = cfg.get("sw_entry_style", "option+volume")
     last = cfg.get("sw_entry_last", "15:00")
     ltp = (kite.kc.ltp(["NSE:" + sym]).get("NSE:" + sym) or {}).get("last_price", 0)
     hit = find_entry(sig, today.isoformat(), pivot, v50, style, cfg, last)
