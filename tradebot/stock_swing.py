@@ -168,7 +168,7 @@ def features(B):
     w_rsi, (w_adx, w_pdi, w_mdi), w_s30 = rsi(wC), adx(wH, wL, wC), sma(wC, 30)
     m_rsi, m_s10 = rsi(mC), sma(mC, 10)
     wpos, mpos = {k: i for i, k in enumerate(wK)}, {k: i for i, k in enumerate(mK)}
-    M, W, D, VC, E = [False] * n, [False] * n, [False] * n, [False] * n, [False] * n
+    M, W, D, VC, E, DS = [False] * n, [False] * n, [False] * n, [False] * n, [False] * n, [False] * n
     tv = sma([b["c"] * b["v"] for b in B], 50)  # 50-day average traded value (Rs)
     rng = lambda a, b: (max(H[a:b]) - min(L[a:b])) / max(H[a:b])
     for i, b in enumerate(B):
@@ -182,12 +182,14 @@ def features(B):
             continue
         s50, s150, s200 = f["s50"][i], f["s150"][i], f["s200"][i]
         hi52, lo52 = max(H[i - 251:i + 1]), min(L[i - 251:i + 1])
-        D[i] = (None not in (s50, s150, s200, f["s200"][i - 20], f["rsi"][i]) and C[i] > s50 > s150 > s200
-                and s200 > f["s200"][i - 20] and C[i] >= 0.75 * hi52 and C[i] >= 1.3 * lo52 and f["rsi"][i] > 50)
+        DS[i] = (None not in (s50, s150, s200, f["s200"][i - 20], f["rsi"][i]) and C[i] > s50 > s150 > s200
+                 and s200 > f["s200"][i - 20] and C[i] >= 0.75 * hi52 and C[i] >= 1.3 * lo52 and f["rsi"][i] > 50)
+        D[i] = DS[i] if TREND["rule"] == "strict" else (None not in (s200, f["s200"][i - 20]) and C[i] > s200
+                                                         and s200 > f["s200"][i - 20])
         VC[i] = (rng(i - 40, i - 20) > rng(i - 20, i - 10) > rng(i - 10, i) and rng(i - 10, i) <= 0.10
                  and f["v10"][i - 1] is not None and f["v10"][i - 1] < f["v50"][i - 1])
         E[i] = f["v50"][i] is not None and C[i] > max(H[i - 20:i]) and V[i] >= 1.5 * f["v50"][i]
-    return dict(f=f, M=M, W=W, D=D, V=VC, E=E, rng=rng, tv=tv)
+    return dict(f=f, M=M, W=W, D=D, DS=DS, V=VC, E=E, rng=rng, tv=tv)
 
 
 def macd_hist(c):
@@ -227,7 +229,7 @@ def panel(B, F, deal=None):
     k, d = stoch_rsi(c)
     v = (f["v10"][i] / f["v50"][i]) if f["v50"][i] else 0
     pivot = max(b["h"] for b in B[i - 19:i + 1])
-    chk = [("Daily trend", F["D"][i], "50>150>200 DMA"),
+    chk = [("Daily trend", F["D"][i], trend_txt()),
            ("Weekly", F["W"][i], ""), ("Monthly", F["M"][i], ""),
            ("VCP", early_vcp(B, F, i), ""),
            ("RSI>55", (f["rsi"][i] or 0) > 55, f"RSI {f['rsi'][i] or 0:.0f}"),
@@ -239,6 +241,18 @@ def panel(B, F, deal=None):
         chk.append(("Above deal price", c[i] >= deal["buy_px"], f"{100*(c[i]/deal['buy_px']-1):+.1f}% vs {deal['buy_px']:.2f}"))
     score = sum(1 for _, ok, _ in chk if ok)
     return chk, score, pivot
+
+
+TREND = {"rule": "200"}  # "200": price above a rising 200-day avg (default) | "strict": price > 50 > 150 > 200-day avg
+
+
+def set_trend(cfg):
+    TREND["rule"] = "strict" if str(cfg.get("sw_trend_rule", "200")).lower() == "strict" else "200"
+
+
+def trend_txt():
+    return ("price > 50 > 150 > 200-day avg, 200-day rising, near the 52-week high" if TREND["rule"] == "strict"
+            else "price above a rising 200-day avg")
 
 
 def initial_stop(B, i):
@@ -488,7 +502,7 @@ def trade_plan(sym, B, F, live=None):
     k = next((k for k in range(i, max(i - RETEST_DAYS, 260) - 1, -1) if F["E"][k]), None)
     hi52 = max(H[i - 249:i + 1])
     lines = [f"\U0001f3af PLAN {sym} {px:.2f}" + (" (live)" if live else f" (close {B[i]['d']})")
-             + f" | RSI {f['rsi'][i] or 0:.0f} | trend {'OK' if F['D'][i] else 'NOT OK'} (50>150>200 DMA)"
+             + f" | RSI {f['rsi'][i] or 0:.0f} | trend {'OK' if F['D'][i] else 'NOT OK'} ({trend_txt()})" + (" | strong trend" if F["DS"][i] else "")
              + (" | VCP" if early_vcp(B, F, i) else "")]
     if k is None:
         level = max(H[i - 19:i + 1])
@@ -523,7 +537,7 @@ def trade_plan(sym, B, F, live=None):
                  + "; partial profit there is your choice (not tested)")
     lines.append(f"EXIT: SL hit / after day 5 a close below the 21-day EMA ({f['e21'][i] or 0:.2f} now) / 40 trading days")
     if not F["D"][i]:
-        lines.append("⚠️ Daily trend not OK: the tested rules only buy stocks with price > 50 > 150 > 200-day avg")
+        lines.append(f"⚠️ Daily trend not OK: the tested rules only buy stocks with {trend_txt()}")
     return "\n".join(lines)
 
 
@@ -558,6 +572,7 @@ def after_date(B, i):
 
 
 def plan_cmd(cfg, kite, syms, full=False, asof=None):
+    set_trend(cfg)
     if not TOKENS:
         TOKENS.update({x["tradingsymbol"]: x["instrument_token"] for x in kite.kc.instruments("NSE")})
     start = min(dt.date.today(), asof or dt.date.today()) - dt.timedelta(days=int(2.5 * 365.25) + 30)
@@ -613,6 +628,7 @@ def plan_cmd(cfg, kite, syms, full=False, asof=None):
 
 
 def run_test(cfg, kite, years=8):
+    set_trend(cfg)
     data = load_all(kite, years, cfg)
     nok, _ = nifty_ok(kite, years)
     feats = {s: features(B) for s, B in data.items()}
@@ -780,6 +796,7 @@ def update_paper(cfg, data, feats, L, day, market_ok=True, market_retest=True):
 
 
 def run_scan(cfg, kite):
+    set_trend(cfg)
     data = load_all(kite, 2.5, cfg)
     feats = {s: features(B) for s, B in data.items()}
     liq = cfg.get("sw_min_turnover_cr", 5) * 1e7
@@ -882,7 +899,7 @@ def run_scan(cfg, kite):
                 stop = max(min(b["l"] for b in B[i - 9:i + 1]), pivot * 0.92)
                 gap = 100 * (pivot / B[i]["c"] - 1)
                 if not F["D"][i]:
-                    verdict = "AVOID for now: not in an uptrend (needs price > 50 > 150 > 200-day avg, 200-day rising)"
+                    verdict = f"AVOID for now: not in an uptrend (needs {trend_txt()})"
                 elif rsi_v <= 55:
                     verdict = f"WAIT: trend OK, but RSI {rsi_v:.1f} must rise above 55"
                 elif not market_ok:
@@ -1065,6 +1082,7 @@ def vol_fraction(t):
 
 
 def early_check(cfg, kite, now_t, today):
+    set_trend(cfg)
     """Called by the bot during market hours. Returns Telegram messages for new early breakouts (paper-buys them)."""
     try:
         with open(WATCH) as fh:

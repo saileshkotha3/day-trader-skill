@@ -2,7 +2,7 @@
 """ENTRY SCORECARD for one stock: stage, index, all timeframes, support/resistance, decision. Used by /plan.
 
 STAGES (daily chart, live price during market hours)
-  AVOID            daily trend broken (needs price > 50 > 150 > 200-day avg, 200-day rising)
+  AVOID            daily trend broken (needs price above a rising 200-day avg; setting sw_trend_rule)
   BASE BUILDING    trend OK, price more than 5% under the breakout level (20-day high)
   BREAKOUT WATCH   within 5% of the level (VCP = tight base, best setups)
   BREAKOUT ENTRY   price above the level today (live)
@@ -147,7 +147,7 @@ def card(kite, sym, token, B, F, live, cfg, asof=None):
             stage = "BASE BUILDING"
             stage_txt = f"BASE BUILDING: {-gap:.1f}% under the level {level:.2f}"
     if not F["D"][i]:
-        stage, stage_txt = "AVOID", "AVOID: daily trend broken (needs price > 50 > 150 > 200-day avg, 200-day rising)"
+        stage, stage_txt = "AVOID", f"AVOID: daily trend broken (needs {SW.trend_txt()})"
     out.append("② STAGE: " + stage_txt)
     # ---------- 3. TIMEFRAMES ----------
     tf = ["③ TIMEFRAMES (info - these did not improve results as filters):"]
@@ -234,7 +234,7 @@ def card(kite, sym, token, B, F, live, cfg, asof=None):
              ("W+D up", up.get("W", False) and up.get("D", False)),
              ("60/15/5m up", (sum(intra) >= 2) if intra else None),
              ("Vol today≥1x", None if pace is None else pace >= 1),
-             ("Risk≤6%", 0 < px - stop <= 0.06 * px)]
+             ("Risk≤6%", 0 < px - stop <= 0.06 * px), ("Strong trend", bool(F["DS"][i]))]
     m_ok = sum(1 for _, v in musts if v)
     b_ok = sum(1 for _, v in bonus if v)
     if stage == "BELOW LEVEL" and all(v for _, v in musts[:2]):
@@ -249,7 +249,7 @@ def card(kite, sym, token, B, F, live, cfg, asof=None):
     elif not musts[3][1]:
         verdict = f"🟡 WAIT - not a buy stage yet ({stage})"
     elif musts[4][1] is None:
-        verdict = "🟡 SETUP OK - check live for the 5m trigger"
+        verdict = "🟢 BUY ZONE at that close (no 5-min data for past days)" if asof else "🟡 SETUP OK - check live for the 5m trigger"
     elif not musts[4][1]:
         verdict = "🟡 WAIT for the 5m trigger"
     elif b_ok >= 5:
@@ -258,7 +258,7 @@ def card(kite, sym, token, B, F, live, cfg, asof=None):
         verdict = "🟢 BUY setup"
     else:
         verdict = "🟡 WEAK - few extra points"
-    pts = [f"🔢 POINTS: MUST {m_ok}/5 + EXTRA {b_ok}/7 -> {verdict}",
+    pts = [f"🔢 POINTS: MUST {m_ok}/5 + EXTRA {b_ok}/{len(bonus)} -> {verdict}",
            "   MUST:  " + "  ".join(mark(v) + n for n, v in musts),
            "   EXTRA: " + "  ".join(mark(v) + n for n, v in bonus),
            "   (all MUST = entry allowed; EXTRA = strength. Tested edge: NIFTY>50d, Vol≥2x, retest. ➖ = needs live market)"]
@@ -287,7 +287,7 @@ def simple(sym):
     L = [f"\U0001f4cc {sym}  {rs(px)}" + ("" if d["live"] else f" (close on {d['asof']})" if d.get("asof") else " (last close)")]
     buy_stop = st
     if stage == "AVOID":
-        L += ["\U0001f534 DON'T BUY", "Why: the stock is not in an uptrend (price must be above its 50, 150 and 200-day averages)"]
+        L += ["\U0001f534 DON'T BUY", f"Why: the stock is not in an uptrend (needs {SW.trend_txt()})"]
         buy_stop = None
     elif not d["idx_ok"]:
         L += ["\U0001f534 DON'T BUY (any stock)", "Why: the market is weak - NIFTY is below its 50-day average"]

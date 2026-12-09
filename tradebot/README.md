@@ -82,6 +82,12 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   "I allow callmebot to send me messages", put the apikey it replies with in config.json (`whatsapp_alerts: true`,
   `whatsapp_phone: "+91..."`, `whatsapp_apikey`), restart, send `/whatsapptest`. Only the short headline of the
   intraday BUY / pullback-BUY alerts goes to WhatsApp; Telegram keeps everything. Keep config.json private.
+- **Trend rule** (setting `sw_trend_rule`, /config "Swing trend rule"): `200` (default) = price above a rising
+  200-day avg; `strict` = the old price > 50 > 150 > 200, 200 rising, within 25% of the 52-week high, RSI > 50.
+  Tested on 35 stocks 2019-2026 (breakouts, NIFTY filter, one trade per stock at a time): strict 906 trades +1.71%/trade;
+  200-day rule 1,281 trades +1.62%/trade (the 375 extra trades +1.50%), both 41% win, steady in 2019-22 and 2023-26.
+  Example it fixes: DATAPATTNS breakout 27-11-2026 (3.3x volume) was AVOID under strict (50-day under 150-day after a
+  correction), +11% by 08-12. The strict trend is still shown as an EXTRA point "Strong trend".
 - **POINTS line** (top of /plan full): MUST 5 (trend 50>150>200, NIFTY > 50-day, price above the breakout level,
   buy stage = breakout entry or retest zone (within 1% of the level), 5-min options trigger fired) + EXTRA 7
   (breakout volume >= 1.5x, >= 2x, NIFTY > 20-day, weekly+daily up, 2 of 60/15/5-min up, today's volume on
