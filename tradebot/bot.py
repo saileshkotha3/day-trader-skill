@@ -26,6 +26,10 @@ Telegram commands (only from chat ids listed in config.json):
   /plan RBLBANK 04-12-2026  status as it was at that day's close + what happened next
   /whatsapptest     send a test WhatsApp message (setup: top of notify.py)
   /ipotest          test 'IPO base breakout' on all NSE listings of the last ~5 years (15-30 min)
+  (forward a channel post)  the bot finds the shares in it, sends the plan, watches them 10 days, tracks the tip
+  /tip <text>       same as forwarding a post
+  /tips             how the tips did, per channel (after 1/5/10/20 days vs NIFTY)
+  /tipchannels      status of the automatic channel reader (setup: top of channel_reader.py)
   /blockdeals       latest session's NSE block deals (sent every weekday morning at sw_deals_time, 08:30 = yesterday's)
   /blockweek        block deals of the last 7 days, net buy/sell per stock (sent Monday mornings)
   /dealstudy ALL    every big investor block buy (>= sw_deal_min_cr) - largest sample for the strategy test
@@ -398,6 +402,19 @@ def handle(m, cfg, kite, tg, live):
         out = subprocess.run([sys.executable, os.path.join(HERE, "review.py")] + files, capture_output=True, text=True)
         tg.send("Statement saved.\n" + (out.stdout or out.stderr)[-3900:], chat)
         return
+    fwd = m.get("forward_origin") or {}
+    fsrc = ((fwd.get("chat") or {}).get("title") or (fwd.get("sender_user") or {}).get("first_name") or fwd.get("sender_user_name")
+            or (m.get("forward_from_chat") or {}).get("title") or (m.get("forward_from") or {}).get("first_name"))
+    if (fwd or m.get("forward_from_chat") or m.get("forward_from") or m.get("forward_sender_name")) and not text.startswith("/"):
+        body = text or (m.get("caption") or "")
+        if body.strip():
+            import tips
+            tips.add_inbox(body, fsrc or m.get("forward_sender_name") or "forwarded", manual=True)
+            tg.send("\U0001f4e8 Tip received" + (f" from {fsrc}" if fsrc else "") + " - checking the shares in it (under a minute"
+                    + ("" if kite.logged_in() else "; send /login first - it is kept until then") + ").", chat)
+        else:
+            tg.send("That forwarded post has no text to read (an image only?). Forward the text, or send /tip followed by the text.", chat)
+        return
     if "request_token=" in text and not text.lower().startswith("/token"):
         text = "/token " + text.split()[-1]  # pasted the login page address directly
     word = "".join(ch for ch in text.lower() if ch.isalpha() or ch == " ").strip()
@@ -487,6 +504,29 @@ def handle(m, cfg, kite, tg, live):
                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=env)
         tg.send("IPO base breakout test started: every NSE listing of the last ~5 years, breakouts above the "
                 "highest price since listing (15-30 minutes the first time). Results + Excel will arrive here.", chat)
+    elif cmd == "/tip":
+        body = text.split(None, 1)[1] if len(text.split(None, 1)) > 1 else ""
+        if not body:
+            tg.send("Usage: /tip <the post text>   (or just FORWARD the channel post to me)", chat)
+        else:
+            import tips
+            tips.add_inbox(body, "manual /tip", manual=True)
+            tg.send("\U0001f4e8 Tip received - checking the shares in it (under a minute).", chat)
+    elif cmd == "/tips":
+        log = open(os.path.join(DATA, "swing.log"), "a", encoding="utf-8")
+        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+        subprocess.Popen([sys.executable, os.path.join(HERE, "tips.py"), "report"], cwd=HERE, stdout=log, stderr=log,
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=env)
+        tg.send("Tip tracker report coming (under a minute).", chat)
+    elif cmd == "/tipchannels":
+        import tips
+        T = tips.load()
+        rd = TIP_READER.get("proc")
+        state_txt = ("running" if rd and rd.poll() is None else "not running") if cfg.get("tip_reader") else "off (tip_reader false)"
+        tg.send(f"Channel reader: {state_txt}\nChannels: {', '.join(map(str, cfg.get('tip_channels', []))) or 'none set'}\n"
+                f"Login file: {'present' if os.path.exists(os.path.join(DATA, 'tg_user.session')) else 'missing (run: python channel_reader.py login)'}\n"
+                f"Tips recorded: {len(T.get('tips', []))} | on live watch: {len(tips.watch_list(now().date()))}\n"
+                "Forwarding posts to me always works too. Setup: top of channel_reader.py", chat)
     elif cmd == "/whatsapptest":
         err = notify.whatsapp(cfg, "\u2705 TradeBot WhatsApp test - alerts will arrive here.", force=True)
         tg.send("WhatsApp test sent - check WhatsApp." if not err else "WhatsApp test failed: " + err
@@ -569,7 +609,7 @@ BUTTONS = {"today": "/today", "start": "/resume", "stop": "/pause", "status": "/
            "login": "/login", "levels": "/levels", "signal": "/signal", "backtest": "/backtest",
            "help": "/help", "menu": "/help", "hours": "/hours", "ok": "/ok", "paper": "/status",
            "swing": "/swing", "swingtest": "/swingtest",
-           "blockdeals": "/blockdeals", "blockweek": "/blockweek", "longterm": "/lt", "swingpaper": "/swingpaper", "whatsapptest": "/whatsapptest", "ipotest": "/ipotest"}
+           "blockdeals": "/blockdeals", "blockweek": "/blockweek", "longterm": "/lt", "swingpaper": "/swingpaper", "whatsapptest": "/whatsapptest", "ipotest": "/ipotest", "tips": "/tips", "tipchannels": "/tipchannels"}
 ALIASES = {"/paper": "/status", "/settings": "/config", "/stop": "/pause", "/menu": "/help"}
 
 def run_swing(mode):
@@ -678,6 +718,33 @@ def swing_early(cfg, kite, tg, state):
         print("swing early check failed:", e)
 
 
+TIP_READER = {}
+
+
+def tips_auto(cfg, kite, state):
+    """Check new tips (forwarded or from the channel reader) and keep the channel reader running."""
+    try:
+        import tips
+        p = state.get("proc")
+        if tips.pending() and kite.logged_in() and (p is None or p.poll() is not None) and time.time() - state.get("t", 0) > 20:
+            state["t"] = time.time()
+            log = open(os.path.join(DATA, "swing.log"), "a", encoding="utf-8")
+            env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+            state["proc"] = subprocess.Popen([sys.executable, os.path.join(HERE, "tips.py"), "process"], cwd=HERE, stdout=log,
+                                             stderr=log, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=env)
+    except Exception as e:
+        print("tips check failed:", e)
+    if not (cfg.get("tip_reader") and cfg.get("tip_channels")) or not os.path.exists(os.path.join(DATA, "tg_user.session")):
+        return
+    rd = TIP_READER.get("proc")
+    if (rd is None or rd.poll() is not None) and time.time() - TIP_READER.get("t", 0) > 300:
+        TIP_READER["t"] = time.time()
+        log = open(os.path.join(DATA, "channel_reader.log"), "a", encoding="utf-8")
+        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+        TIP_READER["proc"] = subprocess.Popen([sys.executable, os.path.join(HERE, "channel_reader.py")], cwd=HERE, stdout=log,
+                                              stderr=log, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=env)
+
+
 def swing_auto(cfg, kite, tg, state):
     """Once per weekday after sw_scan_time: run the evening swing scan (needs Kite login)."""
     if not cfg.get("sw_auto_scan", True):
@@ -698,7 +765,8 @@ def swing_auto(cfg, kite, tg, state):
         tg.send("Stock swing evening scan skipped: Kite not logged in. Send /login, then /swing.")
 
 
-SECRET_KEYS = {"telegram_bot_token", "telegram_chat_ids", "kite_api_key", "kite_api_secret", "kite_redirect_port"}
+SECRET_KEYS = {"telegram_bot_token", "telegram_chat_ids", "kite_api_key", "kite_api_secret", "kite_redirect_port",
+               "whatsapp_apikey", "tg_api_id", "tg_api_hash"}
 
 
 def set_config(cfg, args):
@@ -931,7 +999,7 @@ def main():
     tg.send("TradeBot started on your computer. Strategy: " + ("Put/Call day" if mode == "regime" else "v6 pattern")
             + ". Paper trading only. Use the buttons below or send /help.", keyboard=True)
     last_err = 0
-    swing_state, swing_early_state, deals_state, lt_state = {}, {}, {}, {}
+    swing_state, swing_early_state, deals_state, lt_state, tips_state = {}, {}, {}, {}, {}
     while True:
         try:
             for m in tg.updates(timeout=1):
@@ -951,6 +1019,7 @@ def main():
             swing_early(cfg, kite, tg, swing_early_state)
             deals_auto(cfg, deals_state)
             lt_auto(cfg, kite, tg, lt_state)
+            tips_auto(cfg, kite, tips_state)
         except Exception as e:
             traceback.print_exc()
             if time.time() - last_err > 300:

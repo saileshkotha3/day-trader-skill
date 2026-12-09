@@ -86,6 +86,14 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   first close / high / low since listing, price vs 20/50/100-day avg, 20-day breakout level and volume, an
   "IPO base breakout" note when price is above its highest price since listing, a 10-day-low stop idea, company
   check and pattern; with a date also WHAT HAPPENED NEXT. Info only: the tested rules need 300+ days.
+- **Channel tips** (`tips.py`, `channel_reader.py`): FORWARD any channel post to the bot (or `/tip <text>`); with the
+  optional auto-reader (logged in as your own Telegram account, read only; setup at the top of channel_reader.py,
+  config `tip_reader`, `tip_channels`, `tg_api_id`, `tg_api_hash`) every new post of those channels is read
+  automatically. Shares are found by NSE symbol in CAPITALS, #symbol / $symbol, or the full company name. For each:
+  the simple /plan is sent, the tip is recorded with the price at that moment (and SL/target if written), and if our
+  trend rule allows a buy setup it is watched 14 days - BUY ALERT only if it crosses its breakout level with the
+  5-min signal (no paper buy). `/tips` = results per channel after 1/5/10/20 days vs NIFTY, best/worst move, SL or
+  target hit first. `/tipchannels` = reader status. data/tg_user.session = access to your Telegram account: never share.
 - **/ipotest** (`ipo_test.py`): tests the IPO base breakout on every NSE listing of the last ~5 years (still listed):
   close above the highest price since listing, volume >= 1.5x 20-day avg, Rs 5 cr+/day, 10-300 days after listing,
   normal swing exits. Splits by age, volume 2x, NIFTY filter, first breakout, year. Telegram + data/ipo_test.xlsx.

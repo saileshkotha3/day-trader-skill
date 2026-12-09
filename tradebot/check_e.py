@@ -24,8 +24,8 @@ os.chdir(HERE)
 # fingerprints of the latest files (07 Dec 2026), line endings ignored
 LATEST = {
     "backtest.py": "b1041c8bca02c434",
-    "bot.py": "afaebf006220a0cc",
-    "config.example.json": "653934dd08fd3c0d",
+    "bot.py": "79f7992481377fb4",
+    "config.example.json": "7b137f634a71e626",
     "diag.py": "1f7b913c3800fcdf",
     "install_autostart.bat": "d98028ffad3d5ff8",
     "kite_io.py": "a25bca3fc8bbaf80",
@@ -43,9 +43,11 @@ LATEST = {
     "long_term.py": "54b84e785c11fe9e",
     "entry_style.py": "8e1ec1a9d4c9115f",
     "entry_card.py": "b977fd7bd684f445",
+    "tips.py": "9f08c79df0016660",
+    "channel_reader.py": "8316541b3907dfd2",
     "ipo_test.py": "e4f23a9dfd6b1afc",
     "fund.py": "ee2c64f38fab57d2",
-    "stock_swing.py": "a6f31b6d48f81610",
+    "stock_swing.py": "f62ea982eb7ed873",
     "notify.py": "5dd14fca843c5f9b",
 }
 SECRETS = ("telegram_bot_token", "kite_api_key", "kite_api_secret")
@@ -135,6 +137,14 @@ if cfg is not None:
             say("FIX", f"{k} is empty - fill it in config.json (never paste it in chat)")
         else:
             say("OK", f"{k} is filled ({len(v)} characters)")
+    if cfg.get("tip_reader"):
+        try:
+            importlib.import_module("telethon")
+            say("OK" if os.path.exists(os.path.join(HERE, "data", "tg_user.session")) else "WARN",
+                "channel reader: telethon OK, " + ("logged in" if os.path.exists(os.path.join(HERE, "data", "tg_user.session"))
+                                                  else "not logged in -> python channel_reader.py login"))
+        except Exception:
+            say("WARN", "tip_reader is on but telethon is not installed -> pip install telethon")
     if cfg.get("whatsapp_alerts") and not (cfg.get("whatsapp_phone") and cfg.get("whatsapp_apikey")):
         say("WARN", "whatsapp_alerts is on but whatsapp_phone / whatsapp_apikey is empty (setup: top of notify.py)")
     ids = [i for i in cfg.get("telegram_chat_ids", []) if i]

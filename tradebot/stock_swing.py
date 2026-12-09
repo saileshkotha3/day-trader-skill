@@ -1171,12 +1171,25 @@ def early_check(cfg, kite, now_t, today):
         with open(WATCH) as fh:
             W = json.load(fh)
     except (OSError, ValueError):
-        return []
-    if not (W.get("stocks") or W.get("retests")) or W.get("date", "") >= today.isoformat():  # watchlist must come from a previous session
-        return []
+        W = {}
+    tipw = []
+    try:
+        import tips
+        tipw = tips.watch_list(today)
+    except Exception as e:
+        print("tip watch failed:", e)
+    wl_ok = bool(W.get("stocks") or W.get("retests")) and W.get("date", "") < today.isoformat()  # watchlist from a previous session
+    if not wl_ok:
+        if not tipw:
+            return []
+        W, save_w = dict(stocks=[], retests=[], market_ok=W.get("market_ok", True)), False
+    else:
+        save_w = True
     if cfg.get("sw_nifty_filter", True) and not W.get("market_ok", True):
         return []
     todo = [x for x in W["stocks"] if x["stock"] not in W.get("alerted", [])]
+    have = {x["stock"] for x in W["stocks"]}
+    todo += [x for x in tipw if x["stock"] not in have]
     if not todo and not W.get("retests"):
         return []
     q = kite.kc.quote(["NSE:" + x["stock"] for x in todo]) if todo else {}
@@ -1211,7 +1224,14 @@ def early_check(cfg, kite, now_t, today):
             if not r:
                 continue
             ltp, how = r
-        W.setdefault("alerted", []).append(x["stock"])
+        if x.get("src") == "tip":
+            try:
+                import tips
+                tips.mark_alerted(x["stock"])
+            except Exception:
+                pass
+        else:
+            W.setdefault("alerted", []).append(x["stock"])
         entry, stop = ltp, min(x["stop"], ltp * 0.995)
         stop = max(stop, entry * 0.92)
         grade = "A" if pace >= 2 else "B" if pace >= 1.5 else "C"
@@ -1226,6 +1246,8 @@ def early_check(cfg, kite, now_t, today):
                 + f". Stop {stop:.2f} ({100*(1-stop/entry):.1f}%)." + (f"\n{how}" if how else ""))
         if x.get("src") == "deal":
             line += "\n(from the BLOCK DEAL WATCH - not part of the backtested rule)"
+        if x.get("src") == "tip":
+            line = f"\U0001f4e8 From a tip ({x.get('tip_source', 'channel')}) - our rules agree now\n" + line
         if x.get("deals"):
             line += "\n" + x["deals"]
         if x.get("last_block"):
@@ -1235,7 +1257,7 @@ def early_check(cfg, kite, now_t, today):
         veto = cfg.get("sw_news_veto", False) and x.get("news_verdict") == "NEGATIVE"
         if veto:
             line += "\nPaper buy SKIPPED: negative news (setting sw_news_veto)."
-        if cfg.get("sw_early_paper", True) and x["stock"] not in held and not veto:
+        if cfg.get("sw_early_paper", True) and x["stock"] not in held and not veto and x.get("src") != "tip":
             held.add(x["stock"])
             line += "\n" + open_paper(cfg, L, x["stock"], today.isoformat(), entry, stop, "early")
         msgs.append(line)
@@ -1273,8 +1295,9 @@ def early_check(cfg, kite, now_t, today):
             line += "\n" + open_paper(cfg, L, r["stock"], today.isoformat(), entry, stop, "retest-option")
             msgs.append(line)
     save_ledger(L)
-    with open(WATCH, "w") as fh:
-        json.dump(W, fh, indent=1)
+    if save_w:
+        with open(WATCH, "w") as fh:
+            json.dump(W, fh, indent=1)
     return msgs
 
 
