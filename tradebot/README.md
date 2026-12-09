@@ -99,6 +99,9 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   +0.077%, +1.5% +0.038%, +1% target -0.020%, +1%/-0.5% -0.119%; baseline (no mover filter) -0.06% to -0.13% for every
   exit; 19/41 days positive. The filter helps, but the edge is thin: watch / paper only. /movers now shows
   "no fixed target: hold to 15:15" (tested best).
+  CNC (delivery) version: `/movertest cnc` (NIFTY 500, 7 years, daily proxy, 0.25% costs). Preview on 87 large caps:
+  next-day / 3-day / +2-3% targets about 0% or negative; swing exits +1.35% (all), +1.43% (uptrend), +1.85% (uptrend
+  + NIFTY > 50-day, 17.7 days). /movers tags each name "uptrend (CNC ok)" or "NO uptrend (skip for CNC)".
 - **/sectors** (`sectors.py`): 28 NSE sector indices from Kite - today, 1 week, 1 month, 3 months, 1-month strength vs
   NIFTY, above/below 50- and 200-day avg; STRONG (beats NIFTY by 2%+ in a month and above 50-day) / NEUTRAL / WEAK.
   Sort: /sectors today | 1w | 3m. Every /plan and BUY alert gets a line "Sector: Auto STRONG (1M +3.2% vs NIFTY ...)"

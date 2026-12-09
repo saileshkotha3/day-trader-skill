@@ -39,15 +39,18 @@ def avg_volumes(kite, cfg):
     except (OSError, ValueError):
         pass
     out = {}
-    start = dt.date.today() - dt.timedelta(days=60)
+    start = dt.date.today() - dt.timedelta(days=330)
     for s, tok in S.universe(kite, cfg):
         try:
             B = S.daily(kite, s, tok, start)
         except Exception:
             continue
-        B = [b for b in B if b["d"] < dt.date.today().isoformat()][-20:]
+        B = [b for b in B if b["d"] < dt.date.today().isoformat()]
+        c = [b["c"] for b in B]
+        up = len(c) >= 221 and c[-1] > sum(c[-200:]) / 200 > sum(c[-220:-20]) / 200  # above a rising 200-day avg
+        B = B[-20:]
         if len(B) >= 10:
-            out[s] = (tok, sum(b["v"] for b in B) / len(B), sum(b["v"] * b["c"] for b in B) / len(B))
+            out[s] = (tok, sum(b["v"] for b in B) / len(B), sum(b["v"] * b["c"] for b in B) / len(B), up)
     json.dump(dict(day=dt.date.today().isoformat(), v=out), open(AVGV, "w"))
     return out
 
@@ -55,7 +58,7 @@ def avg_volumes(kite, cfg):
 def movers_now(kite, cfg, now=None):
     now = now or dt.datetime.now()
     av = avg_volumes(kite, cfg)
-    syms = [s for s, (_, _, val) in av.items() if val >= RULE["min_value_cr"] * 1e7]
+    syms = [s for s, v in av.items() if v[2] >= RULE["min_value_cr"] * 1e7]
     q = {}
     for k in range(0, len(syms), 450):
         try:
@@ -76,7 +79,7 @@ def movers_now(kite, cfg, now=None):
         if RULE["min_up"] <= up <= RULE["max_up"] and ltp > vwap and pos >= RULE["range_pos"] and pace >= RULE["vol_pace"]:
             entry = round(hi * 1.001, 2)
             stop = round(max(vwap, entry * 0.99), 2)
-            rows.append(dict(s=s, ltp=ltp, up=up, pace=pace, vwap=vwap, hi=hi, entry=entry, stop=stop,
+            rows.append(dict(s=s, trend=bool(av[s][3]) if len(av[s]) > 3 else None, ltp=ltp, up=up, pace=pace, vwap=vwap, hi=hi, entry=entry, stop=stop,
                              t1=round(entry * 1.01, 2), t2=round(entry * 1.02, 2), score=pace * up))
     rows.sort(key=lambda r: -r["score"])
     return rows
@@ -109,11 +112,14 @@ def movers_text(kite, cfg, rows, only_new=False):
            "volume on pace 2x+"]
     for n, r in enumerate(rows[:10], 1):
         out.append(f"{n}. {r['s']} {r['ltp']:,.2f} ({r['up']:+.1f}%, vol {r['pace']:.1f}x)" + (f" | sector {sec[r['s']]}" if r["s"] in sec else "")
+                   + (" | uptrend \u2705 (CNC ok)" if r.get("trend") else " | NO uptrend \u274c (skip for CNC)" if r.get("trend") is False else "")
                    + f"\n   BUY above {r['entry']:,.2f} (today's high) | stop {r['stop']:,.2f} ({100 * (r['stop'] / r['entry'] - 1):+.1f}%)"
                    f" | no fixed target: hold to 15:15 (tested best), or book at {r['t2']:,.2f} (+2%)")
     if not rows:
         out.append("none right now")
-    out.append("Test (436 shares, 41 days): hold to 15:15 +0.11%/trade after costs, +2% target +0.08%, +1% target -0.02%;"
+    out.append("CNC (delivery): buy only \u2705 uptrend names, NIFTY above its 50-day; hold with the SWING exits (stop 10-day low"
+               " max 8%, sell on a close below the 21-EMA after day 5, 40 days) - quick 2-3% targets lost money after 0.25% costs (/movertest cnc).")
+    out.append("INTRADAY test (436 shares, 41 days): hold to 15:15 +0.11%/trade after costs, +2% target +0.08%, +1% target -0.02%;"
                " only 19/41 days positive - WEAK edge, watch or paper only. Only if the price breaks the BUY level in the next"
                " 30 min. Research only - the bot never places orders.")
     return "\n".join(out)
@@ -193,7 +199,7 @@ def day_trades(bars, prev_close, avgv, filt=True):
 
 def run_test(cfg, kite):
     av = avg_volumes(kite, cfg)
-    syms = [(s, tok) for s, (tok, _, val) in av.items() if val >= RULE["min_value_cr"] * 1e7]
+    syms = [(s, v[0]) for s, v in av.items() if v[2] >= RULE["min_value_cr"] * 1e7]
     res = {n: [] for n, _, _ in EXITS}
     base = {n: [] for n, _, _ in EXITS}
     by_time, by_day = {}, {}
@@ -238,6 +244,76 @@ def run_test(cfg, kite):
     return "\n".join(out)
 
 
+CNC_EXITS = [("next day close", dict(n=1)), ("3 days", dict(n=3)), ("5 days", dict(n=5)),
+             ("+2% target / -2% stop, max 5 days", dict(t=2, s=2, n=5)), ("+3% / -3%, max 10 days", dict(t=3, s=3, n=10)),
+             ("+5% / -3%, max 15 days", dict(t=5, s=3, n=15)), ("SWING exits (10-day low max 8%, 21-EMA after day 5, 40 days)", dict(swing=True))]
+
+
+def cnc_test(cfg, kite, years=7):
+    """Mover day (daily proxy: up 1.5-6%, close in top 30% of the range, close above (H+L+C)/3, volume 2x 50-day avg),
+    bought at the close as CNC (0.25% costs), sold different ways."""
+    data = S.load_all(kite, years, cfg)
+    NB = S.daily(kite, "NIFTY_50_INDEX", S.NIFTY_TOKEN, dt.date.today() - dt.timedelta(days=int(years * 365.25) + 120))
+    nc = [b["c"] for b in NB]
+    nm = S.sma(nc, 50)
+    nok = {b["d"]: (nm[k] is not None and nc[k] > nm[k]) for k, b in enumerate(NB)}
+    R = {}
+    for s, B in data.items():
+        F = S.features(B)
+        f = F["f"]
+        last = -9
+        for i in range(261, len(B) - 1):
+            b, p = B[i], B[i - 1]["c"]
+            up = 100 * (b["c"] / p - 1)
+            pos = (b["c"] - b["l"]) / (b["h"] - b["l"]) if b["h"] > b["l"] else 0
+            if i - last < 3 or not (1.5 <= up <= 6 and pos >= 0.7 and b["c"] > (b["h"] + b["l"] + b["c"]) / 3
+                                    and b["v"] >= 2 * (f["v50"][i] or 1e18)):
+                continue
+            last = i
+            groups = ["ALL movers"] + (["uptrend"] if F["D"][i] else ["DOWNtrend"]) + (["uptrend + NIFTY>50d"] if F["D"][i] and nok.get(b["d"]) else [])
+            e = b["c"]
+            for name, h in CNC_EXITS:
+                r = None
+                if h.get("swing"):
+                    stop = S.initial_stop(B, i)
+                    for j in range(i + 1, min(i + 41, len(B))):
+                        if B[j]["l"] <= stop:
+                            r = (100 * (min(B[j]["o"], stop) / e - 1) - S.COST, j - i)
+                            break
+                        if j - i > 5 and f["e21"][j] is not None and B[j]["c"] < f["e21"][j]:
+                            r = (100 * (B[j]["c"] / e - 1) - S.COST, j - i)
+                            break
+                    if r is None and i + 40 < len(B):
+                        r = (100 * (B[i + 40]["c"] / e - 1) - S.COST, 40)
+                else:
+                    for j in range(i + 1, min(i + h["n"] + 1, len(B))):
+                        if h.get("s") and B[j]["l"] <= e * (1 - h["s"] / 100):
+                            r = (100 * (min(B[j]["o"], e * (1 - h["s"] / 100)) / e - 1) - S.COST, j - i)
+                            break
+                        if h.get("t") and B[j]["h"] >= e * (1 + h["t"] / 100):
+                            r = (100 * (max(B[j]["o"], e * (1 + h["t"] / 100)) / e - 1) - S.COST, j - i)
+                            break
+                    if r is None and i + h["n"] < len(B):
+                        r = (100 * (B[i + h["n"]]["c"] / e - 1) - S.COST, h["n"])
+                if r:
+                    for g in groups:
+                        R.setdefault(g, {}).setdefault(name, []).append(r)
+    out = [f"\U0001f4e6 CNC MOVERS TEST - {len(data)} NIFTY 500 shares, {years} years (daily data): mover day bought at the close as CNC,"
+           " 0.25% costs, one signal per share per 3 days"]
+    for g in ("ALL movers", "uptrend", "uptrend + NIFTY>50d", "DOWNtrend"):
+        if g not in R:
+            continue
+        out += ["", g + ":"]
+        for name, _ in CNC_EXITS:
+            v = R[g].get(name, [])
+            if v:
+                r = [x[0] for x in v]
+                out.append(f"  {name[:58]:58s} n={len(r):5d} win {100 * sum(x > 0 for x in r) / len(r):3.0f}% avg {st.mean(r):+.2f}% "
+                           f"days {st.mean(x[1] for x in v):4.1f}")
+    out.append("\nResearch only - the bot never places orders.")
+    return "\n".join(out)
+
+
 def main():
     for stream in (sys.stdout, sys.stderr):
         try:
@@ -253,6 +329,8 @@ def main():
     try:
         if mode == "test":
             text = run_test(cfg, kite)
+        elif mode == "cnc":
+            text = cnc_test(cfg, kite)
         else:
             text = movers_text(kite, cfg, movers_now(kite, cfg), only_new=(mode == "auto"))
         if text:
