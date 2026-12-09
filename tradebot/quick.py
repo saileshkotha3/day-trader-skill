@@ -1,14 +1,14 @@
 """QUICK paper trading: 1-3 minute buying burst + room for 1-2% -> paper buy at once, +2% target / -1% stop.
 
-Runs inside the bot every minute 09:20-15:25 (setting qp_on), next to PRESSURE, with its own Rs 50,000 paper book.
-SIGNAL (per share, 09:20-14:45): day +1% to +6% and above VWAP; in the last 3 minutes the price rose in at least 2
+Runs inside the bot every minute 09:20-15:29 (market closes 15:30) (setting qp_on), next to PRESSURE, with its own Rs 50,000 paper book.
+SIGNAL (per share, 09:20-15:20): day +1% to +6% and above VWAP; in the last 3 minutes the price rose in at least 2
 minutes and is above 3 minutes ago; 3-minute volume >= 2x normal; pending buy quantity >= 1.1x sell quantity;
 ROOM: no resistance (yesterday's high, 20-day high, 52-week high) within +qp_target% above the price (above all of
 them = new highs = open room). ENTRY: at once (paper). EXIT by qp_mode:
   "nextday" (default, your rule): NO stop; once the price is +qp_trail_start% (1) up, a qp_trail% (1) trailing stop under
-             the highest price takes over (no fixed target); not sold by then -> sold tomorrow at 15:15; 0.25%.
+             the highest price takes over (no fixed target); not sold by then -> sold tomorrow at 15:25; 0.25%.
              (qp_trail 0 = old rule: +qp_target% target, else sold tomorrow.)
-  "cnc": +qp_target% target or -qp_stop% (1) stop, max 5 sessions, 0.25%.   "intraday": target/stop, out at 15:15, 0.08%.
+  "cnc": +qp_target% target or -qp_stop% (1) stop, max 5 sessions, 0.25%.   "intraday": target/stop, out at 15:15 (MIS), 0.08%.
 SIZE: qp_capital (50,000) in qp_max_pos (5) slots. /quick = book; /quick why SYMBOL = which check fails.
 Research only - no real orders.
 """
@@ -55,7 +55,7 @@ class Engine:
         if not cfg.get("qp_on") or now.weekday() >= 5 or not kite.logged_in():
             return
         t = now.time()
-        if not (dt.time(9, 16) <= t <= dt.time(15, 25)):
+        if not (dt.time(9, 16) <= t <= dt.time(15, 29)):
             return
         if self.av_day != now.date():
             if not self.loading:
@@ -98,8 +98,8 @@ class Engine:
             why = (f"trailing stop {trail:g}% under the top {p['peak']:,.2f}" if tstop and ltp <= tstop else
                    "target" if not trailing and ltp >= p["target"] else "stop" if not nostop and ltp <= p["stop"] else
                    "square off 15:15" if mode == "intraday" and t >= dt.time(15, 15) else
-                   "next-day exit 15:15" if mode == "nextday" and p["day"] != now.date().isoformat() and t >= dt.time(15, 15) else
-                   "5 sessions" if mode == "cnc" and p.get("sessions", 1) > 5 and t >= dt.time(15, 15) else None)
+                   "next-day exit 15:25" if mode == "nextday" and p["day"] != now.date().isoformat() and t >= dt.time(15, 25) else
+                   "5 sessions" if mode == "cnc" and p.get("sessions", 1) > 5 and t >= dt.time(15, 25) else None)
             if why:
                 ret = 100 * (ltp / p["entry"] - 1) - cost
                 pnl = p["qty"] * (ltp - p["entry"]) - p["qty"] * p["entry"] * cost / 100
@@ -122,8 +122,8 @@ class Engine:
             if s in held:
                 self.why[s] = dict(minute=minute, ltp=ltp, stage="HELD in the QUICK book (or already traded today)")
                 continue
-            if len(sn) < 4 or not ("09:20" <= minute <= "14:45"):
-                self.why[s] = dict(minute=minute, ltp=ltp, stage=f"warming up ({len(sn)}/4 minutes watched) or outside 09:20-14:45")
+            if len(sn) < 4 or not ("09:20" <= minute <= "15:20"):
+                self.why[s] = dict(minute=minute, ltp=ltp, stage=f"warming up ({len(sn)}/4 minutes watched) or outside 09:20-15:20")
                 continue
             prev, vwap = o.get("close"), d.get("average_price")
             if not prev or not vwap:
@@ -165,12 +165,12 @@ class Engine:
             msgs.append(f"⚡ QUICK PAPER BUY {qty} {s} @ {ltp:,.2f} = Rs {qty * ltp:,.0f} | "
                         + ("" if mode == "nextday" and trail > 0 else f"target {ltp * (1 + tgt / 100):,.2f} ")
                         + ("" if mode == "nextday" and trail > 0 else f"(+{tgt:g}%) ")
-                        + (f"no stop; from +{trail_start:g}% ({ltp * (1 + trail_start / 100):,.2f}) trail {trail:g}% under the top; else sold tomorrow 15:15"
-                           if mode == "nextday" and trail > 0 else "no stop, else sold tomorrow 15:15" if nostop and mode == "nextday"
+                        + (f"no stop; from +{trail_start:g}% ({ltp * (1 + trail_start / 100):,.2f}) trail {trail:g}% under the top; else sold tomorrow 15:25"
+                           if mode == "nextday" and trail > 0 else "no stop, else sold tomorrow 15:25" if nostop and mode == "nextday"
                            else f"stop {ltp * (1 - stp / 100):,.2f}")
                         + f" | buyers {ratio:.1f}x | "
                         + (f"room {room:.1f}%" if room is not None else "at new highs"))
-        if t >= dt.time(15, 20):
+        if t >= dt.time(15, 27):
             for p in B["open"]:
                 if p.get("counted") != now.date().isoformat():
                     p["counted"] = now.date().isoformat()
@@ -202,8 +202,8 @@ def report(cfg):
     eq = cash + inv
     nd = cfg.get("qp_mode", "nextday") == "nextday"
     out = [f"⚡ QUICK PAPER BOOK ({'ON' if cfg.get('qp_on') else 'OFF'}; mode {cfg.get('qp_mode', 'nextday')}, "
-           + ("" if nd and float(cfg.get("qp_trail", 1)) > 0 else f"target +{cfg.get('qp_target', 2)}%, ") + (f"no stop; from +{cfg.get('qp_trail_start', 1)}% trail {cfg.get('qp_trail', 1)}% under the top; else sold next day 15:15"
-                                               if nd and float(cfg.get("qp_trail", 1)) > 0 else "no stop, else sold next day 15:15" if nd
+           + ("" if nd and float(cfg.get("qp_trail", 1)) > 0 else f"target +{cfg.get('qp_target', 2)}%, ") + (f"no stop; from +{cfg.get('qp_trail_start', 1)}% trail {cfg.get('qp_trail', 1)}% under the top; else sold next day 15:25"
+                                               if nd and float(cfg.get("qp_trail", 1)) > 0 else "no stop, else sold next day 15:25" if nd
                                                else f"stop -{cfg.get('qp_stop', 1)}%")
            + f", {cfg.get('qp_max_pos', 5)} slots)",
            f"Capital Rs {cap:,.0f} -> now Rs {eq:,.0f} ({100 * (eq / cap - 1):+.2f}%) | cash Rs {cash:,.0f} | open Rs {inv:,.0f}"]

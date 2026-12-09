@@ -1,6 +1,6 @@
 """PRESSURE paper trading: 1-minute buying pressure on movers, 2% trailing stop, Rs 50,000 paper capital.
 
-Runs inside the bot every minute 09:20-15:25 (setting pp_on). One Kite quote call per minute for the liquid NIFTY 500
+Runs inside the bot every minute 09:20-15:29 (market closes 15:30) (setting pp_on). One Kite quote call per minute for the liquid NIFTY 500
 shares (no orders, paper only).
 SIGNAL (live, per share): day +1% to +6%, price above VWAP, last 5 one-minute snapshots: price higher in at least 4
 of 5 minutes and higher than 5 minutes ago, the last 3 one-minute volumes rising, 5-minute volume >= 3x normal, and
@@ -8,7 +8,7 @@ pending BUY quantity >= 1.2x SELL quantity (Kite order book).
 ENTRY: wait pp_wait minutes (default 5): buy only if the price is higher than at the signal and never dipped below it.
 EXIT: trailing stop pp_trail% (default 2) below the highest price since the buy (checked every minute).
   pp_mode "cnc" (default): the trail keeps running on later days, max 10 sessions; costs 0.25%.
-  pp_mode "intraday": also sold at 15:15; costs 0.08%.
+  pp_mode "intraday": also sold at 15:15 (MIS square-off); costs 0.08%. Signals 09:20-15:15 (with the 5-min wait).
 SIZE: pp_capital (50,000) split into pp_max_pos (5) equal slots. Results: /pressure.  Research only - no real orders.
 """
 import datetime as dt
@@ -59,7 +59,7 @@ class Engine:
         if not cfg.get("pp_on") or now.weekday() >= 5 or not kite.logged_in():
             return
         t = now.time()
-        if not (dt.time(9, 16) <= t <= dt.time(15, 25)):
+        if not (dt.time(9, 16) <= t <= dt.time(15, 29)):
             return
         if self.av_day != now.date():
             if not self.loading:
@@ -102,7 +102,7 @@ class Engine:
                 why = f"trailing stop ({trail:g}% under the top {p['peak']:,.2f})"
             elif mode == "intraday" and t >= dt.time(15, 15):
                 why = "square off 15:15"
-            elif mode == "cnc" and p.get("sessions", 1) > 10 and t >= dt.time(15, 15):
+            elif mode == "cnc" and p.get("sessions", 1) > 10 and t >= dt.time(15, 25):
                 why = "10 sessions"
             if why:
                 ret = 100 * (ltp / p["entry"] - 1) - cost
@@ -146,8 +146,8 @@ class Engine:
             if s in held:
                 self.why[s] = dict(minute=minute, ltp=ltp, stage="HELD in the paper book")
                 continue
-            if len(sn) < 6 or not ("09:20" <= minute <= "14:30"):
-                self.why[s] = dict(minute=minute, ltp=ltp, stage=f"warming up ({len(sn)}/6 minutes watched) or outside 09:20-14:30")
+            if len(sn) < 6 or not ("09:20" <= minute <= "15:15"):
+                self.why[s] = dict(minute=minute, ltp=ltp, stage=f"warming up ({len(sn)}/6 minutes watched) or outside 09:20-15:15")
                 continue
             prev, vwap = o.get("close"), d.get("average_price")
             if not prev or not vwap:
@@ -172,7 +172,7 @@ class Engine:
             self.why[s] = dict(minute=minute, ltp=ltp, stage="SIGNAL - now waiting 5 min" if ok else "mover, no buying burst now", checks=checks)
             if ok:
                 self.pending[s] = dict(px=ltp, min_px=ltp, minutes=0, ratio=ratio, up=up, vol=sum(mv) / (5 * per_min), t=minute)
-        if t >= dt.time(15, 20):
+        if t >= dt.time(15, 27):
             for p in B["open"]:
                 if p.get("counted") != now.date().isoformat():
                     p["counted"] = now.date().isoformat()
