@@ -245,6 +245,136 @@ def run_test(cfg, kite):
     return "\n".join(out)
 
 
+WAIT_CONFIRM = [  # what the 15 minutes (3 five-min bars) after the mover signal must show before buying
+    ("no wait: buy at the signal", None),
+    ("15 min: price up 0.3%+ and above VWAP", "up"),
+    ("15 min: no dip below the signal price", "nodip"),
+    ("15 min: new day high", "newhigh"),
+    ("15 min: up 0.3%+, no dip, volume rising", "strong"),
+]
+WAIT_EXITS = [("+1% target / stop -1%", 1.0, 1.0), ("+1.5% target / stop -1%", 1.5, 1.0), ("+2% target / stop -1%", 2.0, 1.0),
+              ("+1% target / stop -0.75%", 1.0, 0.75), ("+2% target / stop -1.5%", 2.0, 1.5)]
+
+
+def wait_trades(allbars, k0, sig_close, vwap, dayhigh, avg5v):
+    """allbars: all 5-min bars of the stock (many days); k0 = index of the signal bar.
+    Returns {confirm_name: {exit_name: (intraday_ret, cnc_ret)}} for each confirmation that passed."""
+    day = allbars[k0][0][:10]
+    w = allbars[k0 + 1:k0 + 4]
+    if len(w) < 3 or any(b[0][:10] != day for b in w):
+        return {}
+    c3 = w[-1][4]
+    ok = {"up": c3 >= sig_close * 1.003 and c3 > vwap,
+          "nodip": min(b[3] for b in w) >= sig_close * 0.998,
+          "newhigh": max(b[2] for b in w) > dayhigh,
+          "strong": c3 >= sig_close * 1.003 and min(b[3] for b in w) >= sig_close * 0.998 and sum(b[5] for b in w) >= 3 * avg5v}
+    out = {}
+    for name, key in WAIT_CONFIRM:
+        if key and not ok[key]:
+            continue
+        e_idx = k0 if key is None else k0 + 3
+        entry = allbars[e_idx][4]
+        res = {}
+        for ename, tgt, stp in WAIT_EXITS:
+            t_px, s_px = entry * (1 + tgt / 100), entry * (1 - stp / 100)
+            intra = cnc = None
+            days_seen = {day}
+            for x in range(e_idx + 1, len(allbars)):
+                tt, oo, hh, ll, cc, _ = allbars[x]
+                d = tt[:10]
+                if d != day and intra is None:
+                    intra = 100 * (allbars[x - 1][4] / entry - 1) - COST  # squared off at the last bar of the signal day
+                if d not in days_seen:
+                    days_seen.add(d)
+                    if len(days_seen) > 6:  # CNC: carried 5 more sessions without target or stop -> sell
+                        cnc = 100 * (allbars[x - 1][4] / entry - 1) - S.COST
+                        break
+                if d == day and tt[11:16] >= "15:15" and intra is None:
+                    intra = 100 * (oo / entry - 1) - COST  # square off at 15:15
+                hit = None
+                if ll <= s_px:
+                    hit = min(oo, s_px)
+                elif hh >= t_px:
+                    hit = max(oo, t_px) if d != day else t_px
+                if hit is not None:
+                    r = 100 * (hit / entry - 1)
+                    if intra is None and d == day and tt[11:16] < "15:15":
+                        intra = r - COST
+                    cnc = r - S.COST
+                    break
+            if cnc is not None:
+                res[ename] = (intra if intra is not None else cnc, cnc)
+        out[name] = res
+    return out
+
+
+def wait_test(cfg, kite):
+    av = avg_volumes(kite, cfg)
+    syms = [(s, v[0]) for s, v in av.items() if v[2] >= RULE["min_value_cr"] * 1e7]
+    R = {}
+    ndays = set()
+    for n, (s, tok) in enumerate(syms, 1):
+        try:
+            bars = m5(kite, s, tok)
+        except Exception as e:
+            print("skip", s, e)
+            continue
+        idx_by_day = {}
+        for k, b in enumerate(bars):
+            idx_by_day.setdefault(b[0][:10], []).append(k)
+        keys = sorted(idx_by_day)
+        vols = [sum(bars[k][5] for k in idx_by_day[d]) for d in keys]
+        for i in range(21, len(keys)):
+            ks = idx_by_day[keys[i]]
+            if len(ks) < 60:
+                continue
+            prev_close, avgv = bars[idx_by_day[keys[i - 1]][-1]][4], sum(vols[i - 20:i]) / 20
+            avg5v = avgv / 75
+            cum_pv = cum_v = 0.0
+            hi, lo = -1e18, 1e18
+            for k in ks:
+                t, o, h, l, c, v = bars[k]
+                cum_pv += (h + l + c) / 3 * v
+                cum_v += v
+                hi_before, hi, lo = hi, max(hi, h), min(lo, l)
+                end = (dt.datetime.strptime(t[11:16], "%H:%M") + dt.timedelta(minutes=5)).strftime("%H:%M")
+                if end not in CHECKS:
+                    continue
+                vwap = cum_pv / cum_v
+                up = 100 * (c / prev_close - 1)
+                pos = (c - lo) / (hi - lo) if hi > lo else 0
+                pace = cum_v / max(S.vol_fraction(dt.time(int(end[:2]), int(end[3:]))), 0.05) / (avgv or 1e18)
+                if not (RULE["min_up"] <= up <= RULE["max_up"] and c > vwap and pos >= RULE["range_pos"] and pace >= RULE["vol_pace"]):
+                    continue
+                ndays.add(keys[i])
+                for cname, ex in wait_trades(bars, k, c, vwap, hi, avg5v).items():
+                    for ename, (ri, rc) in ex.items():
+                        R.setdefault((cname, ename), []).append((ri, rc, keys[i]))
+                break  # first signal per stock per day
+        if n % 50 == 0:
+            print(f"  {n}/{len(syms)}")
+    out = [f"\u23f1 MOVERS: WAIT 15 MIN, THEN BUY FOR +1-2% - {len(syms)} shares, {len(ndays)} days with signals (5-min data)",
+           "Signal = mover rule at 10:00-13:00 (first per share per day). Entry = close 15 min later if the confirmation passed",
+           "(or at the signal for 'no wait'). INTRADAY = square off 15:15 (0.08% costs); CNC = carry up to 5 more sessions until",
+           "target or stop (0.25% costs). Stop is checked before target in the same bar (cautious).", ""]
+    for cname, _ in WAIT_CONFIRM:
+        out.append(cname + ":")
+        for ename, _, _ in WAIT_EXITS:
+            v = R.get((cname, ename), [])
+            if not v:
+                continue
+            ri, rc = [x[0] for x in v], [x[1] for x in v]
+            pos_days = {}
+            for x in v:
+                pos_days.setdefault(x[2], []).append(x[1])
+            good = sum(1 for d in pos_days.values() if st.mean(d) > 0)
+            out.append(f"  {ename:26s} n={len(v):4d} | INTRADAY win {100 * sum(x > 0 for x in ri) / len(ri):3.0f}% avg {st.mean(ri):+.3f}% "
+                       f"| CNC win {100 * sum(x > 0 for x in rc) / len(rc):3.0f}% avg {st.mean(rc):+.3f}% | CNC days + {good}/{len(pos_days)}")
+        out.append("")
+    out.append("Worth it only if clearly above +0.10%/trade AND better than 'no wait'. Research only - the bot never places orders.")
+    return "\n".join(out)
+
+
 CNC_EXITS = [("next day close", dict(n=1)), ("3 days", dict(n=3)), ("5 days", dict(n=5)),
              ("+2% target / -2% stop, max 5 days", dict(t=2, s=2, n=5)), ("+3% / -3%, max 10 days", dict(t=3, s=3, n=10)),
              ("+5% / -3%, max 15 days", dict(t=5, s=3, n=15)), ("SWING exits (10-day low max 8%, 21-EMA after day 5, 40 days)", dict(swing=True))]
@@ -332,6 +462,8 @@ def main():
             text = run_test(cfg, kite)
         elif mode == "cnc":
             text = cnc_test(cfg, kite)
+        elif mode == "wait":
+            text = wait_test(cfg, kite)
         else:
             text = movers_text(kite, cfg, movers_now(kite, cfg), only_new=(mode == "auto"))
         if text:
