@@ -581,6 +581,13 @@ def company_lines(kite, sym, token=None, B=None, F=None, short=False):
     except Exception as e:
         out.append(f"\U0001f3e2 Fundamentals: failed ({type(e).__name__})")
     try:
+        import sectors
+        sl = sectors.sector_line(kite, sym)
+        if sl:
+            out.append(sl)
+    except Exception as e:
+        print("sector line:", e)
+    try:
         import fund
         if B is None:
             tok = token or int(TOKENS.get(sym, 0))

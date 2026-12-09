@@ -32,6 +32,7 @@ Telegram commands (only from chat ids listed in config.json):
   /tipchannels      status of the automatic channel reader (setup: top of channel_reader.py)
   /tipchannel add @name   add a channel for the auto-reader (also: remove @name, list)
   /update           download the latest code from GitHub and restart (keeps config.json and data)
+  /sectors          sector status: today / 1 week / 1 month / 3 months, vs NIFTY, strong or weak (/sectors today | 1w | 3m)
   /bigmove          today's candidates for a +20-30% move in 3-4 months (leader stocks, ranked)
   /bigtest          test which conditions came before +20-30% moves (NIFTY 500, 7 years; 10-20 min)
   /blockdeals       latest session's NSE block deals (sent every weekday morning at sw_deals_time, 08:30 = yesterday's)
@@ -582,6 +583,15 @@ def handle(m, cfg, kite, tg, live):
                 + ("Auto-reader: ready - it restarts with this list within a minute (check /tipchannels)." if ready else
                    "Auto-reader not set up yet (needs a one-time login on the PC - see the top of channel_reader.py). "
                    "Until then FORWARD the channel's posts to me."), chat)
+    elif cmd in ("/sectors", "/sector"):
+        if not kite.logged_in():
+            tg.send("Kite not logged in - send /login first.", chat)
+        else:
+            log = open(os.path.join(DATA, "swing.log"), "a", encoding="utf-8")
+            env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+            subprocess.Popen([sys.executable, os.path.join(HERE, "sectors.py")] + args[:1], cwd=HERE, stdout=log, stderr=log,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=env)
+            tg.send("Sector status coming (under a minute; the first time ~1 minute to download).", chat)
     elif cmd in ("/bigtest", "/bigmove"):
         log = open(os.path.join(DATA, "swing.log"), "a", encoding="utf-8")
         env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
@@ -672,7 +682,7 @@ BUTTONS = {"today": "/today", "start": "/resume", "stop": "/pause", "status": "/
            "login": "/login", "levels": "/levels", "signal": "/signal", "backtest": "/backtest",
            "help": "/help", "menu": "/help", "hours": "/hours", "ok": "/ok", "paper": "/status",
            "swing": "/swing", "swingtest": "/swingtest",
-           "blockdeals": "/blockdeals", "blockweek": "/blockweek", "longterm": "/lt", "swingpaper": "/swingpaper", "whatsapptest": "/whatsapptest", "ipotest": "/ipotest", "tips": "/tips", "tipchannels": "/tipchannels", "update": "/update", "bigmove": "/bigmove", "bigtest": "/bigtest"}
+           "blockdeals": "/blockdeals", "blockweek": "/blockweek", "longterm": "/lt", "swingpaper": "/swingpaper", "whatsapptest": "/whatsapptest", "ipotest": "/ipotest", "tips": "/tips", "tipchannels": "/tipchannels", "update": "/update", "bigmove": "/bigmove", "bigtest": "/bigtest", "sectors": "/sectors"}
 ALIASES = {"/paper": "/status", "/settings": "/config", "/stop": "/pause", "/menu": "/help"}
 
 def run_swing(mode):

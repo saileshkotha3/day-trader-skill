@@ -90,6 +90,10 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   pace >= 1.5x (C) +3.46%/trade, 44% win, profit factor 2.22 (764 trades); volume only (A) +2.91%, PF 2.00 (1,155);
   options only (B) +2.11%, PF 1.75 (1,743) - its extra trades without a volume surge averaged only +0.8%. Default is
   now sw_entry_style = option+volume (live alerts and the /plan 5-min check).
+- **/sectors** (`sectors.py`): 28 NSE sector indices from Kite - today, 1 week, 1 month, 3 months, 1-month strength vs
+  NIFTY, above/below 50- and 200-day avg; STRONG (beats NIFTY by 2%+ in a month and above 50-day) / NEUTRAL / WEAK.
+  Sort: /sectors today | 1w | 3m. Every /plan and BUY alert gets a line "Sector: Auto STRONG (1M +3.2% vs NIFTY ...)"
+  (stock -> sector from the NIFTY 500 list's Industry column, banks and defence overridden). Info only, not backtested.
 - **Big moves** (`bigmove.py`): `/bigtest` tests on NIFTY 500 (7 years, every 5th day) which conditions came before
   +20% / +30% in the next 80 trading days (~4 months) and how often +20% was touched before -10%, vs the baseline
   (any stock, any day), with both halves of the period: uptrend, strict trend, near 52-week high, RS top 20/10% (6-month
