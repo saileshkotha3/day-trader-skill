@@ -4,3 +4,4 @@ pandas>=1.5
 numpy>=1.23
 openpyxl>=3.0
 tzdata; platform_system == "Windows"
+yfinance>=0.2

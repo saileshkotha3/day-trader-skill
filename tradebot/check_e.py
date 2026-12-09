@@ -24,13 +24,13 @@ os.chdir(HERE)
 # fingerprints of the latest files (07 Dec 2026), line endings ignored
 LATEST = {
     "backtest.py": "b1041c8bca02c434",
-    "bot.py": "3f83e0bf1b2ba830",
-    "config.example.json": "e68ccd75a1be6c70",
+    "bot.py": "f7869c21fe2a4a5a",
+    "config.example.json": "653934dd08fd3c0d",
     "diag.py": "1f7b913c3800fcdf",
     "install_autostart.bat": "d98028ffad3d5ff8",
     "kite_io.py": "a25bca3fc8bbaf80",
     "remove_autostart.bat": "cbbaa36fb22ddd77",
-    "requirements.txt": "7737eab70d4deb3e",
+    "requirements.txt": "0c54d85964f7f3e4",
     "restart_bot.bat": "7101937436056ffe",
     "review.py": "d427a66e4a167b03",
     "start_bot.bat": "f8bd9c885b3ee391",
@@ -43,7 +43,8 @@ LATEST = {
     "long_term.py": "54b84e785c11fe9e",
     "entry_style.py": "8e1ec1a9d4c9115f",
     "entry_card.py": "b977fd7bd684f445",
-    "stock_swing.py": "812f288c94a25dd5",
+    "fund.py": "ee2c64f38fab57d2",
+    "stock_swing.py": "5fce9a845467257d",
     "notify.py": "5dd14fca843c5f9b",
 }
 SECRETS = ("telegram_bot_token", "kite_api_key", "kite_api_secret")
@@ -95,6 +96,11 @@ for mod, pipname in (("requests", "requests"), ("kiteconnect", "kiteconnect"), (
         say("OK", f"{mod} {v if isinstance(v, str) else ''}".strip())
     except Exception:
         say("FIX", f"{mod} not installed -> pip install {pipname}")
+try:
+    importlib.import_module("yfinance")
+    say("OK", "yfinance (company fundamentals in alerts)")
+except Exception:
+    say("WARN", "yfinance not installed -> pip install yfinance  (needed for the company fundamentals in alerts/plan)")
 if os.name == "nt":
     try:
         importlib.import_module("tzdata")

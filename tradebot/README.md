@@ -82,6 +82,12 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   "I allow callmebot to send me messages", put the apikey it replies with in config.json (`whatsapp_alerts: true`,
   `whatsapp_phone: "+91..."`, `whatsapp_apikey`), restart, send `/whatsapptest`. Only the short headline of the
   intraday BUY / pullback-BUY alerts goes to WhatsApp; Telegram keeps everything. Keep config.json private.
+- **Company check** (`fund.py`, setting `sw_company`): every BUY alert and /plan shows the company's fundamentals
+  (Yahoo Finance via `pip install yfinance`, cached 7 days): GOOD / AVERAGE / WEAK from 6 checks - ROE >= 15%,
+  debt/equity < 1, profit margin >= 8%, sales growth >= 10%, profit growth >= 10%, profit in every recent quarter -
+  plus the last 4-5 quarters of sales and profit, and the RECENT PATTERN (steady uptrend / recovering after a
+  correction / downtrend, tight base, big news-type move in the last 10 days, near or far from the 52-week high,
+  1/3/6-month return vs NIFTY). Info only: not part of the tested rules.
 - **Trend rule** (setting `sw_trend_rule`, /config "Swing trend rule"): `200` (default) = price above a rising
   200-day avg; `strict` = the old price > 50 > 150 > 200, 200 rising, within 25% of the 52-week high, RSI > 50.
   Tested on 35 stocks 2019-2026 (breakouts, NIFTY filter, one trade per stock at a time): strict 906 trades +1.71%/trade;

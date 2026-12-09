@@ -571,6 +571,29 @@ def after_date(B, i):
             f"   {rule}")
 
 
+def company_lines(kite, sym, token=None, B=None, F=None, short=False):
+    """Fundamentals (Yahoo, info only) + recent price pattern. Never raises."""
+    out = []
+    try:
+        import fund
+        out += fund.fund_lines(sym, short)
+    except Exception as e:
+        out.append(f"\U0001f3e2 Fundamentals: failed ({type(e).__name__})")
+    try:
+        import fund
+        if B is None:
+            tok = token or int(TOKENS.get(sym, 0))
+            B = daily(kite, sym, int(tok), dt.date.today() - dt.timedelta(days=500))
+            if B and B[-1]["d"] == dt.date.today().isoformat():
+                B = B[:-1]
+            F = features(B)
+        NB = daily(kite, "NIFTY_50_INDEX", NIFTY_TOKEN, dt.date.today() - dt.timedelta(days=200))
+        out += fund.pattern_lines(B, F, [b["c"] for b in NB], short)
+    except Exception as e:
+        out.append(f"\U0001f4c8 Pattern: failed ({type(e).__name__})")
+    return out
+
+
 def plan_cmd(cfg, kite, syms, full=False, asof=None):
     set_trend(cfg)
     if not TOKENS:
@@ -608,8 +631,11 @@ def plan_cmd(cfg, kite, syms, full=False, asof=None):
                 tp = text.split("\n")
                 keep = [ln for ln in tp[1:] if ln.startswith(("SL:", "EXIT:", "\u26a0"))]
                 text = "\n".join([tp[0], entry_card.card(kite, s, int(TOKENS[s]), B, F, live, cfg, asof)] + keep)
+                comp = company_lines(kite, s, B=B, F=F, short=not full) if cfg.get("sw_company", True) else []
                 if not full:
                     text = entry_card.simple(s)
+                if comp:
+                    text += "\n" + "\n".join(comp)
                 if later:
                     text += "\n" + later
             except Exception as e:
@@ -1136,7 +1162,8 @@ def early_check(cfg, kite, now_t, today):
                 f"Why: crossed its breakout price \u20b9{x['pivot']:,.2f} with the 5-min buy signal\n"
                 f"\U0001f6d1 Stop-loss \u20b9{stop:,.2f} ({100*(stop/entry-1):.1f}%)\n"
                 f"\u2b50 Quality {grade} (volume on pace {pace:.1f}x normal)\n"
-                f"Check first: /plan {x['stock']}  |  Research only - you decide\n---details---\n")
+                + ("\n".join(company_lines(kite, x["stock"], x.get("token"), short=True)) + "\n" if cfg.get("sw_company", True) else "")
+                + f"Check first: /plan {x['stock']}  |  Research only - you decide\n---details---\n")
         line = head + (f"EARLY BREAKOUT {x['stock']} @ {ltp:.2f} (pivot {x['pivot']:.2f}, +{100*(ltp/x['pivot']-1):.1f}%), grade {grade}, "
                 f"volume on pace for {pace:.1f}x normal, RSI {x['rsi']}" + (" W" if x["w"] else "") + (" M" if x["m"] else "")
                 + f". Stop {stop:.2f} ({100*(1-stop/entry):.1f}%)." + (f"\n{how}" if how else ""))
@@ -1180,7 +1207,8 @@ def early_check(cfg, kite, now_t, today):
             line = (f"\U0001f7e2 BUY ALERT (pullback): {r['stock']} at \u20b9{entry:,.2f}\n"
                     f"Why: came back to its breakout price \u20b9{r['level']:,.2f} and turned up (5-min buy signal)\n"
                     f"\U0001f6d1 Stop-loss \u20b9{stop:,.2f} ({100*(stop/entry-1):.1f}%)\n"
-                    f"Check first: /plan {r['stock']}  |  Research only - you decide\n---details---\n"
+                    + ("\n".join(company_lines(kite, r["stock"], r.get("token"), short=True)) + "\n" if cfg.get("sw_company", True) else "")
+                    + f"Check first: /plan {r['stock']}  |  Research only - you decide\n---details---\n"
                     f"RETEST ENTRY {r['stock']} @ {entry:.2f}: dipped to {low:.2f} (breakout level {r['level']:.2f} from {r['breakout']}), "
                     f"back above it. Stop {stop:.2f} ({100*(1-stop/entry):.1f}%).\n{how}\n(retest rule tested at the close: +2.1%/trade; "
                     "the intraday options trigger is not backtested)")

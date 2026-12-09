@@ -800,6 +800,7 @@ MENU = [
     ("\U0001f501 Retest buys (2nd chance) paper-buy", "sw_retest_paper", [(True, "On"), (False, "Off")]),
     ("\U0001f4c9 Swing trailing stop (starts once in that much profit)", "sw_trail_pct", [(0, "Off"), (2, "2%"), (3, "3%"), (5, "5%")]),
     ("\U0001f4bc Swing paper: max open positions per book", "sw_max_positions", [(5, "5"), (8, "8"), (10, "10"), (15, "15"), (0, "No limit")]),
+    ("\U0001f3e2 Company check in alerts (fundamentals + pattern)", "sw_company", [(True, "On"), (False, "Off")]),
     ("\U0001f4c8 Swing trend rule", "sw_trend_rule", [("200", "Above rising 200-day (tested more trades)"), ("strict", "Strict 50>150>200")]),
     ("\U0001f3af Early alert entry rule", "sw_entry_style", [("option", "Options rules"), ("option+volume", "Options + volume"), ("volume", "Volume surge (old)")]),
     ("\U0001f4f0 Stock swing news check", "sw_news", [(True, "On"), (False, "Off")]),
