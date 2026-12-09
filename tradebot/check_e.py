@@ -51,7 +51,7 @@ LATEST = {
     "sectors.py": "5c9c6936a517d649",
     "bigmove.py": "a86c9600d0fa0d5a",
     "tips.py": "e7f337e0faa10265",
-    "channel_reader.py": "4a1e920f88a5592b",
+    "channel_reader.py": "abd4a6da6f0ff09e",
     "ipo_test.py": "e4f23a9dfd6b1afc",
     "fund.py": "ee2c64f38fab57d2",
     "stock_swing.py": "89f3c1e8aafebfc4",
