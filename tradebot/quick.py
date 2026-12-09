@@ -5,7 +5,9 @@ SIGNAL (per share, 09:20-14:45): day +1% to +6% and above VWAP; in the last 3 mi
 minutes and is above 3 minutes ago; 3-minute volume >= 2x normal; pending buy quantity >= 1.1x sell quantity;
 ROOM: no resistance (yesterday's high, 20-day high, 52-week high) within +qp_target% above the price (above all of
 them = new highs = open room). ENTRY: at once (paper). EXIT by qp_mode:
-  "nextday" (default, your rule): +qp_target% (2) target today or tomorrow, NO stop, else sold tomorrow at 15:15; 0.25%.
+  "nextday" (default, your rule): NO stop; once the price is +qp_trail_start% (1) up, a qp_trail% (1) trailing stop under
+             the highest price takes over (no fixed target); not sold by then -> sold tomorrow at 15:15; 0.25%.
+             (qp_trail 0 = old rule: +qp_target% target, else sold tomorrow.)
   "cnc": +qp_target% target or -qp_stop% (1) stop, max 5 sessions, 0.25%.   "intraday": target/stop, out at 15:15, 0.08%.
 SIZE: qp_capital (50,000) in qp_max_pos (5) slots. /quick = book; /quick why SYMBOL = which check fails.
 Research only - no real orders.
@@ -81,13 +83,20 @@ class Engine:
         tgt, stp = float(cfg.get("qp_target", 2.0)), float(cfg.get("qp_stop", 1.0))
         cost = 0.08 if mode == "intraday" else 0.25
         nostop = mode == "nextday" or float(cfg.get("qp_stop", 1.0)) <= 0
+        trail, trail_start = float(cfg.get("qp_trail", 1.0)), float(cfg.get("qp_trail_start", 1.0))
         msgs = []
         for p in list(B["open"]):
             ltp = (q.get("NSE:" + p["s"]) or {}).get("last_price")
             if not ltp:
                 continue
             p["last"] = ltp
-            why = ("target" if ltp >= p["target"] else "stop" if not nostop and ltp <= p["stop"] else
+            p["peak"] = max(p.get("peak", p["entry"]), ltp)
+            trailing = mode == "nextday" and trail > 0
+            if trailing and not p.get("trail_on") and p["peak"] >= p["entry"] * (1 + trail_start / 100):
+                p["trail_on"] = True
+            tstop = p["peak"] * (1 - trail / 100) if p.get("trail_on") else None
+            why = (f"trailing stop {trail:g}% under the top {p['peak']:,.2f}" if tstop and ltp <= tstop else
+                   "target" if not trailing and ltp >= p["target"] else "stop" if not nostop and ltp <= p["stop"] else
                    "square off 15:15" if mode == "intraday" and t >= dt.time(15, 15) else
                    "next-day exit 15:15" if mode == "nextday" and p["day"] != now.date().isoformat() and t >= dt.time(15, 15) else
                    "5 sessions" if mode == "cnc" and p.get("sessions", 1) > 5 and t >= dt.time(15, 15) else None)
@@ -153,8 +162,12 @@ class Engine:
                                   stop=round(ltp * (1 - stp / 100), 2), time=now.isoformat(timespec="minutes"),
                                   day=now.date().isoformat(), sessions=1, ratio=round(ratio, 2), room=room))
             held.add(s)
-            msgs.append(f"⚡ QUICK PAPER BUY {qty} {s} @ {ltp:,.2f} = Rs {qty * ltp:,.0f} | target {ltp * (1 + tgt / 100):,.2f} "
-                        f"(+{tgt:g}%) " + ("no stop, else sold tomorrow 15:15" if nostop and mode == "nextday" else f"stop {ltp * (1 - stp / 100):,.2f}")
+            msgs.append(f"⚡ QUICK PAPER BUY {qty} {s} @ {ltp:,.2f} = Rs {qty * ltp:,.0f} | "
+                        + ("" if mode == "nextday" and trail > 0 else f"target {ltp * (1 + tgt / 100):,.2f} ")
+                        + ("" if mode == "nextday" and trail > 0 else f"(+{tgt:g}%) ")
+                        + (f"no stop; from +{trail_start:g}% ({ltp * (1 + trail_start / 100):,.2f}) trail {trail:g}% under the top; else sold tomorrow 15:15"
+                           if mode == "nextday" and trail > 0 else "no stop, else sold tomorrow 15:15" if nostop and mode == "nextday"
+                           else f"stop {ltp * (1 - stp / 100):,.2f}")
                         + f" | buyers {ratio:.1f}x | "
                         + (f"room {room:.1f}%" if room is not None else "at new highs"))
         if t >= dt.time(15, 20):
@@ -188,20 +201,25 @@ def report(cfg):
     inv = sum(p["qty"] * p.get("last", p["entry"]) for p in B["open"])
     eq = cash + inv
     nd = cfg.get("qp_mode", "nextday") == "nextday"
-    out = [f"⚡ QUICK PAPER BOOK ({'ON' if cfg.get('qp_on') else 'OFF'}; mode {cfg.get('qp_mode', 'nextday')}, target "
-           f"+{cfg.get('qp_target', 2)}%, " + ("no stop, else sold next day 15:15" if nd else f"stop -{cfg.get('qp_stop', 1)}%")
+    out = [f"⚡ QUICK PAPER BOOK ({'ON' if cfg.get('qp_on') else 'OFF'}; mode {cfg.get('qp_mode', 'nextday')}, "
+           + ("" if nd and float(cfg.get("qp_trail", 1)) > 0 else f"target +{cfg.get('qp_target', 2)}%, ") + (f"no stop; from +{cfg.get('qp_trail_start', 1)}% trail {cfg.get('qp_trail', 1)}% under the top; else sold next day 15:15"
+                                               if nd and float(cfg.get("qp_trail", 1)) > 0 else "no stop, else sold next day 15:15" if nd
+                                               else f"stop -{cfg.get('qp_stop', 1)}%")
            + f", {cfg.get('qp_max_pos', 5)} slots)",
            f"Capital Rs {cap:,.0f} -> now Rs {eq:,.0f} ({100 * (eq / cap - 1):+.2f}%) | cash Rs {cash:,.0f} | open Rs {inv:,.0f}"]
     for p in B["open"]:
         last = p.get("last", p["entry"])
         out.append(f"  OPEN {p['s']} {p['qty']} @ {p['entry']:,.2f} ({p['time'][5:16].replace('T', ' ')}) -> {last:,.2f} "
-                   f"{100 * (last / p['entry'] - 1):+.2f}% | target {p['target']:,.2f}, stop {p['stop']:,.2f}")
+                   f"{100 * (last / p['entry'] - 1):+.2f}% | top {p.get('peak', p['entry']):,.2f}"
+                   + (f", TRAIL ON stop {p['peak'] * (1 - float(cfg.get('qp_trail', 1)) / 100):,.2f}" if p.get("trail_on") else
+                      f", trail starts at {p['entry'] * (1 + float(cfg.get('qp_trail_start', 1)) / 100):,.2f}" if nd else
+                      f", target {p['target']:,.2f}, stop {p['stop']:,.2f}"))
     cl = B["closed"]
     if cl:
         r = [c["ret"] for c in cl]
         out.append(f"Closed {len(cl)}: win {100 * sum(x > 0 for x in r) / len(r):.0f}%, avg {sum(r) / len(r):+.2f}%/trade, "
                    f"total Rs {sum(c['pnl'] for c in cl):+,.0f} | targets {sum(c['why'] == 'target' for c in cl)}, "
-                   f"stops {sum(c['why'] == 'stop' for c in cl)}, next-day exits {sum(c['why'].startswith('next-day') for c in cl)}"
+                   f"stops {sum(c['why'] == 'stop' for c in cl)}, trailing exits {sum(c['why'].startswith('trailing') for c in cl)}, next-day exits {sum(c['why'].startswith('next-day') for c in cl)}"
                    + f", worst {min(r):+.1f}%")
         for c in cl[-8:]:
             out.append(f"  {c['exit_time'][5:16].replace('T', ' ')} {c['s']} {c['ret']:+.2f}% Rs {c['pnl']:+,.0f} ({c['why']})")
@@ -210,5 +228,5 @@ def report(cfg):
     if nd:
         out.append("History (movers, uptrend + NIFTY ok): +1% target else next day: 66% hit, +0.12%/trade; +2%: 38% hit, +0.07%;"
                    " no stop -> 1 in 20 trades loses ~3%+, worst -9% to -14% (gaps).")
-    out.append("Paper only - no real orders. /quick on | off | reset | mode nextday|cnc|intraday | target 2 | stop 1 | why SYMBOL")
+    out.append("Paper only - no real orders. /quick on | off | reset | mode nextday|cnc|intraday | trail 1 | trailstart 1 | target 2 | stop 1 | why SYMBOL")
     return "\n".join(out)

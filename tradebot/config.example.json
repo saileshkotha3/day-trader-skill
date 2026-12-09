@@ -84,6 +84,8 @@
   "qp_mode": "nextday",
   "qp_target": 2.0,
   "qp_stop": 1.0,
+  "qp_trail": 1.0,
+  "qp_trail_start": 1.0,
   "pp_on": false,
   "pp_capital": 50000,
   "pp_max_pos": 5,

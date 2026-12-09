@@ -92,8 +92,8 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   now sw_entry_style = option+volume (live alerts and the /plan 5-min check).
 - **QUICK paper book** (`quick.py`, `/quick on`): every minute; 1-3 minute burst: day +1-6%, above VWAP, price up in 2 of
   the last 3 minutes, 3-min volume 2x+ normal, buyers >= 1.1x sellers, and ROOM: no resistance (yesterday's high,
-  20-day high, 52-week high) within +qp_target% (new highs = open). Paper buy at once; qp_mode nextday (default): +qp_target (2%) target today or tomorrow, NO stop, else
-  sold tomorrow 15:15 (0.25%) - history for movers (uptrend + NIFTY ok): +1% target 66% hit +0.12%/trade, +2% 38% hit
+  20-day high, 52-week high) within +qp_target% (new highs = open). Paper buy at once; qp_mode nextday (default): NO stop; from +qp_trail_start (1%) a qp_trail (1%) trailing stop
+  under the highest price (no fixed target), else sold tomorrow 15:15 (0.25%; qp_trail 0 = +2% target instead) - history for movers (uptrend + NIFTY ok): +1% target 66% hit +0.12%/trade, +2% 38% hit
   +0.07%, 1 in 20 trades -3% or worse, worst -9 to -14%; qp_mode cnc (+2%/-1%, max 5 sessions) or intraday (out 15:15); Rs 50,000 in 5 slots; one
   trade per share per day. /quick, /quick why SYMBOL, /quick off | reset | mode | target | stop. Runs next to PRESSURE.
 - **PRESSURE paper book** (`pressure.py`, `/pressure on`): live, every minute 09:20-15:25, one quote call for the liquid

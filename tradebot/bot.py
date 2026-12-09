@@ -32,7 +32,7 @@ Telegram commands (only from chat ids listed in config.json):
   /tipchannels      status of the automatic channel reader (setup: top of channel_reader.py)
   /tipchannel add @name   add a channel for the auto-reader (also: remove @name, list)
   /update           download the latest code from GitHub and restart (keeps config.json and data)
-  /quick            QUICK paper book (Rs 50k): 1-3 min burst + room for 2% -> +2% target, else sold next day (no stop); /quick on | off | why SYMBOL
+  /quick            QUICK paper book (Rs 50k): 1-3 min burst + room for 2% -> from +1% trail 1%, else sold next day (no stop); /quick on | off | why SYMBOL
   /pressure         PRESSURE paper book (Rs 50k): 1-min buying pressure, 5-min wait, 2% trailing stop; /pressure on | off
   /movers           intraday: strongest shares now + BUY above / stop / +1% +2% targets
   /movers auto on 15   repeat every 15 min (5-30) with only NEW names; /movers auto off
@@ -597,8 +597,10 @@ def handle(m, cfg, kite, tg, live):
             msg = set_config(cfg, ["qp_on", "true" if sub == "on" else "false"])
         elif sub == "mode" and args[1:2] and args[1].lower() in ("cnc", "intraday", "nextday"):
             msg = set_config(cfg, ["qp_mode", args[1].lower()])
-        elif sub in ("target", "stop", "capital") and args[1:2]:
+        elif sub in ("target", "stop", "capital", "trail") and args[1:2]:
             msg = set_config(cfg, ["qp_" + sub, args[1]])
+        elif sub == "trailstart" and args[1:2]:
+            msg = set_config(cfg, ["qp_trail_start", args[1]])
         elif sub == "why" and args[1:2]:
             tg.send(quick.why_text(QUICK, args[1].upper().replace("NSE:", ""), cfg), chat)
             return
