@@ -463,6 +463,141 @@ def vol_test(cfg, kite):
     out.append("Worth it only if VOLUME SURGE is clearly above +0.10%/trade AND better than PRICE UP ONLY. Research only - no orders.")
     return "\n".join(out)
 
+
+M1 = os.path.join(S.DATA, "m1_cache")
+
+
+def m1(kite, sym, tok, days=30):
+    """~30 days of 1-minute bars (Kite allows 60 per call), cached for the day."""
+    os.makedirs(M1, exist_ok=True)
+    p = os.path.join(M1, sym.replace("&", "_") + ".json")
+    try:
+        c = json.load(open(p))
+        if c.get("day") == dt.date.today().isoformat():
+            return c["b"]
+    except (OSError, ValueError):
+        pass
+    to = dt.datetime.now()
+    rows = kite.kc.historical_data(tok, to - dt.timedelta(days=days), to, "minute")
+    b = [(str(r["date"])[:16].replace("T", " "), r["open"], r["high"], r["low"], r["close"], r["volume"]) for r in rows]
+    json.dump(dict(day=dt.date.today().isoformat(), b=b), open(p, "w"))
+    time.sleep(0.35)
+    return b
+
+
+TRAILS = [("trail 1% from the top", 1.0), ("trail 1.5% from the top", 1.5), ("trail 2% from the top", 2.0)]
+MWAIT = [("no wait: buy at the signal", 0), ("wait 5 min: higher and no dip", 5)]
+
+
+def trail_exit(bars, e_idx, entry, trail, day):
+    """Trailing stop from the highest price since entry (starts at entry - trail%).
+    Returns (intraday_ret, cnc_ret, cnc_minutes). Intraday: out by 15:15. CNC: trail runs on, max 10 sessions."""
+    peak, intra, seen = entry, None, {day}
+    for x in range(e_idx + 1, len(bars)):
+        t, o, h, l, c, _ = bars[x]
+        d = t[:10]
+        if d != day and intra is None:
+            intra = 100 * (bars[x - 1][4] / entry - 1) - COST
+        if d not in seen:
+            seen.add(d)
+            if len(seen) > 11:
+                return intra, 100 * (bars[x - 1][4] / entry - 1) - S.COST, x - e_idx
+        if d == day and t[11:16] >= "15:15" and intra is None:
+            intra = 100 * (o / entry - 1) - COST
+        stop = peak * (1 - trail / 100)
+        if l <= stop:
+            px = min(o, stop)
+            if intra is None:
+                intra = 100 * (px / entry - 1) - COST
+            return intra, 100 * (px / entry - 1) - S.COST, x - e_idx
+        peak = max(peak, h)
+    last = bars[-1][4]  # still open when the data ends: valued at the last price
+    return (intra if intra is not None else 100 * (last / entry - 1) - COST), 100 * (last / entry - 1) - S.COST, len(bars) - 1 - e_idx
+
+
+def minute_test(cfg, kite, top=200):
+    """BUYING PRESSURE on 1-minute bars: mover (day +1% to +6%, above VWAP) and in the last 5 minutes at least 4 green
+    candles, closes rising, the last 3 volumes rising and 5-min volume >= 3x normal (daily avg / 375 per minute).
+    Optional 5-min wait: higher than the signal and never below it. Exit: trailing stop 1 / 1.5 / 2% from the highest
+    price (intraday: out by 15:15, 0.08%; CNC: trail continues up to 10 sessions, 0.25%). Baseline: mover only."""
+    av = avg_volumes(kite, cfg)
+    syms = sorted(((s, v) for s, v in av.items() if v[2] >= RULE["min_value_cr"] * 1e7), key=lambda x: -x[1][2])[:top]
+    G = {"BUYING PRESSURE (1-min)": {}, "MOVER ONLY (no pressure rule)": {}}
+    ndays = set()
+    for n, (s, v) in enumerate(syms, 1):
+        tok, avgv = v[0], v[1]
+        try:
+            bars = m1(kite, s, tok)
+        except Exception as e:
+            print("skip", s, e)
+            continue
+        per_min = avgv / 375 or 1
+        idx = {}
+        for k, b in enumerate(bars):
+            idx.setdefault(b[0][:10], []).append(k)
+        keys = sorted(idx)
+        for i in range(1, len(keys)):
+            ks = idx[keys[i]]
+            if len(ks) < 300:
+                continue
+            day, prev_close = keys[i], bars[idx[keys[i - 1]][-1]][4]
+            cum_pv = cum_v = 0.0
+            done = set()
+            for j, k in enumerate(ks):
+                t, o, h, l, c, vol = bars[k]
+                cum_pv += (h + l + c) / 3 * vol
+                cum_v += vol
+                hm = t[11:16]
+                if j < 6 or not ("09:20" <= hm <= "14:30"):
+                    continue
+                up = 100 * (c / prev_close - 1)
+                if not (1.0 <= up <= 6.0 and c > cum_pv / cum_v):
+                    continue
+                w = [bars[x] for x in ks[j - 4:j + 1]]
+                press = (sum(b[4] > b[1] for b in w) >= 4 and all(w[x][4] >= w[x - 1][4] for x in range(1, 5)) and w[4][4] > w[0][4]
+                         and w[2][5] < w[3][5] < w[4][5] and sum(b[5] for b in w) >= 3 * 5 * per_min)
+                for g, ok in (("BUYING PRESSURE (1-min)", press), ("MOVER ONLY (no pressure rule)", True)):
+                    if not ok or g in done:
+                        continue
+                    done.add(g)
+                    ndays.add(day)
+                    for wname, wn in MWAIT:
+                        e_idx = k + wn
+                        if e_idx >= len(bars) or bars[e_idx][0][:10] != day:
+                            continue
+                        if wn:
+                            ww = bars[k + 1:k + wn + 1]
+                            if not (bars[e_idx][4] > c and min(b[3] for b in ww) >= c):
+                                continue
+                        entry = bars[e_idx][4]
+                        for tname, tr in TRAILS:
+                            ri, rc, mins = trail_exit(bars, e_idx, entry, tr, day)
+                            if ri is not None and rc is not None:
+                                G[g].setdefault((wname, tname), []).append((ri, rc, hm, day))
+        if n % 25 == 0:
+            print(f"  {n}/{len(syms)}")
+    out = [f"\u23f1 1-MINUTE BUYING PRESSURE TEST - top {len(syms)} liquid NIFTY 500 shares, {len(ndays)} days (1-min data, ~30 days)",
+           "Signal 09:20-14:30 (first per share per day): day +1% to +6%, above VWAP, last 5 min: 4+ green candles, closes rising,",
+           "last 3 volumes rising, 5-min volume 3x+ normal. Exit: trailing stop from the top. INTRADAY out by 15:15 (0.08%);",
+           "CNC: trail keeps running up to 10 sessions (0.25%). Buy/sell order volume is not in Kite's history (live only).", ""]
+    for g, R in G.items():
+        out.append(f"== {g} ==")
+        for wname, _ in MWAIT:
+            for tname, _ in TRAILS:
+                v = R.get((wname, tname), [])
+                if not v:
+                    continue
+                ri, rc = [x[0] for x in v], [x[1] for x in v]
+                dd = {}
+                for x in v:
+                    dd.setdefault(x[3], []).append(x[0])
+                out.append(f"  {wname[:30]:30s} {tname:24s} n={len(v):5d} | INTRADAY win {100 * sum(x > 0 for x in ri) / len(ri):3.0f}% "
+                           f"avg {st.mean(ri):+.3f}% days+ {sum(1 for q in dd.values() if st.mean(q) > 0)}/{len(dd)} | "
+                           f"CNC win {100 * sum(x > 0 for x in rc) / len(rc):3.0f}% avg {st.mean(rc):+.3f}%")
+        out.append("")
+    out.append("Worth it only if BUYING PRESSURE is clearly above +0.10%/trade AND better than MOVER ONLY. Research only - no orders.")
+    return "\n".join(out)
+
 CNC_EXITS = [("next day close", dict(n=1)), ("3 days", dict(n=3)), ("5 days", dict(n=5)),
              ("+2% target / -2% stop, max 5 days", dict(t=2, s=2, n=5)), ("+3% / -3%, max 10 days", dict(t=3, s=3, n=10)),
              ("+5% / -3%, max 15 days", dict(t=5, s=3, n=15)), ("SWING exits (10-day low max 8%, 21-EMA after day 5, 40 days)", dict(swing=True))]
@@ -554,6 +689,8 @@ def main():
             text = wait_test(cfg, kite)
         elif mode == "volume":
             text = vol_test(cfg, kite)
+        elif mode == "minute":
+            text = minute_test(cfg, kite)
         else:
             text = movers_text(kite, cfg, movers_now(kite, cfg), only_new=(mode == "auto"))
         if text:

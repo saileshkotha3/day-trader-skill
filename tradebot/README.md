@@ -109,7 +109,11 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   `/movertest volume`: VOLUME SURGE = 3 five-min bars with rising volume, each 1.5x+ the normal for that time of day
   (2.5x+ together), 3 green bars with rising closes, above VWAP, day +0.5% to +6%, 09:35-14:00 -> same confirmations and
   exits, vs PRICE UP ONLY (same pattern without the volume rule), plus results by hour. News cannot be backtested (no
-  timestamped news archive); swing_news.py can be added as a live filter if the volume rule tests well. /movers tags each name "uptrend (CNC ok)" or "NO uptrend (skip for CNC)".
+  timestamped news archive); swing_news.py can be added as a live filter if the volume rule tests well.
+  `/movertest minute`: 1-minute BUYING PRESSURE on the top 200 liquid shares (~30 days of 1-min data): mover (day +1-6%,
+  above VWAP) + last 5 minutes 4+ green candles, rising closes, last 3 volumes rising, 5-min volume 3x+ normal; buy now or
+  after a 5-min wait (higher, no dip); exit by a trailing stop 1 / 1.5 / 2% from the highest price (intraday out by
+  15:15; CNC trail runs up to 10 sessions) vs MOVER ONLY. Buy-vs-sell order volume exists only live (Kite quote). /movers tags each name "uptrend (CNC ok)" or "NO uptrend (skip for CNC)".
 - **/sectors** (`sectors.py`): 28 NSE sector indices from Kite - today, 1 week, 1 month, 3 months, 1-month strength vs
   NIFTY, above/below 50- and 200-day avg; STRONG (beats NIFTY by 2%+ in a month and above 50-day) / NEUTRAL / WEAK.
   Sort: /sectors today | 1w | 3m. Every /plan and BUY alert gets a line "Sector: Auto STRONG (1M +3.2% vs NIFTY ...)"
