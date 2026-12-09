@@ -1100,7 +1100,17 @@ def run_scan(cfg, kite):
              f"BREAKOUT ENTRIES today (close > 20-day high, 1.5x vol, Daily trend OK; grade A = 2x vol): {len(breakouts)}\n"
              + ("\n".join(b[1] for b in breakouts[:40]) if breakouts else "none")
              + f"\n\nWatchlist (Monthly + Weekly + Daily pass): {len(watch)}, top 15\n" + "\n".join(w[2] for w in watch[:15]))
-    return [head, seg1, seg2, paper_report(cfg), extra]
+    bm = ""
+    if cfg.get("sw_bigmove", True):
+        try:
+            import bigmove
+            bm, short = bigmove.scan_section(data, feats, market_ok, day)
+            if short and cfg.get("whatsapp_alerts"):
+                import notify
+                notify.whatsapp(cfg, short)
+        except Exception as e:
+            bm = f"BIG MOVE section failed: {type(e).__name__}: {e}"
+    return [head, seg1, seg2, paper_report(cfg)] + ([bm] if bm else []) + [extra]
 
 
 def paper_report(cfg, prices=None):

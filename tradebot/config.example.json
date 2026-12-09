@@ -76,6 +76,7 @@
   "sw_entry_style": "option+volume",
   "sw_trend_rule": "200",
   "sw_company": true,
+  "sw_bigmove": true,
   "tip_reader": false,
   "tip_channels": [],
   "tg_api_id": 0,

@@ -100,6 +100,10 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   VCP alone 22% (worse than any stock); near-52w-high alone 27%. Same in both halves. Good years 2021/2023, weak
   2022/2024/2025. `/bigmove` (tuned to this): ENTRY TODAY = uptrend + RS top 20% + breakout or all-time-high close
   on 1.5x volume; LEADERS TO WATCH = uptrend + RS top 10%; ranked by RS.
+  The evening scan adds a "BIG MOVE - ENTRY TODAY" block (setting sw_bigmove; WhatsApp gets the names). /bigtest also
+  compares 7 ways to SELL these entries (+20%/-10%, +30%/-10%, +20%/-8%, swing exits, close below 50-day, 10% trail,
+  hold 80 days with -10% stop). Preview on 87 large caps: hold 80 days with -10% stop +5.6%/trade, 10% trail +4.1%,
+  +30%/-10% +4.0%, close below 50-day +3.3%, +20%/-10% +3.1%, swing exits +1.4% - the NIFTY 500 run decides.
 - **/update** (`self_update.bat`): from Telegram, the bot downloads the latest code of this branch from GitHub
   (needs Git on the PC, as update_from_github.bat), keeps config.json and data\, runs the self-check, restarts and
   reports "Updated to: <version>" plus any FIX lines. If nothing arrives in 5 minutes run update_from_github.bat.
