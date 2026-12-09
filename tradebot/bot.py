@@ -33,6 +33,7 @@ Telegram commands (only from chat ids listed in config.json):
   /tips             how the tips did, per channel (after 1/2/10/20/25/30/40 days vs NIFTY)
   /tipchannels      status of the automatic channel reader (setup: top of channel_reader.py)
   /tipchannel add @name   add a channel for the auto-reader (also: remove @name, list)
+  /tipchannel backfill 60  load the last 60 days of the channels' posts, so /tips can judge them at once
   /update           download the latest code from GitHub and restart (keeps config.json and data)
   /quick            QUICK paper book (Rs 50k): 1-3 min burst + room for 2% -> from +1% trail 1%, else sold next day 15:25 (no stop); /quick on | off | why SYMBOL
   /pressure         PRESSURE paper book (Rs 50k): 1-min buying pressure, 5-min wait, 2% trailing stop; /pressure on | off
@@ -575,6 +576,16 @@ def handle(m, cfg, kite, tg, live):
     elif cmd == "/tipchannel":
         sub = (args[0].lower() if args else "list")
         name = " ".join(args[1:]).strip()
+        if sub == "backfill":
+            days = next((int(x) for x in args[1:2] if x.isdigit()), 60)
+            msg = set_config(cfg, ["tip_backfill_days", str(min(365, max(1, days)))])
+            rd = TIP_READER.get("proc")
+            if rd and rd.poll() is None:
+                rd.terminate()
+            TIP_READER["t"] = 0
+            tg.send(msg + f"\nThe channel reader restarts and loads the last {days} days of posts (once per channel). "
+                    "In a few minutes you get 'Loaded past tips', then send /tips.", chat)
+            return
         chans = [str(x) for x in cfg.get("tip_channels", [])]
         if sub in ("add", "remove") and not name:
             tg.send("Usage: /tipchannel add @channelname   |   /tipchannel remove @channelname   |   /tipchannel list", chat)
@@ -777,7 +788,7 @@ BUTTONS = {"today": "/today", "start": "/resume", "stop": "/pause", "status": "/
            "help": "/help", "menu": "/help", "hours": "/hours", "ok": "/ok", "paper": "/status",
            "swing": "/swing", "swingtest": "/swingtest",
            "blockdeals": "/blockdeals", "blockweek": "/blockweek", "longterm": "/lt", "swingpaper": "/swingpaper", "whatsapptest": "/whatsapptest", "ipotest": "/ipotest", "tips": "/tips", "tipchannels": "/tipchannels", "update": "/update", "bigmove": "/bigmove", "bigtest": "/bigtest", "sectors": "/sectors", "movers": "/movers", "movertest": "/movertest", "pressure": "/pressure", "quick": "/quick", "m17test": "/m17test", "m17": "/m17"}
-ALIASES = {"/paper": "/status", "/settings": "/config", "/stop": "/pause", "/menu": "/help"}
+ALIASES = {"/tipschannels": "/tipchannels", "/tipchannel_list": "/tipchannels", "/paper": "/status", "/settings": "/config", "/stop": "/pause", "/menu": "/help"}
 
 def run_swing(mode):
     """Start stock_swing.py in the background (it sends its own Telegram report)."""

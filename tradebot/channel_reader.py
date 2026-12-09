@@ -16,13 +16,16 @@ Setup once on the PC (about 5 minutes):
 WARNING: the login is saved in data/tg_user.session. That file = access to your Telegram account.
 Never share it, never upload it. Delete it (and log out the session in Telegram > Settings > Devices) to stop.
 """
+import datetime as dt
+import json
 import os
 import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-SESSION = os.path.join(HERE, "data", "tg_user")
+DATA = os.path.join(HERE, "data")
+SESSION = os.path.join(DATA, "tg_user")
 
 
 def cfg_load():
@@ -76,6 +79,29 @@ def run():
         print(f"Channel reader: watching {', '.join(names.values()) or 'nothing'}" + (f" ({missing} not found - join them first)" if missing else ""))
         if not want:
             return
+        days = int(cfg.get("tip_backfill_days", 0) or 0)
+        if days > 0:  # load past posts once per channel (marker file), so /tips can judge the channel at once
+            mpath = os.path.join(DATA, "tips_backfilled.json")
+            try:
+                done = json.load(open(mpath))
+            except (OSError, ValueError):
+                done = {}
+            since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)
+            for cid in want:
+                key = f"{cid}:{days}"
+                if done.get(key):
+                    continue
+                n = 0
+                async for m in c.iter_messages(cid, offset_date=None, reverse=False):
+                    if m.date < since:
+                        break
+                    text = m.raw_text or ""
+                    if text.strip():
+                        tips.add_inbox(text, names[cid], "", backfill=True, t=m.date.timestamp())
+                        n += 1
+                done[key] = dt.date.today().isoformat()
+                json.dump(done, open(mpath, "w"))
+                print(f"backfill {names[cid]}: {n} posts from the last {days} days")
 
         @c.on(events.NewMessage(chats=want))
         async def on_post(ev):

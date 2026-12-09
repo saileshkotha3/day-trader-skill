@@ -105,6 +105,7 @@
   "sw_bigmove_paper": true,
   "tip_reader": false,
   "tip_channels": [],
+  "tip_backfill_days": 0,
   "tg_api_id": 0,
   "tg_api_hash": "",
   "sw_news": true,

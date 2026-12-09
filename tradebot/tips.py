@@ -37,11 +37,11 @@ SUPPORT RESISTANCE BREAKOUT CHART DAILY WEEKLY MONTHLY VIEW JUST ONLY ALL NOT YE
 RESULT RESULTS QUARTER EPS PAT FII DII MF ETF SIP USD""".split())
 
 
-def add_inbox(text, source, link="", manual=False):
+def add_inbox(text, source, link="", manual=False, backfill=False, t=None):
     os.makedirs(S.DATA, exist_ok=True)
     with open(INBOX, "a", encoding="utf-8") as fh:
-        fh.write(json.dumps(dict(t=time.time(), source=source or "unknown", text=text, link=link, manual=manual),
-                            ensure_ascii=False) + "\n")
+        fh.write(json.dumps(dict(t=t or time.time(), source=source or "unknown", text=text, link=link, manual=manual,
+                                 backfill=backfill), ensure_ascii=False) + "\n")
 
 
 def pending():
@@ -129,6 +129,7 @@ def process(cfg, kite):
     S.TOKENS.update(syms)
     T = load()
     today = dt.date.today()
+    past = {}
     for ln in lines:
         try:
             msg = json.loads(ln)
@@ -141,6 +142,15 @@ def process(cfg, kite):
                 S.tg_send(cfg, f"\U0001f4e8 Tip from {src}: no NSE share name found (write the NSE symbol in CAPITALS, e.g. RBLBANK).")
             continue
         sl, tgt = levels(text)
+        if msg.get("backfill"):  # a past post: record it with the price of that day (no plan message, no live watch)
+            for s in found:
+                tid = f"{int(msg.get('t', 0))}-{s}"
+                if not any(t["id"] == tid for t in T["tips"]):
+                    T["tips"].append(dict(id=tid, stock=s, source=src, time=dt.datetime.fromtimestamp(msg["t"]).isoformat(timespec="minutes"),
+                                          price=None, sl=sl if len(found) == 1 else None, target=tgt if len(found) == 1 else None,
+                                          text=text[:300], link="", past=True))
+                    past[src] = past.get(src, 0) + 1
+            continue
         try:
             q = kite.kc.ltp(["NSE:" + s for s in found])
         except Exception:
@@ -174,6 +184,10 @@ def process(cfg, kite):
                 notify.whatsapp(cfg, head)
             except Exception:
                 pass
+    if past:
+        save(T)
+        S.tg_send(cfg, "\U0001f4e8 Loaded past tips: " + ", ".join(f"{k}: {v}" for k, v in past.items())
+                  + " (priced at that day's close). Send /tips to see how they did.")
     with open(OFFSET, "w") as fh:
         fh.write(str(new_off))
 
