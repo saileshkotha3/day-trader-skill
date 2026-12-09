@@ -25,7 +25,7 @@ Telegram commands (only from chat ids listed in config.json):
   /plan RBLBANK full  the full scorecard (points, timeframes, levels)
   /plan RBLBANK 04-12-2026  status as it was at that day's close + what happened next
   /whatsapptest     send a test WhatsApp message (setup: top of notify.py)
-  /m17test [days]   NIFTY 30-min minute-17 options backtest (first check 10:32, +5%/-3%, no expiry day) + sweep; default 365 days
+  /m17test [days]   NIFTY 30-min minute-17 options backtest: current (+5%/-3%) vs improved (trailing stop, move >= 10 pts); no trade before 10:15, on expiry day or when VIX is 16-18; default 365 days
   /ipotest          test 'IPO base breakout' on all NSE listings of the last ~5 years (15-30 min)
   (forward a channel post)  the bot finds the shares in it, sends the plan, watches them 10 days, tracks the tip
   /tip <text>       same as forwarding a post
@@ -518,7 +518,8 @@ def handle(m, cfg, kite, tg, live):
         subprocess.Popen([sys.executable, os.path.join(HERE, "m17_backtest.py"), "bot", days], cwd=HERE, stdout=log, stderr=log,
                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=env)
         tg.send(f"M17 backtest started: {days} days of NIFTY 1-min from Kite, first check 10:32 (no trade before 10:15), "
-                "+5%/-3%, no expiry day, plus a target/stop sweep (2-5 minutes). Results + trades CSV will arrive here.", chat)
+                "current +5%/-3% vs improved (trailing stop, move >= 10 pts), no expiry day, VIX 16-18 days skipped, plus a sweep "
+                "(2-5 minutes). Results + trades CSV will arrive here.", chat)
     elif cmd == "/ipotest":
         log = open(os.path.join(DATA, "swing.log"), "a", encoding="utf-8")
         env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")

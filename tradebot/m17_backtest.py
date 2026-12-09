@@ -16,7 +16,10 @@ Rules (all in CONFIG below):
       - stop -3%;
       - the end of the 30-min candle;
       - 15:15.
-  * No trades on the weekly expiry day.
+  * No trades on the weekly expiry day, and none on days when the previous
+    day's India VIX closed between 16 and 18 (lost in every version tested).
+  * --improved: only if NIFTY moved >= 10 pts in the candle so far; no fixed
+    target - once +10% the stop trails 5% below the high; may hold 60 min more.
 
 Data:
   * NIFTY 1-min candles: /m17test downloads them with the bot's Kite login into
@@ -61,12 +64,19 @@ CONFIG = dict(
     expiry_weekday=1,         # Tuesday (NIFTY weekly expiry since Sep 2025)
     need_1m=True, need_15m=True,
     max_trades_per_day=12,
+    skip_vix=(16.0, 18.0),    # skip the day if the previous day's India VIX close is in [lo, hi); None = trade every day
+    min_move=0,               # Nifty must have moved at least this many points in the 30-min candle so far
+    trail=None,               # (start, gap): once premium is up `start`, stop trails `gap` below the high (replaces target)
+    hold=0,                   # extra minutes a trade may stay open after the 30-min candle ends (with trail)
     one_position_at_a_time=True,
     strike_step=50,
     rate=0.065,
     vix_mult=1.0,             # scale VIX -> option IV
     brokerage_per_order=20.0, slippage_pct=0.0005,
 )
+
+# "improved" preset: skip small moves + trailing stop + skip VIX 16-18 (best on the Nov 2025-Dec 2026 test)
+IMPROVED = dict(min_move=10, trail=(0.10, 0.05), hold=60, stop=0.03, skip_vix=(16.0, 18.0))
 
 # ---------------------------------------------------------------- data
 def hm(m):  return "%02d:%02d" % (m // 60, m % 60)
@@ -128,7 +138,9 @@ def run(days, vix, C, date_from=None, date_to=None):
         dd = dt.date.fromisoformat(d); exp = next_expiry(dd, C["expiry_weekday"])
         if C["skip_expiry_day"] and exp == dd: continue
         if exp == dd: exp += dt.timedelta(7)
-        prev = [x for x in vdates if x < d]; iv = (vix[prev[-1]] if prev else 14.0) / 100 * C["vix_mult"]
+        prev = [x for x in vdates if x < d]; pvix = vix[prev[-1]] if prev else 14.0
+        if C.get("skip_vix") and C["skip_vix"][0] <= pvix < C["skip_vix"][1]: continue
+        iv = pvix / 100 * C["vix_mult"]
         wdays = sum(1 for i in range(1, (exp - dd).days + 1) if (dd + dt.timedelta(i)).weekday() < 5)
         T = lambda m: (wdays * 375 + 930 - (m + 1)) / (375 * 252)
         busy_until, n_today = -1, 0
@@ -141,6 +153,7 @@ def run(days, vix, C, date_from=None, date_to=None):
                 h15o, h15c = B[hm(s0)][0], B[hm(s0 + 14)][3]
                 m1o, m1c = B[hm(chk - 1)][0], B[hm(chk - 1)][3]
             except KeyError: continue
+            if abs(now - o30) < C.get("min_move", 0): continue
             up = now > o30 and (not C["need_15m"] or h15c > h15o) and (not C["need_1m"] or m1c > m1o)
             dn = now < o30 and (not C["need_15m"] or h15c < h15o) and (not C["need_1m"] or m1c < m1o)
             if not (up or dn): continue
@@ -149,15 +162,19 @@ def run(days, vix, C, date_from=None, date_to=None):
             S0 = B[hm(chk)][0]; K = round(S0 / C["strike_step"]) * C["strike_step"]
             entry = bs(S0, K, T(chk) + 1 / (375 * 252), iv, cp, C["rate"])
             tgt, stp = entry * (1 + C["target"]), entry * (1 - C["stop"])
-            end = min(s0 + 30, sq); exit_px, why, xt = None, None, None
+            end = min(s0 + 30 + C.get("hold", 0), sq); exit_px, why, xt = None, None, None
+            ts, gap = C.get("trail") or (None, None); peak = entry
             for m in range(chk, end):
                 k = hm(m)
                 if k not in B: continue
                 o, h, l, c = B[k]
                 worst = bs(l if cp == "CE" else h, K, T(m), iv, cp, C["rate"])
                 best = bs(h if cp == "CE" else l, K, T(m), iv, cp, C["rate"])
-                if worst <= stp: exit_px, why, xt = stp, "stop", m; break     # stop assumed first
-                if best >= tgt: exit_px, why, xt = tgt, "target", m; break
+                if worst <= stp: exit_px, why, xt = stp, ("trail" if stp > entry * (1 - C["stop"]) + 1e-9 else "stop"), m; break
+                if ts is None and best >= tgt: exit_px, why, xt = tgt, "target", m; break
+                if ts is not None:
+                    peak = max(peak, best)
+                    if peak >= entry * (1 + ts): stp = max(stp, peak * (1 - gap))
                 exit_px, why, xt = bs(c, K, T(m), iv, cp, C["rate"]), "time", m + 1
             if exit_px is None: continue
             pnl = (exit_px - entry) * q - charges(entry, exit_px, q, C)
@@ -176,7 +193,7 @@ def summary(trades, label=""):
     avgw = sum(t["pnl"] for t in w) / len(w) if w else 0
     l = [t["pnl"] for t in trades if t["pnl"] <= 0]; avgl = sum(l) / len(l) if l else 0
     return (f"{label}trades {n} on {days} days | wins {len(w)/n:.0%} | target {by['target']} stop {by['stop']} "
-            f"time {by['time']} | avg win {avgw:,.0f} avg loss {avgl:,.0f} | NET Rs {net:,.0f} | max DD Rs {dd:,.0f}")
+            f"time {by['time']} trail {by['trail']} | avg win {avgw:,.0f} avg loss {avgl:,.0f} | NET Rs {net:,.0f} | max DD Rs {dd:,.0f}")
 
 def monthly(trades):
     m = collections.OrderedDict()
@@ -210,15 +227,17 @@ def bot_run(days=365):
     D, V = load_nifty(C["nifty_csv"]), load_vix(C["vix_csv"])
     lines = [f"M17 BACKTEST  {next(iter(D))} .. {next(reversed(D))} ({len(D)} days), {C['lots']} lots x {C['lot_size']}",
              "Option prices MODELLED (Black-Scholes + VIX): real fills are worse. Charges + 0.05% slippage included.", ""]
-    T = run(D, V, C)
-    lines += [f"RULES NOW: first check {C['first_check']} (no trade before 10:15), +{C['target']:.0%} / -{C['stop']:.0%}, "
-              f"exit at 30m end / {C['square_off']}, no expiry day", summary(T), "", "Month by month:", monthly(T), "",
-              "SWEEP (first check / target / stop):"]
+    T0 = run(D, V, C)
+    CI = dict(C, **IMPROVED); T = run(D, V, CI)
+    lines += [f"Both versions: first check {C['first_check']} (no trade before 10:15), no expiry day, skip days with VIX 16-18.", "",
+              f"CURRENT (+{C['target']:.0%} / -{C['stop']:.0%}, exit at 30m end):", summary(T0), "",
+              "IMPROVED (move >= 10 pts, trail 5% below high once +10%, stop -3%, hold up to 60 min more):", summary(T),
+              "", "IMPROVED month by month:", monthly(T), "", "SWEEP, current exits (first check / target / stop):"]
     for first, tg, sl in itertools.product(["09:32", "10:32"], [0.05, 0.10, 0.15], [0.03, 0.05]):
         X = dict(C, first_check=first, target=tg, stop=sl); R = run(D, V, X)
         net = sum(t["pnl"] for t in R); w = sum(t["pnl"] > 0 for t in R)
         lines.append(f"  {first}  +{tg:.0%}/-{sl:.0%}: {len(R)} trades, wins {w/max(len(R),1):.0%}, NET Rs {net:,.0f}")
-    out = os.path.join(HERE, "data", f"m17_trades_{dt.date.today():%Y%m%d}.csv")
+    out = os.path.join(HERE, "data", f"m17_trades_improved_{dt.date.today():%Y%m%d}.csv")
     if T:
         with open(out, "w", newline="") as f:
             w = csv.DictWriter(f, fieldnames=list(T[0])); w.writeheader(); w.writerows(T)
@@ -236,6 +255,8 @@ def main():
     p.add_argument("--target", type=float); p.add_argument("--stop", type=float)
     p.add_argument("--lots", type=int); p.add_argument("--max-trades", type=int)
     p.add_argument("--allow-expiry", action="store_true")
+    p.add_argument("--improved", action="store_true", help="move>=10 pts, trail +10%%/5%%, hold +60 min, skip VIX 16-18")
+    p.add_argument("--vix-skip", help="e.g. 16-18, or 'none'")
     p.add_argument("--from", dest="dfrom"); p.add_argument("--to", dest="dto")
     p.add_argument("--trades", help="write trades to this CSV")
     p.add_argument("--sweep", action="store_true"); p.add_argument("--monthly", action="store_true")
@@ -245,6 +266,8 @@ def main():
                  ("target", a.target), ("stop", a.stop), ("lots", a.lots), ("max_trades_per_day", a.max_trades)):
         if v is not None: C[k] = v
     if a.allow_expiry: C["skip_expiry_day"] = False
+    if a.improved: C.update(IMPROVED)
+    if a.vix_skip: C["skip_vix"] = None if a.vix_skip == "none" else tuple(float(x) for x in a.vix_skip.split("-"))
     if a.fetch: fetch_kite(a.days, C["nifty_csv"]); return
     days, vix = load_nifty(C["nifty_csv"]), load_vix(C["vix_csv"])
     print(f"data: {len(days)} days {next(iter(days))} .. {next(reversed(days))} | {C['lots']} lots x {C['lot_size']} | option prices MODELLED (Black-Scholes + VIX)")
@@ -254,7 +277,8 @@ def main():
             print(summary(run(days, vix, X, a.dfrom, a.dto), f"first {first} tgt {tg:.0%} stop {sl:.0%}: "))
         return
     T = run(days, vix, C, a.dfrom, a.dto)
-    print(f"rules: first check {C['first_check']}, target +{C['target']:.0%}, stop -{C['stop']:.0%}, exit by 30m end / {C['square_off']}, skip expiry day {C['skip_expiry_day']}")
+    print(f"rules: first check {C['first_check']}, " + (f"trail from +{C['trail'][0]:.0%} gap {C['trail'][1]:.0%}, hold +{C['hold']}m" if C.get('trail') else f"target +{C['target']:.0%}")
+          + f", stop -{C['stop']:.0%}, min move {C['min_move']} pts, skip VIX {C['skip_vix']}, skip expiry day {C['skip_expiry_day']}")
     print(summary(T))
     if a.monthly: print(monthly(T))
     if a.trades and T:

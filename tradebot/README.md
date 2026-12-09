@@ -166,7 +166,10 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   (default 365 days).
   - Check at minute 17 of each 30-min candle. The **first check is 10:32**, so there are no trades before 10:15.
   - CE if the 30-min candle so far, its first 15 minutes and the last 1-min candle are all up; PE if all down.
-  - Buys the ATM weekly option, 10 lots. Exit at +5%, -3% or the end of the 30-min candle; no expiry-day trades.
+  - Buys the ATM weekly option, 10 lots. Exit at +5%, -3% or the end of the 30-min candle.
+  - No trades on expiry day, or when the previous day's India VIX closed between 16 and 18.
+  - Also reports the IMPROVED version: only if NIFTY moved >= 10 points in the candle so far; no fixed target,
+    instead once +10% the stop trails 5% below the high; -3% stop; may hold up to 60 minutes more.
   - It also sweeps targets and stops and sends a trades CSV.
   - Option prices are modelled (Black-Scholes + VIX), so real fills are worse.
   - Also runs on its own: `python m17_backtest.py --help`.
