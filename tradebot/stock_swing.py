@@ -594,6 +594,47 @@ def company_lines(kite, sym, token=None, B=None, F=None, short=False):
     return out
 
 
+def young_plan(cfg, kite, sym, B, live, asof=None):
+    """Info card for stocks with under 300 days of history (new listings): the tested rules need 300+ days."""
+    i = len(B) - 1
+    px = live or B[i]["c"]
+    c = [b["c"] for b in B]
+    rs = lambda x: f"\u20b9{x:,.2f}"
+    pct = lambda a, b: f"{100 * (a / b - 1):+.1f}%"
+    hi = max(B, key=lambda b: b["h"])
+    lo = min(B, key=lambda b: b["l"])
+    L = [f"\U0001f4cc {sym}  {rs(px)}" + ("" if live else f" (close on {B[i]['d']})"),
+         f"\U0001f195 NEW LISTING: {len(B)} trading days of history (first day {B[0]['d']})",
+         "\u26a0\ufe0f The tested swing rules need 300+ days (200-day avg). This is INFO ONLY - not a tested buy signal."]
+    L.append(f"Since listing: first close {rs(B[0]['c'])} ({pct(px, B[0]['c'])} now) | high {rs(hi['h'])} on {hi['d']} "
+             f"({pct(px, hi['h'])}) | low {rs(lo['l'])} on {lo['d']}")
+    avg = lambda n: sum(c[-n:]) / n if len(c) >= n else None
+    a20, a50, a100 = avg(20), avg(50), avg(100)
+    tr = []
+    for n, a in (("20", a20), ("50", a50), ("100", a100)):
+        if a:
+            tr.append(("\u2705" if px > a else "\u274c") + f"above {n}-day avg {a:,.0f}")
+    if a50 and len(c) >= 70:
+        a50_old = sum(c[-70:-20]) / 50
+        tr.append(("\u2705" if a50 > a50_old else "\u274c") + "50-day avg rising")
+    if tr:
+        L.append("Trend: " + "  ".join(tr))
+    if len(B) >= 21:
+        lvl20 = max(b["h"] for b in B[-21:-1])
+        v20 = sum(b["v"] for b in B[-21:-1]) / 20 or 1
+        L.append(f"Breakout level (20-day high) {rs(lvl20)}: price {pct(px, lvl20)} | last day volume {B[i]['v'] / v20:.1f}x the 20-day avg")
+        ath = max(b["h"] for b in B[:-1])
+        if px > ath:
+            L.append(f"\U0001f680 Above its highest price since listing ({rs(ath)}) - an 'IPO base breakout' (info only, untested here)")
+        elif lvl20 >= ath * 0.98:
+            L.append(f"\U0001f440 Near its highest price since listing {rs(ath)} ({pct(px, ath)}) - watch for a close above it on strong volume")
+        stop = max(min(b["l"] for b in B[-10:]), px * 0.92)
+        L.append(f"\U0001f6d1 If you buy anyway: stop-loss {rs(stop)} ({pct(stop, px)}) = 10-day low, max 8% | keep the size small")
+    else:
+        L.append("Under 20 days of trading: too early for levels - only the company check below.")
+    return "\n".join(L)
+
+
 def plan_cmd(cfg, kite, syms, full=False, asof=None):
     set_trend(cfg)
     if not TOKENS:
@@ -610,18 +651,34 @@ def plan_cmd(cfg, kite, syms, full=False, asof=None):
             continue
         try:
             B = daily(kite, s, int(TOKENS[s]), start)
-            if len(B) < 300:
-                out.append(f"{s}: under 300 days of history (new listing) - no plan")
-                continue
             live = (q.get("NSE:" + s) or {}).get("last_price")
             later = ""
             if asof:
                 n = len([b for b in B if b["d"] <= asof.isoformat()])
-                if n < 300:
-                    out.append(f"{s}: not enough history before {asof}")
+                if n < 1:
+                    out.append(f"{s}: not listed yet on {asof}")
                     continue
-                later = after_date(B, n - 1)
+                try:
+                    later = after_date(B, n - 1) if n >= 15 else ""
+                except Exception:
+                    later = ""
                 B, live = B[:n], None
+            if len(B) < 300:
+                if live and B and B[-1]["d"] == dt.date.today().isoformat():
+                    B = B[:-1] or B
+                text = young_plan(cfg, kite, s, B, live, asof)
+                if cfg.get("sw_company", True):
+                    F = features(B) if len(B) >= 60 else None
+                    comp = company_lines(kite, s, B=B, F=F, short=not full) if F else []
+                    if not F:
+                        try:
+                            import fund
+                            comp = fund.fund_lines(s, not full)
+                        except Exception:
+                            comp = []
+                    text += ("\n" + "\n".join(comp)) if comp else ""
+                out.append(text + ("\n" + later if later else ""))
+                continue
             if live and B[-1]["d"] == dt.date.today().isoformat():
                 B = B[:-1]  # today's unfinished bar: plan from yesterday's close + live price
             F = features(B)

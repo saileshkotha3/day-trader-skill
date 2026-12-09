@@ -82,6 +82,10 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   "I allow callmebot to send me messages", put the apikey it replies with in config.json (`whatsapp_alerts: true`,
   `whatsapp_phone: "+91..."`, `whatsapp_apikey`), restart, send `/whatsapptest`. Only the short headline of the
   intraday BUY / pullback-BUY alerts goes to WhatsApp; Telegram keeps everything. Keep config.json private.
+- **New listings** (under 300 trading days): /plan shows an info card instead of "no plan" - days since listing,
+  first close / high / low since listing, price vs 20/50/100-day avg, 20-day breakout level and volume, an
+  "IPO base breakout" note when price is above its highest price since listing, a 10-day-low stop idea, company
+  check and pattern; with a date also WHAT HAPPENED NEXT. Info only: the tested rules need 300+ days.
 - **Company check** (`fund.py`, setting `sw_company`): every BUY alert and /plan shows the company's fundamentals
   (Yahoo Finance via `pip install yfinance`, cached 7 days): GOOD / AVERAGE / WEAK from 6 checks - ROE >= 15%,
   debt/equity < 1, profit margin >= 8%, sales growth >= 10%, profit growth >= 10%, profit in every recent quarter -

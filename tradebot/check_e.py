@@ -44,7 +44,7 @@ LATEST = {
     "entry_style.py": "8e1ec1a9d4c9115f",
     "entry_card.py": "b977fd7bd684f445",
     "fund.py": "ee2c64f38fab57d2",
-    "stock_swing.py": "5fce9a845467257d",
+    "stock_swing.py": "a6f31b6d48f81610",
     "notify.py": "5dd14fca843c5f9b",
 }
 SECRETS = ("telegram_bot_token", "kite_api_key", "kite_api_secret")
