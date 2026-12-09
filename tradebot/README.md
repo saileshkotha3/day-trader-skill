@@ -162,6 +162,16 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   target hit first, plus the channel's STYLE: what setup each tip was in (falling stock / chase after a 20%+ month /
   at a breakout / just under / pullback) and how each kind did, the move and volume spike before the post (late / pump
   warning), and our-rules-agree vs not. `/tipchannels` = reader status. data/tg_user.session = access to your Telegram account: never share.
+- **/m17** (`m17paper.py`): **live M17 paper book**, on by default (setting `m17_on`).
+  - Every weekday it trades the improved minute-17 NIFTY options rule on paper with live Kite prices, 10 lots.
+  - Checks at 10:32, 11:02 … 15:02. It needs CALL/PUT agreement on the 30-min, 15-min and 1-min candles,
+    and a move of at least 10 points.
+  - Stop -3%; once +10% the stop trails 5% under the top; time exit 60 min after the 30-min candle; out by 15:15.
+  - Skips expiry days and days after an India VIX close of 16-18.
+  - Telegram messages: the day's status at 09:16, then every paper BUY and SELL with P&L after charges.
+  - `/m17` shows the book: open position, win rate, total, month by month.
+  - Change settings with `/m17 off | on | reset | lots 5 | stop 3 | trail 5 | trailstart 10 | move 10 | vix 16-18 | vix none`.
+  - Every check is logged to `data/m17_signals.csv`. Paper only - it never places an order.
 - **/m17test [days]** (`m17_backtest.py`): backtests the NIFTY 30-min "minute-17" options rule on Kite 1-min data
   (default 365 days).
   - Check at minute 17 of each 30-min candle. The **first check is 10:32**, so there are no trades before 10:15.

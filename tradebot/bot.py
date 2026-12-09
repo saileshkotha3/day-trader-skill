@@ -25,6 +25,7 @@ Telegram commands (only from chat ids listed in config.json):
   /plan RBLBANK full  the full scorecard (points, timeframes, levels)
   /plan RBLBANK 04-12-2026  status as it was at that day's close + what happened next
   /whatsapptest     send a test WhatsApp message (setup: top of notify.py)
+  /m17              M17 paper book (NIFTY options, live): minute-17 rule, improved version, 10 lots; /m17 on | off | reset
   /m17test [days]   NIFTY 30-min minute-17 options backtest: current (+5%/-3%) vs improved (trailing stop, move >= 10 pts); no trade before 10:15, on expiry day or when VIX is 16-18; default 365 days
   /ipotest          test 'IPO base breakout' on all NSE listings of the last ~5 years (15-30 min)
   (forward a channel post)  the bot finds the shares in it, sends the plan, watches them 10 days, tracks the tip
@@ -85,6 +86,7 @@ import stock_swing
 import long_term
 import notify
 import pressure
+import m17paper
 import quick
 import regime
 from backtest import backtest, load_cfg, summarize
@@ -619,6 +621,20 @@ def handle(m, cfg, kite, tg, live):
                 os.replace(quick.BOOK, quick.BOOK + f".{now():%Y%m%d%H%M}.bak")
             msg = "QUICK paper book reset (old one kept as a .bak file)."
         tg.send((msg + "\n\n" if msg else "") + quick.report(cfg), chat)
+    elif cmd == "/m17":
+        sub = (args[0].lower() if args else "")
+        msg = ""
+        keys = {"lots": "m17_lots", "stop": "m17_stop", "trail": "m17_trail", "trailstart": "m17_trail_start",
+                "move": "m17_min_move", "vix": "m17_vix_skip", "first": "m17_first", "hold": "m17_hold"}
+        if sub in ("on", "off"):
+            msg = set_config(cfg, ["m17_on", "true" if sub == "on" else "false"])
+        elif sub in keys and args[1:2]:
+            msg = set_config(cfg, [keys[sub], args[1]])
+        elif sub == "reset":
+            if os.path.exists(m17paper.BOOK):
+                os.replace(m17paper.BOOK, m17paper.BOOK + f".{now():%Y%m%d%H%M}.bak")
+            msg = "M17 paper book reset (old one kept as a .bak file)."
+        tg.send((msg + "\n\n" if msg else "") + m17paper.report(cfg), chat)
     elif cmd == "/pressure":
         sub = (args[0].lower() if args else "")
         msg = ""
@@ -760,7 +776,7 @@ BUTTONS = {"today": "/today", "start": "/resume", "stop": "/pause", "status": "/
            "login": "/login", "levels": "/levels", "signal": "/signal", "backtest": "/backtest",
            "help": "/help", "menu": "/help", "hours": "/hours", "ok": "/ok", "paper": "/status",
            "swing": "/swing", "swingtest": "/swingtest",
-           "blockdeals": "/blockdeals", "blockweek": "/blockweek", "longterm": "/lt", "swingpaper": "/swingpaper", "whatsapptest": "/whatsapptest", "ipotest": "/ipotest", "tips": "/tips", "tipchannels": "/tipchannels", "update": "/update", "bigmove": "/bigmove", "bigtest": "/bigtest", "sectors": "/sectors", "movers": "/movers", "movertest": "/movertest", "pressure": "/pressure", "quick": "/quick", "m17test": "/m17test"}
+           "blockdeals": "/blockdeals", "blockweek": "/blockweek", "longterm": "/lt", "swingpaper": "/swingpaper", "whatsapptest": "/whatsapptest", "ipotest": "/ipotest", "tips": "/tips", "tipchannels": "/tipchannels", "update": "/update", "bigmove": "/bigmove", "bigtest": "/bigtest", "sectors": "/sectors", "movers": "/movers", "movertest": "/movertest", "pressure": "/pressure", "quick": "/quick", "m17test": "/m17test", "m17": "/m17"}
 ALIASES = {"/paper": "/status", "/settings": "/config", "/stop": "/pause", "/menu": "/help"}
 
 def run_swing(mode):
@@ -872,6 +888,7 @@ def swing_early(cfg, kite, tg, state):
 TIP_READER = {}
 PRESSURE = pressure.Engine()
 QUICK = quick.Engine()
+M17 = m17paper.Engine()
 
 
 def intraday_auto(cfg, kite, state):
@@ -966,7 +983,7 @@ def set_config(cfg, args):
             new = float(raw)
         else:
             new = raw
-            if key in ("first_entry", "last_entry", "flat_by", "sw_scan_time", "sw_deals_time", "lt_time"):
+            if key in ("first_entry", "last_entry", "flat_by", "sw_scan_time", "sw_deals_time", "lt_time", "m17_first"):
                 S.hhmm(new)  # raises if not HH:MM
             if key == "lt_day" and new[:3].title() not in DAYS:
                 raise ValueError("use Mon, Tue, Wed, Thu or Fri")
@@ -974,6 +991,8 @@ def set_config(cfg, args):
                 new = new[:3].title()
             if key in ("pp_mode", "qp_mode") and new not in ("cnc", "intraday") + (("nextday",) if key == "qp_mode" else ()):
                 raise ValueError("use cnc or intraday")
+            if key == "m17_vix_skip" and new.lower() not in ("none", "off"):
+                lo, hi = (float(x) for x in new.split("-"))  # raises if not like 16-18
             if key == "sw_trend_rule" and new not in ("200", "strict"):
                 raise ValueError("use 200 or strict")
             if key == "sw_entry_style" and new not in ("volume", "option", "option+volume"):
@@ -1212,6 +1231,11 @@ def main():
             intraday_auto(cfg, kite, intra_state)
             PRESSURE.tick(cfg, kite, tg, now())
             QUICK.tick(cfg, kite, tg, now())
+            try:
+                M17.tick(cfg, kite, tg, now())
+            except Exception as e:  # never let the M17 paper book stop the other books
+                traceback.print_exc()
+                print("m17 tick failed:", e)
         except Exception as e:
             traceback.print_exc()
             if time.time() - last_err > 300:
