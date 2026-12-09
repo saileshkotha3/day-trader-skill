@@ -42,7 +42,7 @@ LATEST = {
     "deal_study.py": "f5b9f05130d4610d",
     "long_term.py": "54b84e785c11fe9e",
     "entry_style.py": "cf8ea01b90bcb319",
-    "entry_card.py": "4cf7fc0cfdba9060",
+    "entry_card.py": "0872103d1bb1e98f",
     "self_update.bat": "570f641c124a1dd6",
     "tg_login.bat": "ce8552332d0e6e14",
     "quick.py": "5f842a37eaf9f073",

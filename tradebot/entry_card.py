@@ -263,7 +263,8 @@ def card(kite, sym, token, B, F, live, cfg, asof=None):
            "   EXTRA: " + "  ".join(mark(v) + n for n, v in bonus),
            "   (all MUST = entry allowed; EXTRA = strength. Tested edge: NIFTY>50d, Vol≥2x, retest. ➖ = needs live market)"]
     INFO.clear()
-    INFO.update(asof=asof.isoformat() if asof else None, px=px, live=live, stage=stage, level=level, gap=gap, stop=stop, e21=e21, idx_ok=idx_ok, trig=trig,
+    INFO.update(s200=f["s200"][i], s200_20=f["s200"][i - 20] if i >= 20 else None, close=B[i]["c"],
+                asof=asof.isoformat() if asof else None, px=px, live=live, stage=stage, level=level, gap=gap, stop=stop, e21=e21, idx_ok=idx_ok, trig=trig,
                 musts=musts, m_ok=m_ok, b_ok=b_ok, grade=grade[:1], bo_vol=bv,
                 bo_day=B[k]["d"] if k is not None else None,
                 hold_stop=SW.initial_stop(B, k) if k is not None else None,
@@ -288,6 +289,13 @@ def simple(sym):
     buy_stop = st
     if stage == "AVOID":
         L += ["\U0001f534 DON'T BUY", f"Why: the stock is not in an uptrend (needs {SW.trend_txt()})"]
+        a200, a20 = d.get("s200"), d.get("s200_20")
+        if a200 and a20 and SW.TREND["rule"] != "strict":
+            ok, bad = "\u2705", "\u274c"
+            above = ok if d["close"] > a200 else bad
+            slope = (ok + " rising") if a200 > a20 else (bad + " still falling")
+            note = " - after a big fall the average needs time to turn up" if d["close"] > a200 and a200 <= a20 else ""
+            L.append(f"   {above} last close {rs(d['close'])} vs 200-day avg {rs(a200)} | {slope} ({rs(a20)} 20 days ago -> {rs(a200)}){note}")
         buy_stop = None
     elif not d["idx_ok"]:
         L += ["\U0001f534 DON'T BUY (any stock)", "Why: the market is weak - NIFTY is below its 50-day average"]
