@@ -375,6 +375,94 @@ def wait_test(cfg, kite):
     return "\n".join(out)
 
 
+
+def vol_test(cfg, kite):
+    """VOLUME SURGE: 3 five-min bars in a row with rising volume, each >= 1.5x the normal volume for that time of day
+    (20-day average of the same bar) and together >= 2.5x, 3 green bars with rising closes, price above VWAP, day change
+    +0.5% to +6%, 09:35-14:00. Then the same 15-min confirmations and +1-2% exits as /movertest wait.
+    Compared with PRICE ONLY (the same price pattern without the volume rule)."""
+    av = avg_volumes(kite, cfg)
+    syms = [(s, v[0]) for s, v in av.items() if v[2] >= RULE["min_value_cr"] * 1e7]
+    G = {"VOLUME SURGE + price up": {}, "PRICE UP ONLY (no volume rule)": {}}
+    ndays = set()
+    for n, (s, tok) in enumerate(syms, 1):
+        try:
+            bars = m5(kite, s, tok)
+        except Exception as e:
+            print("skip", s, e)
+            continue
+        idx_by_day = {}
+        for k, b in enumerate(bars):
+            idx_by_day.setdefault(b[0][:10], []).append(k)
+        keys = sorted(idx_by_day)
+        for i in range(21, len(keys)):
+            ks = idx_by_day[keys[i]]
+            if len(ks) < 60:
+                continue
+            prof = {}
+            for d in keys[i - 20:i]:
+                for k in idx_by_day[d]:
+                    prof.setdefault(bars[k][0][11:16], []).append(bars[k][5])
+            prof = {t: sum(v) / len(v) for t, v in prof.items() if len(v) >= 10}
+            prev_close = bars[idx_by_day[keys[i - 1]][-1]][4]
+            cum_pv = cum_v = 0.0
+            hi = -1e18
+            done = set()
+            for j, k in enumerate(ks):
+                t, o, h, l, c, v = bars[k]
+                cum_pv += (h + l + c) / 3 * v
+                cum_v += v
+                hi = max(hi, h)
+                hm = t[11:16]
+                if j < 4 or not ("09:35" <= hm <= "14:00"):
+                    continue
+                w = [bars[x] for x in ks[j - 2:j + 1]]
+                vwap = cum_pv / cum_v
+                up = 100 * (c / prev_close - 1)
+                price_ok = (all(b[4] > b[1] for b in w) and w[0][4] < w[1][4] < w[2][4] and c > vwap and 0.5 <= up <= 6)
+                if not price_ok:
+                    continue
+                pv = [prof.get(b[0][11:16]) for b in w]
+                vol_ok = (None not in pv and w[0][5] < w[1][5] < w[2][5] and all(b[5] >= 1.5 * p for b, p in zip(w, pv))
+                          and sum(b[5] for b in w) >= 2.5 * sum(pv))
+                avg5v = sum(p for p in pv if p) / max(1, sum(1 for p in pv if p))
+                for g, ok in (("VOLUME SURGE + price up", vol_ok), ("PRICE UP ONLY (no volume rule)", True)):
+                    if not ok or g in done:
+                        continue
+                    done.add(g)
+                    ndays.add(keys[i])
+                    for cname, ex in wait_trades(bars, k, c, vwap, hi, avg5v).items():
+                        for ename, (ri, rc) in ex.items():
+                            G[g].setdefault((cname, ename), []).append((ri, rc, keys[i], hm))
+        if n % 50 == 0:
+            print(f"  {n}/{len(syms)}")
+    out = [f"\U0001f4c8 VOLUME SURGE TEST - {len(syms)} liquid NIFTY 500 shares, {len(ndays)} days with signals (5-min data)",
+           "VOLUME SURGE = 3 five-min bars: rising volume, each 1.5x+ the normal for that time (2.5x+ together), 3 green bars with",
+           "rising closes, above VWAP, day +0.5% to +6%, 09:35-14:00; first signal per share per day. Then wait-15-min confirmations",
+           "and +1-2% exits. INTRADAY = out by 15:15 (0.08%); CNC = carry up to 5 sessions (0.25%). News is NOT in this test.", ""]
+    for g, R in G.items():
+        out.append(f"== {g} ==")
+        for cname, _ in WAIT_CONFIRM:
+            rows = []
+            for ename, _, _ in WAIT_EXITS:
+                v = R.get((cname, ename), [])
+                if not v:
+                    continue
+                ri, rc = [x[0] for x in v], [x[1] for x in v]
+                rows.append(f"  {ename:26s} n={len(v):5d} | INTRADAY win {100 * sum(x > 0 for x in ri) / len(ri):3.0f}% avg {st.mean(ri):+.3f}% "
+                            f"| CNC win {100 * sum(x > 0 for x in rc) / len(rc):3.0f}% avg {st.mean(rc):+.3f}%")
+            if rows:
+                out += [cname + ":"] + rows
+        best = R.get(("no wait: buy at the signal", "+1% target / stop -1%"), [])
+        if best:
+            by_t = {}
+            for x in best:
+                by_t.setdefault(x[3][:2], []).append(x[0])
+            out.append("  by hour (no wait, +1%/-1%, intraday): " + " | ".join(f"{h}h n={len(v)} {st.mean(v):+.2f}%" for h, v in sorted(by_t.items())))
+        out.append("")
+    out.append("Worth it only if VOLUME SURGE is clearly above +0.10%/trade AND better than PRICE UP ONLY. Research only - no orders.")
+    return "\n".join(out)
+
 CNC_EXITS = [("next day close", dict(n=1)), ("3 days", dict(n=3)), ("5 days", dict(n=5)),
              ("+2% target / -2% stop, max 5 days", dict(t=2, s=2, n=5)), ("+3% / -3%, max 10 days", dict(t=3, s=3, n=10)),
              ("+5% / -3%, max 15 days", dict(t=5, s=3, n=15)), ("SWING exits (10-day low max 8%, 21-EMA after day 5, 40 days)", dict(swing=True))]
@@ -464,6 +552,8 @@ def main():
             text = cnc_test(cfg, kite)
         elif mode == "wait":
             text = wait_test(cfg, kite)
+        elif mode == "volume":
+            text = vol_test(cfg, kite)
         else:
             text = movers_text(kite, cfg, movers_now(kite, cfg), only_new=(mode == "auto"))
         if text:

@@ -34,7 +34,7 @@ Telegram commands (only from chat ids listed in config.json):
   /update           download the latest code from GitHub and restart (keeps config.json and data)
   /movers           intraday: strongest shares now + BUY above / stop / +1% +2% targets
   /movers auto on 15   repeat every 15 min (5-30) with only NEW names; /movers auto off
-  /movertest        test the intraday movers rule on ~90 days of 5-min data; /movertest cnc = bought as CNC, held days; /movertest wait = wait 15 min, then +1-2%
+  /movertest        test the intraday movers rule on ~90 days of 5-min data; /movertest cnc = bought as CNC, held days; /movertest wait = wait 15 min, then +1-2%; /movertest volume = volume surge
   /sectors          sector status: today / 1 week / 1 month / 3 months, vs NIFTY, strong or weak (/sectors today | 1w | 3m)
   /bigmove          today's candidates for a +20-30% move in 3-4 months (leader stocks, ranked)
   /bigtest          test which conditions came before +20-30% moves (NIFTY 500, 7 years; 10-20 min)
@@ -597,11 +597,12 @@ def handle(m, cfg, kite, tg, live):
         else:
             log = open(os.path.join(DATA, "swing.log"), "a", encoding="utf-8")
             env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
-            mode = ({"cnc": "cnc", "wait": "wait"}.get((args[:1] or [""])[0], "test")) if cmd == "/movertest" else "now"
+            mode = ({"cnc": "cnc", "wait": "wait", "volume": "volume", "vol": "volume"}.get((args[:1] or [""])[0], "test")) if cmd == "/movertest" else "now"
             subprocess.Popen([sys.executable, os.path.join(HERE, "intraday.py"), mode], cwd=HERE,
                              stdout=log, stderr=log, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=env)
             tg.send(("CNC movers test started: NIFTY 500, 7 years of daily data (5-15 min)." if mode == "cnc" else
                      "Wait-15-min test started: movers confirmed 15 min later, +1-2% targets, intraday and CNC (5-10 min)." if mode == "wait" else
+                     "Volume surge test started: rising volume pushing price up, 15-min confirmation, +1-2% targets (5-15 min)." if mode == "volume" else
                      "Intraday movers test started: ~90 days of 5-min data for liquid NIFTY 500 shares (5-10 min the first time).")
                     if cmd == "/movertest" else "Intraday movers coming (under a minute).", chat)
     elif cmd in ("/sectors", "/sector"):
