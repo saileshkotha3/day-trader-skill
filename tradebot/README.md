@@ -90,6 +90,13 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   pace >= 1.5x (C) +3.46%/trade, 44% win, profit factor 2.22 (764 trades); volume only (A) +2.91%, PF 2.00 (1,155);
   options only (B) +2.11%, PF 1.75 (1,743) - its extra trades without a volume surge averaged only +0.8%. Default is
   now sw_entry_style = option+volume (live alerts and the /plan 5-min check).
+- **PRESSURE paper book** (`pressure.py`, `/pressure on`): live, every minute 09:20-15:25, one quote call for the liquid
+  NIFTY 500 shares. Signal: day +1-6%, above VWAP, price higher in 4 of the last 5 minutes, last 3 one-minute volumes
+  rising, 5-min volume 3x+ normal, pending buy quantity >= 1.2x sell quantity. Waits pp_wait (5) min: buys only if higher
+  and never below the signal price. Exit: trailing stop pp_trail (2%) under the highest price; pp_mode cnc (trail runs
+  up to 10 sessions, 0.25%) or intraday (also out at 15:15, 0.08%). Rs pp_capital (50,000) in pp_max_pos (5) equal slots.
+  Telegram message on every paper buy/sell; /pressure = book, P&L, win rate; every signal is logged in
+  data/pressure_signals.csv. /pressure off | reset | mode cnc|intraday | trail 2 | wait 5 | capital 50000.
 - **Intraday movers** (`intraday.py`): `/movers` = strongest liquid NIFTY 500 shares now (one quote call): up 1.5-6%,
   above VWAP, top 30% of today's range, volume on pace 2x+, Rs 20 cr+/day; BUY above today's high, stop = higher of
   VWAP and -1%, targets +1% / +2%, square off 15:15; sector % today. `/movers auto on 15` repeats every 5-30 min
