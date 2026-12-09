@@ -4,8 +4,9 @@ Runs inside the bot every minute 09:20-15:25 (setting qp_on), next to PRESSURE, 
 SIGNAL (per share, 09:20-14:45): day +1% to +6% and above VWAP; in the last 3 minutes the price rose in at least 2
 minutes and is above 3 minutes ago; 3-minute volume >= 2x normal; pending buy quantity >= 1.1x sell quantity;
 ROOM: no resistance (yesterday's high, 20-day high, 52-week high) within +qp_target% above the price (above all of
-them = new highs = open room). ENTRY: at once (paper). EXIT: +qp_target% (2) target or -qp_stop% (1) stop;
-qp_mode "cnc" (default): carried until target/stop, max 5 sessions, 0.25% costs; "intraday": also out at 15:15, 0.08%.
+them = new highs = open room). ENTRY: at once (paper). EXIT by qp_mode:
+  "nextday" (default, your rule): +qp_target% (2) target today or tomorrow, NO stop, else sold tomorrow at 15:15; 0.25%.
+  "cnc": +qp_target% target or -qp_stop% (1) stop, max 5 sessions, 0.25%.   "intraday": target/stop, out at 15:15, 0.08%.
 SIZE: qp_capital (50,000) in qp_max_pos (5) slots. /quick = book; /quick why SYMBOL = which check fails.
 Research only - no real orders.
 """
@@ -76,17 +77,19 @@ class Engine:
             except Exception as e:
                 print("quick quote failed:", e)
                 return
-        mode = cfg.get("qp_mode", "cnc")
+        mode = cfg.get("qp_mode", "nextday")
         tgt, stp = float(cfg.get("qp_target", 2.0)), float(cfg.get("qp_stop", 1.0))
         cost = 0.08 if mode == "intraday" else 0.25
+        nostop = mode == "nextday" or float(cfg.get("qp_stop", 1.0)) <= 0
         msgs = []
         for p in list(B["open"]):
             ltp = (q.get("NSE:" + p["s"]) or {}).get("last_price")
             if not ltp:
                 continue
             p["last"] = ltp
-            why = ("target" if ltp >= p["target"] else "stop" if ltp <= p["stop"] else
+            why = ("target" if ltp >= p["target"] else "stop" if not nostop and ltp <= p["stop"] else
                    "square off 15:15" if mode == "intraday" and t >= dt.time(15, 15) else
+                   "next-day exit 15:15" if mode == "nextday" and p["day"] != now.date().isoformat() and t >= dt.time(15, 15) else
                    "5 sessions" if mode == "cnc" and p.get("sessions", 1) > 5 and t >= dt.time(15, 15) else None)
             if why:
                 ret = 100 * (ltp / p["entry"] - 1) - cost
@@ -151,7 +154,8 @@ class Engine:
                                   day=now.date().isoformat(), sessions=1, ratio=round(ratio, 2), room=room))
             held.add(s)
             msgs.append(f"⚡ QUICK PAPER BUY {qty} {s} @ {ltp:,.2f} = Rs {qty * ltp:,.0f} | target {ltp * (1 + tgt / 100):,.2f} "
-                        f"(+{tgt:g}%) stop {ltp * (1 - stp / 100):,.2f} | buyers {ratio:.1f}x | "
+                        f"(+{tgt:g}%) " + ("no stop, else sold tomorrow 15:15" if nostop and mode == "nextday" else f"stop {ltp * (1 - stp / 100):,.2f}")
+                        + f" | buyers {ratio:.1f}x | "
                         + (f"room {room:.1f}%" if room is not None else "at new highs"))
         if t >= dt.time(15, 20):
             for p in B["open"]:
@@ -183,8 +187,10 @@ def report(cfg):
     cash = B.get("cash") if B.get("cash") is not None else cap
     inv = sum(p["qty"] * p.get("last", p["entry"]) for p in B["open"])
     eq = cash + inv
-    out = [f"⚡ QUICK PAPER BOOK ({'ON' if cfg.get('qp_on') else 'OFF'}; mode {cfg.get('qp_mode', 'cnc')}, target "
-           f"+{cfg.get('qp_target', 2)}%, stop -{cfg.get('qp_stop', 1)}%, {cfg.get('qp_max_pos', 5)} slots)",
+    nd = cfg.get("qp_mode", "nextday") == "nextday"
+    out = [f"⚡ QUICK PAPER BOOK ({'ON' if cfg.get('qp_on') else 'OFF'}; mode {cfg.get('qp_mode', 'nextday')}, target "
+           f"+{cfg.get('qp_target', 2)}%, " + ("no stop, else sold next day 15:15" if nd else f"stop -{cfg.get('qp_stop', 1)}%")
+           + f", {cfg.get('qp_max_pos', 5)} slots)",
            f"Capital Rs {cap:,.0f} -> now Rs {eq:,.0f} ({100 * (eq / cap - 1):+.2f}%) | cash Rs {cash:,.0f} | open Rs {inv:,.0f}"]
     for p in B["open"]:
         last = p.get("last", p["entry"])
@@ -195,10 +201,14 @@ def report(cfg):
         r = [c["ret"] for c in cl]
         out.append(f"Closed {len(cl)}: win {100 * sum(x > 0 for x in r) / len(r):.0f}%, avg {sum(r) / len(r):+.2f}%/trade, "
                    f"total Rs {sum(c['pnl'] for c in cl):+,.0f} | targets {sum(c['why'] == 'target' for c in cl)}, "
-                   f"stops {sum(c['why'] == 'stop' for c in cl)}")
+                   f"stops {sum(c['why'] == 'stop' for c in cl)}, next-day exits {sum(c['why'].startswith('next-day') for c in cl)}"
+                   + f", worst {min(r):+.1f}%")
         for c in cl[-8:]:
             out.append(f"  {c['exit_time'][5:16].replace('T', ' ')} {c['s']} {c['ret']:+.2f}% Rs {c['pnl']:+,.0f} ({c['why']})")
     else:
         out.append("Closed: none yet")
-    out.append("Paper only - no real orders. /quick on | off | reset | mode cnc|intraday | target 2 | stop 1 | why SYMBOL")
+    if nd:
+        out.append("History (movers, uptrend + NIFTY ok): +1% target else next day: 66% hit, +0.12%/trade; +2%: 38% hit, +0.07%;"
+                   " no stop -> 1 in 20 trades loses ~3%+, worst -9% to -14% (gaps).")
+    out.append("Paper only - no real orders. /quick on | off | reset | mode nextday|cnc|intraday | target 2 | stop 1 | why SYMBOL")
     return "\n".join(out)

@@ -81,7 +81,7 @@
   "qp_on": false,
   "qp_capital": 50000,
   "qp_max_pos": 5,
-  "qp_mode": "cnc",
+  "qp_mode": "nextday",
   "qp_target": 2.0,
   "qp_stop": 1.0,
   "pp_on": false,
