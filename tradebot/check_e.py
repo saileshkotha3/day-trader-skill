@@ -44,6 +44,7 @@ LATEST = {
     "entry_style.py": "cf8ea01b90bcb319",
     "entry_card.py": "4cf7fc0cfdba9060",
     "self_update.bat": "570f641c124a1dd6",
+    "tg_login.bat": "ce8552332d0e6e14",
     "quick.py": "5f842a37eaf9f073",
     "pressure.py": "c74175577298366b",
     "intraday.py": "afbb0a79db6344fc",

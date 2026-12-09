@@ -10,7 +10,7 @@ Setup once on the PC (about 5 minutes):
         "tg_api_hash": "the hash",                 <- a SECRET: never paste it anywhere else
         "tip_channels": ["@channelname", "Exact Channel Title"],
         "tip_reader": true
-  4. In Command Prompt, in the tradebot folder:   python channel_reader.py login
+  4. Double-click tg_login.bat in the tradebot folder (or in Command Prompt there: python channel_reader.py login).
      Enter your phone number (+91...) and the code Telegram sends you (and your 2-step password if you have one).
   5. Restart the bot. It starts this reader automatically; send /tipchannels to check it.
 WARNING: the login is saved in data/tg_user.session. That file = access to your Telegram account.
