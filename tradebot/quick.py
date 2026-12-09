@@ -1,0 +1,204 @@
+"""QUICK paper trading: 1-3 minute buying burst + room for 1-2% -> paper buy at once, +2% target / -1% stop.
+
+Runs inside the bot every minute 09:20-15:25 (setting qp_on), next to PRESSURE, with its own Rs 50,000 paper book.
+SIGNAL (per share, 09:20-14:45): day +1% to +6% and above VWAP; in the last 3 minutes the price rose in at least 2
+minutes and is above 3 minutes ago; 3-minute volume >= 2x normal; pending buy quantity >= 1.1x sell quantity;
+ROOM: no resistance (yesterday's high, 20-day high, 52-week high) within +qp_target% above the price (above all of
+them = new highs = open room). ENTRY: at once (paper). EXIT: +qp_target% (2) target or -qp_stop% (1) stop;
+qp_mode "cnc" (default): carried until target/stop, max 5 sessions, 0.25% costs; "intraday": also out at 15:15, 0.08%.
+SIZE: qp_capital (50,000) in qp_max_pos (5) slots. /quick = book; /quick why SYMBOL = which check fails.
+Research only - no real orders.
+"""
+import datetime as dt
+import json
+import os
+import threading
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DATA = os.path.join(HERE, "data")
+BOOK = os.path.join(DATA, "quick_paper.json")
+
+
+def load():
+    try:
+        with open(BOOK) as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return dict(open=[], closed=[], cash=None)
+
+
+def save(B):
+    tmp = BOOK + ".tmp"
+    with open(tmp, "w") as fh:
+        json.dump(B, fh, indent=1)
+    os.replace(tmp, BOOK)
+
+
+class Engine:
+    def __init__(self):
+        self.av, self.av_day, self.loading = {}, None, False
+        self.snaps, self.why, self.last_min = {}, {}, None
+
+    def _load(self, kite, cfg):
+        try:
+            import intraday
+            self.av = {s: v for s, v in intraday.avg_volumes(kite, cfg).items() if v[2] >= 20e7 and len(v) >= 7}
+            self.av_day = dt.date.today()
+        except Exception as e:
+            print("quick: universe failed:", e)
+        self.loading = False
+
+    def tick(self, cfg, kite, tg, now):
+        if not cfg.get("qp_on") or now.weekday() >= 5 or not kite.logged_in():
+            return
+        t = now.time()
+        if not (dt.time(9, 16) <= t <= dt.time(15, 25)):
+            return
+        if self.av_day != now.date():
+            if not self.loading:
+                self.loading, self.snaps = True, {}
+                threading.Thread(target=self._load, args=(kite, cfg), daemon=True).start()
+            return
+        minute = now.strftime("%H:%M")
+        if minute == self.last_min:
+            return
+        self.last_min = minute
+        B = load()
+        cap = float(cfg.get("qp_capital", 50000))
+        if B.get("cash") is None:
+            B["cash"] = cap
+        held = {p["s"] for p in B["open"]}
+        syms = list(self.av) + [s for s in held if s not in self.av]
+        q = {}
+        for k in range(0, len(syms), 450):
+            try:
+                q.update(kite.kc.quote(["NSE:" + s for s in syms[k:k + 450]]))
+            except Exception as e:
+                print("quick quote failed:", e)
+                return
+        mode = cfg.get("qp_mode", "cnc")
+        tgt, stp = float(cfg.get("qp_target", 2.0)), float(cfg.get("qp_stop", 1.0))
+        cost = 0.08 if mode == "intraday" else 0.25
+        msgs = []
+        for p in list(B["open"]):
+            ltp = (q.get("NSE:" + p["s"]) or {}).get("last_price")
+            if not ltp:
+                continue
+            p["last"] = ltp
+            why = ("target" if ltp >= p["target"] else "stop" if ltp <= p["stop"] else
+                   "square off 15:15" if mode == "intraday" and t >= dt.time(15, 15) else
+                   "5 sessions" if mode == "cnc" and p.get("sessions", 1) > 5 and t >= dt.time(15, 15) else None)
+            if why:
+                ret = 100 * (ltp / p["entry"] - 1) - cost
+                pnl = p["qty"] * (ltp - p["entry"]) - p["qty"] * p["entry"] * cost / 100
+                B["cash"] += p["qty"] * ltp - p["qty"] * p["entry"] * cost / 100
+                B["open"].remove(p)
+                B["closed"].append(dict(p, exit=ltp, exit_time=now.isoformat(timespec="minutes"), why=why, ret=round(ret, 2), pnl=round(pnl)))
+                msgs.append(f"⚡ QUICK PAPER SELL {p['qty']} {p['s']} @ {ltp:,.2f} ({why}) {ret:+.2f}% Rs {pnl:+,.0f}")
+                held.discard(p["s"])
+        today = now.date().isoformat()
+        held |= {c["s"] for c in B["closed"] if c.get("exit_time", "")[:10] == today}  # no re-buy on the day it was sold
+        per_min_k = 375.0
+        for s, v in self.av.items():
+            d = q.get("NSE:" + s) or {}
+            ltp, vol, o = d.get("last_price"), d.get("volume") or 0, d.get("ohlc") or {}
+            if not ltp:
+                continue
+            sn = self.snaps.setdefault(s, [])
+            sn.append((minute, ltp, vol))
+            del sn[:-5]
+            if s in held:
+                self.why[s] = dict(minute=minute, ltp=ltp, stage="HELD in the QUICK book (or already traded today)")
+                continue
+            if len(sn) < 4 or not ("09:20" <= minute <= "14:45"):
+                self.why[s] = dict(minute=minute, ltp=ltp, stage=f"warming up ({len(sn)}/4 minutes watched) or outside 09:20-14:45")
+                continue
+            prev, vwap = o.get("close"), d.get("average_price")
+            if not prev or not vwap:
+                continue
+            up = 100 * (ltp / prev - 1)
+            if not (1.0 <= up <= 6.0 and ltp > vwap):
+                self.why[s] = dict(minute=minute, ltp=ltp, stage="not a mover",
+                                   checks=[(f"day {up:+.1f}% (needs +1% to +6%)", 1.0 <= up <= 6.0), (f"above VWAP {vwap:,.2f}", ltp > vwap)])
+                continue
+            px = [x[1] for x in sn[-4:]]
+            mv = [sn[-4 + i + 1][2] - sn[-4 + i][2] for i in range(3)]
+            per_min = v[1] / per_min_k
+            bq, sq = d.get("buy_quantity") or 0, d.get("sell_quantity") or 0
+            ratio = bq / sq if sq else 0
+            res = [x for x in (v[4], v[5], v[6]) if x and x > ltp]
+            room = 100 * (min(res) / ltp - 1) if res else None
+            rising = sum(px[i + 1] > px[i] for i in range(3))
+            checks = [(f"day {up:+.1f}%, above VWAP", True),
+                      (f"price up in {rising}/3 minutes (needs 2) and above 3 min ago", rising >= 2 and px[-1] > px[0]),
+                      (f"3-min volume {sum(mv) / (3 * per_min):.1f}x normal (needs 2x)", sum(mv) >= 2 * 3 * per_min),
+                      (f"buyers {ratio:.2f}x sellers (needs 1.1x)", ratio >= 1.1),
+                      ((f"room {room:.1f}% to the next resistance {min(res):,.2f} (needs {tgt:g}%)" if res else
+                        "room: above yesterday's, 20-day and 52-week highs (open)"), room is None or room >= tgt)]
+            ok = all(c[1] for c in checks)
+            self.why[s] = dict(minute=minute, ltp=ltp, stage="SIGNAL - paper buy" if ok else "mover, no quick setup now", checks=checks)
+            if not ok:
+                continue
+            slots = int(cfg.get("qp_max_pos", 5))
+            if len(B["open"]) >= slots:
+                continue
+            qty = int(min(cap / slots, B["cash"]) // ltp)
+            if qty < 1:
+                continue
+            B["cash"] -= qty * ltp
+            B["open"].append(dict(s=s, qty=qty, entry=ltp, last=ltp, target=round(ltp * (1 + tgt / 100), 2),
+                                  stop=round(ltp * (1 - stp / 100), 2), time=now.isoformat(timespec="minutes"),
+                                  day=now.date().isoformat(), sessions=1, ratio=round(ratio, 2), room=room))
+            held.add(s)
+            msgs.append(f"⚡ QUICK PAPER BUY {qty} {s} @ {ltp:,.2f} = Rs {qty * ltp:,.0f} | target {ltp * (1 + tgt / 100):,.2f} "
+                        f"(+{tgt:g}%) stop {ltp * (1 - stp / 100):,.2f} | buyers {ratio:.1f}x | "
+                        + (f"room {room:.1f}%" if room is not None else "at new highs"))
+        if t >= dt.time(15, 20):
+            for p in B["open"]:
+                if p.get("counted") != now.date().isoformat():
+                    p["counted"] = now.date().isoformat()
+                    if p["day"] != now.date().isoformat():
+                        p["sessions"] = p.get("sessions", 1) + 1
+        save(B)
+        for m in msgs:
+            tg.send(m)
+
+
+def why_text(engine, sym, cfg):
+    if not cfg.get("qp_on"):
+        return "QUICK is OFF - send /quick on (it then needs ~4 minutes of watching per share)."
+    if sym not in engine.av and not engine.why.get(sym):
+        return (f"{sym}: not in the QUICK list (needs NIFTY 500 + Rs 20 cr/day average traded value)"
+                if engine.av else "QUICK is still loading the share list - try again in a minute.")
+    w = engine.why.get(sym)
+    if not w:
+        return f"{sym}: no check yet (market closed or first minute)."
+    return "\n".join([f"\U0001f50d QUICK {sym} at {w['minute']}: {w['ltp']:,.2f} - {w['stage']}"]
+                     + [("  ✅ " if ok else "  ❌ ") + txt for txt, ok in w.get("checks", [])])
+
+
+def report(cfg):
+    B = load()
+    cap = float(cfg.get("qp_capital", 50000))
+    cash = B.get("cash") if B.get("cash") is not None else cap
+    inv = sum(p["qty"] * p.get("last", p["entry"]) for p in B["open"])
+    eq = cash + inv
+    out = [f"⚡ QUICK PAPER BOOK ({'ON' if cfg.get('qp_on') else 'OFF'}; mode {cfg.get('qp_mode', 'cnc')}, target "
+           f"+{cfg.get('qp_target', 2)}%, stop -{cfg.get('qp_stop', 1)}%, {cfg.get('qp_max_pos', 5)} slots)",
+           f"Capital Rs {cap:,.0f} -> now Rs {eq:,.0f} ({100 * (eq / cap - 1):+.2f}%) | cash Rs {cash:,.0f} | open Rs {inv:,.0f}"]
+    for p in B["open"]:
+        last = p.get("last", p["entry"])
+        out.append(f"  OPEN {p['s']} {p['qty']} @ {p['entry']:,.2f} ({p['time'][5:16].replace('T', ' ')}) -> {last:,.2f} "
+                   f"{100 * (last / p['entry'] - 1):+.2f}% | target {p['target']:,.2f}, stop {p['stop']:,.2f}")
+    cl = B["closed"]
+    if cl:
+        r = [c["ret"] for c in cl]
+        out.append(f"Closed {len(cl)}: win {100 * sum(x > 0 for x in r) / len(r):.0f}%, avg {sum(r) / len(r):+.2f}%/trade, "
+                   f"total Rs {sum(c['pnl'] for c in cl):+,.0f} | targets {sum(c['why'] == 'target' for c in cl)}, "
+                   f"stops {sum(c['why'] == 'stop' for c in cl)}")
+        for c in cl[-8:]:
+            out.append(f"  {c['exit_time'][5:16].replace('T', ' ')} {c['s']} {c['ret']:+.2f}% Rs {c['pnl']:+,.0f} ({c['why']})")
+    else:
+        out.append("Closed: none yet")
+    out.append("Paper only - no real orders. /quick on | off | reset | mode cnc|intraday | target 2 | stop 1 | why SYMBOL")
+    return "\n".join(out)

@@ -32,6 +32,7 @@ Telegram commands (only from chat ids listed in config.json):
   /tipchannels      status of the automatic channel reader (setup: top of channel_reader.py)
   /tipchannel add @name   add a channel for the auto-reader (also: remove @name, list)
   /update           download the latest code from GitHub and restart (keeps config.json and data)
+  /quick            QUICK paper book (Rs 50k): 1-3 min burst + room for 2% -> +2% target / -1% stop; /quick on | off | why SYMBOL
   /pressure         PRESSURE paper book (Rs 50k): 1-min buying pressure, 5-min wait, 2% trailing stop; /pressure on | off
   /movers           intraday: strongest shares now + BUY above / stop / +1% +2% targets
   /movers auto on 15   repeat every 15 min (5-30) with only NEW names; /movers auto off
@@ -83,6 +84,7 @@ import stock_swing
 import long_term
 import notify
 import pressure
+import quick
 import regime
 from backtest import backtest, load_cfg, summarize
 from kite_io import Kite, NIFTY_TOKEN
@@ -588,6 +590,23 @@ def handle(m, cfg, kite, tg, live):
                 + ("Auto-reader: ready - it restarts with this list within a minute (check /tipchannels)." if ready else
                    "Auto-reader not set up yet (needs a one-time login on the PC - see the top of channel_reader.py). "
                    "Until then FORWARD the channel's posts to me."), chat)
+    elif cmd == "/quick":
+        sub = (args[0].lower() if args else "")
+        msg = ""
+        if sub in ("on", "off"):
+            msg = set_config(cfg, ["qp_on", "true" if sub == "on" else "false"])
+        elif sub == "mode" and args[1:2] and args[1].lower() in ("cnc", "intraday"):
+            msg = set_config(cfg, ["qp_mode", args[1].lower()])
+        elif sub in ("target", "stop", "capital") and args[1:2]:
+            msg = set_config(cfg, ["qp_" + sub, args[1]])
+        elif sub == "why" and args[1:2]:
+            tg.send(quick.why_text(QUICK, args[1].upper().replace("NSE:", ""), cfg), chat)
+            return
+        elif sub == "reset":
+            if os.path.exists(quick.BOOK):
+                os.replace(quick.BOOK, quick.BOOK + f".{now():%Y%m%d%H%M}.bak")
+            msg = "QUICK paper book reset (old one kept as a .bak file)."
+        tg.send((msg + "\n\n" if msg else "") + quick.report(cfg), chat)
     elif cmd == "/pressure":
         sub = (args[0].lower() if args else "")
         msg = ""
@@ -729,7 +748,7 @@ BUTTONS = {"today": "/today", "start": "/resume", "stop": "/pause", "status": "/
            "login": "/login", "levels": "/levels", "signal": "/signal", "backtest": "/backtest",
            "help": "/help", "menu": "/help", "hours": "/hours", "ok": "/ok", "paper": "/status",
            "swing": "/swing", "swingtest": "/swingtest",
-           "blockdeals": "/blockdeals", "blockweek": "/blockweek", "longterm": "/lt", "swingpaper": "/swingpaper", "whatsapptest": "/whatsapptest", "ipotest": "/ipotest", "tips": "/tips", "tipchannels": "/tipchannels", "update": "/update", "bigmove": "/bigmove", "bigtest": "/bigtest", "sectors": "/sectors", "movers": "/movers", "movertest": "/movertest", "pressure": "/pressure"}
+           "blockdeals": "/blockdeals", "blockweek": "/blockweek", "longterm": "/lt", "swingpaper": "/swingpaper", "whatsapptest": "/whatsapptest", "ipotest": "/ipotest", "tips": "/tips", "tipchannels": "/tipchannels", "update": "/update", "bigmove": "/bigmove", "bigtest": "/bigtest", "sectors": "/sectors", "movers": "/movers", "movertest": "/movertest", "pressure": "/pressure", "quick": "/quick"}
 ALIASES = {"/paper": "/status", "/settings": "/config", "/stop": "/pause", "/menu": "/help"}
 
 def run_swing(mode):
@@ -840,6 +859,7 @@ def swing_early(cfg, kite, tg, state):
 
 TIP_READER = {}
 PRESSURE = pressure.Engine()
+QUICK = quick.Engine()
 
 
 def intraday_auto(cfg, kite, state):
@@ -940,7 +960,7 @@ def set_config(cfg, args):
                 raise ValueError("use Mon, Tue, Wed, Thu or Fri")
             if key == "lt_day":
                 new = new[:3].title()
-            if key == "pp_mode" and new not in ("cnc", "intraday"):
+            if key in ("pp_mode", "qp_mode") and new not in ("cnc", "intraday"):
                 raise ValueError("use cnc or intraday")
             if key == "sw_trend_rule" and new not in ("200", "strict"):
                 raise ValueError("use 200 or strict")
@@ -1179,6 +1199,7 @@ def main():
             tips_auto(cfg, kite, tips_state)
             intraday_auto(cfg, kite, intra_state)
             PRESSURE.tick(cfg, kite, tg, now())
+            QUICK.tick(cfg, kite, tg, now())
         except Exception as e:
             traceback.print_exc()
             if time.time() - last_err > 300:

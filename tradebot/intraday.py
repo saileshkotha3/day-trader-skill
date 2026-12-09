@@ -34,7 +34,7 @@ def avg_volumes(kite, cfg):
     """{sym: (token, 20-day avg volume, 20-day avg value Rs)} from the daily cache - refreshed once a day."""
     try:
         c = json.load(open(AVGV))
-        if c.get("day") == dt.date.today().isoformat() and all(len(v) >= 4 for v in c["v"].values()):  # rebuild old 3-field caches
+        if c.get("day") == dt.date.today().isoformat() and all(len(v) >= 7 for v in c["v"].values()):  # rebuild older caches
             return c["v"]
     except (OSError, ValueError):
         pass
@@ -48,9 +48,10 @@ def avg_volumes(kite, cfg):
         B = [b for b in B if b["d"] < dt.date.today().isoformat()]
         c = [b["c"] for b in B]
         up = len(c) >= 221 and c[-1] > sum(c[-200:]) / 200 > sum(c[-220:-20]) / 200  # above a rising 200-day avg
+        lv = (B[-1]["h"], max(b["h"] for b in B[-20:]), max(b["h"] for b in B[-250:])) if B else (0, 0, 0)  # resistance levels
         B = B[-20:]
         if len(B) >= 10:
-            out[s] = (tok, sum(b["v"] for b in B) / len(B), sum(b["v"] * b["c"] for b in B) / len(B), up)
+            out[s] = (tok, sum(b["v"] for b in B) / len(B), sum(b["v"] * b["c"] for b in B) / len(B), up) + lv
     json.dump(dict(day=dt.date.today().isoformat(), v=out), open(AVGV, "w"))
     return out
 
