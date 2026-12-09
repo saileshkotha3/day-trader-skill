@@ -86,6 +86,9 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   first close / high / low since listing, price vs 20/50/100-day avg, 20-day breakout level and volume, an
   "IPO base breakout" note when price is above its highest price since listing, a 10-day-low stop idea, company
   check and pattern; with a date also WHAT HAPPENED NEXT. Info only: the tested rules need 300+ days.
+- **/ipotest** (`ipo_test.py`): tests the IPO base breakout on every NSE listing of the last ~5 years (still listed):
+  close above the highest price since listing, volume >= 1.5x 20-day avg, Rs 5 cr+/day, 10-300 days after listing,
+  normal swing exits. Splits by age, volume 2x, NIFTY filter, first breakout, year. Telegram + data/ipo_test.xlsx.
 - **Company check** (`fund.py`, setting `sw_company`): every BUY alert and /plan shows the company's fundamentals
   (Yahoo Finance via `pip install yfinance`, cached 7 days): GOOD / AVERAGE / WEAK from 6 checks - ROE >= 15%,
   debt/equity < 1, profit margin >= 8%, sales growth >= 10%, profit growth >= 10%, profit in every recent quarter -

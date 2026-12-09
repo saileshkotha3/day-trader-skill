@@ -24,7 +24,7 @@ os.chdir(HERE)
 # fingerprints of the latest files (07 Dec 2026), line endings ignored
 LATEST = {
     "backtest.py": "b1041c8bca02c434",
-    "bot.py": "f7869c21fe2a4a5a",
+    "bot.py": "afaebf006220a0cc",
     "config.example.json": "653934dd08fd3c0d",
     "diag.py": "1f7b913c3800fcdf",
     "install_autostart.bat": "d98028ffad3d5ff8",
@@ -43,6 +43,7 @@ LATEST = {
     "long_term.py": "54b84e785c11fe9e",
     "entry_style.py": "8e1ec1a9d4c9115f",
     "entry_card.py": "b977fd7bd684f445",
+    "ipo_test.py": "e4f23a9dfd6b1afc",
     "fund.py": "ee2c64f38fab57d2",
     "stock_swing.py": "a6f31b6d48f81610",
     "notify.py": "5dd14fca843c5f9b",

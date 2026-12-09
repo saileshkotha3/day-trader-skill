@@ -25,6 +25,7 @@ Telegram commands (only from chat ids listed in config.json):
   /plan RBLBANK full  the full scorecard (points, timeframes, levels)
   /plan RBLBANK 04-12-2026  status as it was at that day's close + what happened next
   /whatsapptest     send a test WhatsApp message (setup: top of notify.py)
+  /ipotest          test 'IPO base breakout' on all NSE listings of the last ~5 years (15-30 min)
   /blockdeals       latest session's NSE block deals (sent every weekday morning at sw_deals_time, 08:30 = yesterday's)
   /blockweek        block deals of the last 7 days, net buy/sell per stock (sent Monday mornings)
   /dealstudy ALL    every big investor block buy (>= sw_deal_min_cr) - largest sample for the strategy test
@@ -479,6 +480,13 @@ def handle(m, cfg, kite, tg, live):
                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=env)
         tg.send("Entry style test started: option-strategy entry vs the current early-alert entry on 4 years of breakout days "
                 "(downloads 5-min bars; 20-40 minutes the first time). Results + Excel will arrive here.", chat)
+    elif cmd == "/ipotest":
+        log = open(os.path.join(DATA, "swing.log"), "a", encoding="utf-8")
+        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+        subprocess.Popen([sys.executable, os.path.join(HERE, "ipo_test.py")], cwd=HERE, stdout=log, stderr=log,
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=env)
+        tg.send("IPO base breakout test started: every NSE listing of the last ~5 years, breakouts above the "
+                "highest price since listing (15-30 minutes the first time). Results + Excel will arrive here.", chat)
     elif cmd == "/whatsapptest":
         err = notify.whatsapp(cfg, "\u2705 TradeBot WhatsApp test - alerts will arrive here.", force=True)
         tg.send("WhatsApp test sent - check WhatsApp." if not err else "WhatsApp test failed: " + err
@@ -561,7 +569,7 @@ BUTTONS = {"today": "/today", "start": "/resume", "stop": "/pause", "status": "/
            "login": "/login", "levels": "/levels", "signal": "/signal", "backtest": "/backtest",
            "help": "/help", "menu": "/help", "hours": "/hours", "ok": "/ok", "paper": "/status",
            "swing": "/swing", "swingtest": "/swingtest",
-           "blockdeals": "/blockdeals", "blockweek": "/blockweek", "longterm": "/lt", "swingpaper": "/swingpaper", "whatsapptest": "/whatsapptest"}
+           "blockdeals": "/blockdeals", "blockweek": "/blockweek", "longterm": "/lt", "swingpaper": "/swingpaper", "whatsapptest": "/whatsapptest", "ipotest": "/ipotest"}
 ALIASES = {"/paper": "/status", "/settings": "/config", "/stop": "/pause", "/menu": "/help"}
 
 def run_swing(mode):
