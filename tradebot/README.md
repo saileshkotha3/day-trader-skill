@@ -94,9 +94,12 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   +20% / +30% in the next 80 trading days (~4 months) and how often +20% was touched before -10%, vs the baseline
   (any stock, any day), with both halves of the period: uptrend, strict trend, near 52-week high, RS top 20/10% (6-month
   return rank), 3-month momentum, breakout, all-time-high close on volume, VCP, monthly trend, NIFTY filter and
-  LEADER combinations. Excel data/bigmove_test.xlsx. `/bigmove` lists today's LEADER stocks (uptrend + RS top 20% +
-  within 10% of the 52-week high), ATH/breakout/VCP first. Dry run on 87 large caps: best lift ~1.3x (momentum,
-  leader + ATH/breakout) - the NIFTY 500 run decides.
+  LEADER combinations. Excel data/bigmove_test.xlsx.
+  RESULT (NIFTY 500, 116k stock-days 2019-2026): any stock +20% in 80 days 25%; RS top 10% 32.5%; 3-month momentum
+  +20% 31.9%; strict trend + RS top 20% + breakout 32.6% (+20% before -10%: 43% vs 35%); LEADER + ATH/breakout 31-31.5%;
+  VCP alone 22% (worse than any stock); near-52w-high alone 27%. Same in both halves. Good years 2021/2023, weak
+  2022/2024/2025. `/bigmove` (tuned to this): ENTRY TODAY = uptrend + RS top 20% + breakout or all-time-high close
+  on 1.5x volume; LEADERS TO WATCH = uptrend + RS top 10%; ranked by RS.
 - **/update** (`self_update.bat`): from Telegram, the bot downloads the latest code of this branch from GitHub
   (needs Git on the PC, as update_from_github.bat), keeps config.json and data\, runs the self-check, restarts and
   reports "Updated to: <version>" plus any FIX lines. If nothing arrives in 5 minutes run update_from_github.bat.

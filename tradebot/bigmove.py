@@ -23,7 +23,6 @@ sys.path.insert(0, HERE)
 import stock_swing as S  # noqa: E402
 
 YEARS, STEP, H = 7, 5, 80
-DEFAULT_SETUP = "LEADER: uptrend + RS top 20% + within 10% of 52w high"
 
 
 def conditions(B, F, i, rs, nok):
@@ -171,11 +170,15 @@ def run_test(cfg, kite):
 
 
 def screen(cfg, kite):
-    """Today's candidates: LEADER stocks (uptrend + RS top 20% + within 10% of the 52-week high), best first."""
+    """Today's candidates, tuned to /bigtest (NIFTY 500, 2019-2026, 116k stock-days):
+    strength (RS = 6-month return rank) was what mattered; breakout / all-time-high days add a little; VCP did not help.
+      ENTRY TODAY: uptrend + RS top 20% + breakout or all-time-high close on 1.5x volume today
+                   (tested: +20% within 4 months 31-33% vs 25% for any stock; touched +20% before -10% 43% vs 35%)
+      LEADERS TO WATCH: uptrend + RS top 10% (32.5%) - wait for a breakout day."""
     data = S.load_all(kite, 2, cfg)
     rs = rs_table(data)
     nok = nifty_ok(kite)
-    rows = []
+    entry, watch = [], []
     for s, B in data.items():
         if len(B) < 300:
             continue
@@ -183,24 +186,33 @@ def screen(cfg, kite):
         i = len(B) - 1
         r = rs.get(B[i]["d"], {}).get(s)
         d = conditions(B, F, i, r, nok.get(B[i]["d"]))
-        if not d[DEFAULT_SETUP]:
+        up, rs20, rs10 = d["uptrend (price above rising 200-day)"], d["RS top 20% (6-month return vs all)"], d["RS top 10%"]
+        if not up or not rs20:
             continue
         hi52 = max(b["h"] for b in B[i - 251:i + 1])
-        score = (2 * d["LEADER + ATH close on volume"] + 2 * d["LEADER + breakout today"] + d["LEADER + VCP"]
-                 + d["RS top 10%"] + d["strict trend (50>150>200, near 52w high)"] + d["within 5% of 52-week high"])
-        tags = [t for t, k in (("ATH close on volume", "ALL-TIME-HIGH close on 1.5x vol"), ("breakout today", "breakout today (20-day high, 1.5x vol)"),
-                               ("VCP", "tight base (VCP)"), ("strict trend", "strict trend (50>150>200, near 52w high)")) if d[k]]
-        rows.append((score, r or 0, s, B[i]["c"], 100 * (B[i]["c"] / hi52 - 1), 100 * (B[i]["c"] / B[i - 126]["c"] - 1), tags))
-    rows.sort(key=lambda x: (-x[0], -x[1]))
+        r3 = 100 * (B[i]["c"] / B[i - 63]["c"] - 1)
+        r6 = 100 * (B[i]["c"] / B[i - 126]["c"] - 1)
+        vol = B[i]["v"] / (F["f"]["v50"][i] or 1e18)
+        trig = "ALL-TIME-HIGH close" if d["ALL-TIME-HIGH close on 1.5x vol"] else "breakout" if d["breakout today (20-day high, 1.5x vol)"] else ""
+        row = (r or 0, s, B[i]["c"], r3, r6, 100 * (B[i]["c"] / hi52 - 1), vol, trig, d["strict trend (50>150>200, near 52w high)"])
+        if trig:
+            entry.append(row)
+        elif rs10:
+            watch.append(row)
+    entry.sort(key=lambda x: -x[0])
+    watch.sort(key=lambda x: -x[0])
     day = max(B[-1]["d"] for B in data.values()) if data else "-"
-    mk = "NIFTY above 50-day ✅" if nok.get(day) else "NIFTY BELOW its 50-day ⚠️ (big moves are much rarer - be careful)"
-    out = [f"\U0001f680 BIG MOVE CANDIDATES {day} - {len(rows)} LEADER stocks (uptrend + RS top 20% + within 10% of 52w high) | {mk}",
-           "Ranked: ATH/breakout today first, then VCP, RS. Hold idea 3-4 months; use the swing stop (10-day low, max 8%) or -10%.", ""]
-    for n, (sc, r, s, c, off, r6, tags) in enumerate(rows[:30], 1):
-        out.append(f"{n}. {s} {c:,.2f} | RS {r:.0f} | 6M {r6:+.0f}% | {off:+.1f}% vs 52w high" + (f" | {', '.join(tags)}" if tags else ""))
-    if not rows:
-        out.append("none today")
-    out += ["", "Check one with /plan SYMBOL. Run /bigtest once to see how these conditions did over 7 years.",
+    mk = "NIFTY above 50-day \u2705" if nok.get(day) else "NIFTY BELOW its 50-day \u26a0\ufe0f (weaker odds - smaller size)"
+    fmt = lambda n, x: (f"{n}. {x[1]} {x[2]:,.2f} | RS {x[0]:.0f} | 3M {x[3]:+.0f}% 6M {x[4]:+.0f}% | {x[5]:+.1f}% vs 52w high"
+                        + (f" | {x[7]} on {x[6]:.1f}x vol" if x[7] else "") + (" | strict trend" if x[8] else ""))
+    out = [f"\U0001f680 BIG MOVE CANDIDATES {day} | {mk}",
+           "Tested on NIFTY 500 2019-2026: odds of +20% in 4 months ~32% (any stock 25%); +20% before -10%: 43% vs 35%.",
+           "Most picks still won't make +20% - plan: stop -10% (or the swing stop), target +20%, review after 80 trading days.",
+           "", f"\U0001f525 ENTRY TODAY - strong stock + breakout / all-time-high close on volume ({len(entry)}):"]
+    out += [fmt(n, x) for n, x in enumerate(entry[:15], 1)] or ["none today"]
+    out += ["", f"\U0001f440 LEADERS TO WATCH - top 10% strength, uptrend; buy on a breakout day ({len(watch)}):"]
+    out += [fmt(n, x) for n, x in enumerate(watch[:20], 1)] or ["none"]
+    out += ["", "Check one with /plan SYMBOL. Good years 2021/2023, weak 2022/2024/2025 - odds drop in weak markets.",
             "Research only - the bot never places orders."]
     return "\n".join(out)
 
