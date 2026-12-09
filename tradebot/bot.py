@@ -51,6 +51,7 @@ Paper trading only: this program never places an order.
 import csv
 import io
 import json
+import re
 import os
 import subprocess
 import sys
@@ -509,10 +510,12 @@ def handle(m, cfg, kite, tg, live):
     elif cmd == "/tip":
         body = text.split(None, 1)[1] if len(text.split(None, 1)) > 1 else ""
         if not body:
-            tg.send("Usage: /tip <the post text>   (or just FORWARD the channel post to me)", chat)
+            tg.send("Usage: /tip <the post text>   or   /tip from DhanValue: KOVAI COFORGE ...   (or just FORWARD the post to me)", chat)
         else:
             import tips
-            tips.add_inbox(body, "manual /tip", manual=True)
+            mm = re.match(r"(?is)^from\s+([^:\n]{2,40}):\s*(.*)$", body)
+            src, body = (mm.group(1).strip(), mm.group(2)) if mm else ("manual /tip", body)
+            tips.add_inbox(body, src, manual=True)
             tg.send("\U0001f4e8 Tip received - checking the shares in it (under a minute).", chat)
     elif cmd == "/tips":
         log = open(os.path.join(DATA, "swing.log"), "a", encoding="utf-8")

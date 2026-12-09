@@ -98,7 +98,7 @@ def extract(text, syms, names):
     for nm, s in sorted(names.items(), key=lambda kv: -len(kv[0])):
         if len(nm) >= 5 and f" {nm} " in up:
             found.append(s)
-    return list(dict.fromkeys(found))[:5]
+    return list(dict.fromkeys(found))[:10]
 
 
 def levels(text):
