@@ -118,7 +118,8 @@ def movers_text(kite, cfg, rows, only_new=False):
     if not rows:
         out.append("none right now")
     out.append("CNC (delivery): buy only \u2705 uptrend names, NIFTY above its 50-day; hold with the SWING exits (stop 10-day low"
-               " max 8%, sell on a close below the 21-EMA after day 5, 40 days) - quick 2-3% targets lost money after 0.25% costs (/movertest cnc).")
+               " max 8%, sell on a close below the 21-EMA after day 5, 40 days) - tested NIFTY 500 7 yrs: +2.70%/trade, 40% win, ~17 days;"
+               " +2%/-2% or +3%/-3% targets about 0% after 0.25% costs; 5-day hold +0.79%.")
     out.append("INTRADAY test (436 shares, 41 days): hold to 15:15 +0.11%/trade after costs, +2% target +0.08%, +1% target -0.02%;"
                " only 19/41 days positive - WEAK edge, watch or paper only. Only if the price breaks the BUY level in the next"
                " 30 min. Research only - the bot never places orders.")
