@@ -43,7 +43,7 @@ LATEST = {
     "long_term.py": "54b84e785c11fe9e",
     "entry_style.py": "8e1ec1a9d4c9115f",
     "entry_card.py": "b977fd7bd684f445",
-    "tips.py": "9f08c79df0016660",
+    "tips.py": "b3531d1ac7dabef6",
     "channel_reader.py": "8316541b3907dfd2",
     "ipo_test.py": "e4f23a9dfd6b1afc",
     "fund.py": "ee2c64f38fab57d2",

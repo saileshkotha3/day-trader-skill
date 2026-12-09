@@ -212,6 +212,62 @@ def mark_alerted(stock):
     save(T)
 
 
+def profile(B, k):
+    """What kind of setup the stock was in when it was tipped (daily data up to the day before the tip)."""
+    j = k - 1  # last completed day before the tip day
+    p = dict(kind="?", pre5=None, pre20=None, spike=False, ours=False)
+    if j < 25:
+        return p
+    c = [b["c"] for b in B]
+    p["pre5"] = 100 * (c[j] / c[j - 5] - 1)
+    p["pre20"] = 100 * (c[j] / c[j - 20] - 1)
+    v20 = sum(b["v"] for b in B[j - 20:j]) / 20 or 1
+    p["spike"] = any(B[x]["v"] >= 3 * v20 for x in range(j - 2, j + 1))
+    hi20 = max(b["h"] for b in B[j - 19:j + 1])
+    gap = 100 * (c[j] / hi20 - 1)
+    if len(B[:j + 1]) >= 300:
+        F = S.features(B[:j + 1])
+        trend = F["D"][j]
+        e = next((x for x in range(j, j - S.RETEST_DAYS, -1) if F["E"][x]), None)
+        p["ours"] = bool(trend and (e is not None and c[j] <= max(b["h"] for b in B[e - 20:e]) * 1.03 or -5 <= gap <= 0))
+    else:
+        trend = c[j] > sum(c[max(0, j - 49):j + 1]) / min(50, j + 1)
+    if not trend:
+        p["kind"] = "falling stock (no uptrend)"
+    elif p["pre20"] is not None and p["pre20"] >= 20:
+        p["kind"] = "already ran up 20%+ in a month (chase)"
+    elif gap >= -1:
+        p["kind"] = "at / just above a breakout (20-day high)"
+    elif gap >= -5:
+        p["kind"] = "just under a breakout (0-5% below the high)"
+    else:
+        p["kind"] = "pullback in an uptrend (5%+ below the high)"
+    return p
+
+
+def style_lines(R):
+    """Profile of a channel's tips: what kind of stocks it tips and how each kind did."""
+    avg = lambda v: (f"{st.mean(v):+.1f}%" if v else "-")
+    r10 = lambda rows: [x["r10"] for x in rows if x["r10"] is not None]
+    out = ["   STYLE (setup when tipped -> share of tips, avg 10 days later):"]
+    kinds = {}
+    for x in R:
+        kinds.setdefault(x["kind"], []).append(x)
+    for kd, rows in sorted(kinds.items(), key=lambda kv: -len(kv[1])):
+        out.append(f"     {kd}: {100 * len(rows) / len(R):.0f}% ({len(rows)}), avg {avg(r10(rows))}")
+    pre = [x["pre5"] for x in R if x["pre5"] is not None]
+    if pre:
+        out.append(f"   before the post: avg move in the 5 days before {avg(pre)}; volume spike (3x) in the 3 days before: "
+                   f"{sum(x['spike'] for x in R)}/{len(R)}")
+    pump = [x for x in R if (x["pre5"] or 0) >= 10 and x["spike"]]
+    if pump:
+        out.append(f"   \u26a0\ufe0f {len(pump)} tip(s) came AFTER a 10%+ jump on heavy volume (late / pump risk): avg 10 days later {avg(r10(pump))}")
+    ours, other = [x for x in R if x["ours"]], [x for x in R if not x["ours"]]
+    out.append(f"   our rules agreed (uptrend + at/near breakout): {len(ours)} tips, avg {avg(r10(ours))} | "
+               f"did not agree: {len(other)}, avg {avg(r10(other))}")
+    return out
+
+
 def report(cfg, kite):
     T = load()
     tips = T.get("tips", [])
@@ -228,7 +284,7 @@ def report(cfg, kite):
         if not tok:
             continue
         try:
-            B = S.daily(kite, t["stock"], int(tok), start)
+            B = S.daily(kite, t["stock"], int(tok), start - dt.timedelta(days=520))
         except Exception:
             continue
         d0 = t["time"][:10]
@@ -249,10 +305,11 @@ def report(cfg, kite):
                 if t.get("target") and b["h"] >= t["target"]:
                     first = "target hit"
                     break
+        prof = profile(B, k)
         n0 = nidx.get(B[k]["d"])
         nr = (lambda n: 100 * (NB[n0 + n]["c"] / NB[n0]["c"] - 1) if n0 is not None and n0 + n < len(NB) else None)
         row = dict(t=t, r1=r(1), r5=r(5), r10=r(10), r20=r(20), hi=100 * (hi / p0 - 1), lo=100 * (lo / p0 - 1),
-                   first=first, n10=nr(10), now=100 * (B[-1]["c"] / p0 - 1))
+                   first=first, n10=nr(10), now=100 * (B[-1]["c"] / p0 - 1), p0=p0, **prof)
         rows.append(row)
         by.setdefault(t["source"], []).append(row)
     avg = lambda v: (f"{st.mean(v):+.1f}%" if v else "-")
@@ -265,13 +322,14 @@ def report(cfg, kite):
                 f"   NIFTY over the same 10 days {avg(g('n10'))} | win after 10 days "
                 + (f"{100 * sum(v > 0 for v in g('r10')) / len(g('r10')):.0f}%" if g("r10") else "-")
                 + f" | reached +5% without first falling 5%: {good}/{len(R)}"]
+        out += style_lines(R)
         hits = [x["first"] for x in R if x["first"]]
         if hits:
             out.append(f"   posts with SL/target: target hit first {hits.count('target hit')}, SL hit first {hits.count('SL hit')}")
     out += ["", "Latest tips:"]
     for x in sorted(rows, key=lambda x: x["t"]["time"], reverse=True)[:15]:
         t = x["t"]
-        out.append(f"{t['time'][:16].replace('T', ' ')} {t['stock']} @ {t.get('price') or 0:,.2f} ({t['source'][:20]}): now {x['now']:+.1f}%, "
+        out.append(f"{t['time'][:16].replace('T', ' ')} {t['stock']} @ {x['p0']:,.2f} ({t['source'][:20]}, {x['kind'].split(' (')[0]}): now {x['now']:+.1f}%, "
                    f"best {x['hi']:+.1f}%, worst {x['lo']:+.1f}%" + (f", {x['first']}" if x["first"] else ""))
     out.append("\nResearch only - the bot never places orders.")
     return "\n".join(out)
