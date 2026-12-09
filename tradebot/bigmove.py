@@ -1,0 +1,235 @@
+#!/usr/bin/env python3
+"""BIG MOVE finder: which conditions come BEFORE a +20-30% move in 3-4 months? (NIFTY 500, about 7 years)
+
+  /bigtest  -> test (PC, 10-20 min the first time; uses the swing data cache)
+  /bigmove  -> today's candidates with the conditions that tested best (ranked)
+
+TEST: every 5th trading day, for every liquid NIFTY 500 stock (today's list), the conditions on that day are
+recorded (no look-ahead), then what happened in the next 80 trading days (~4 months):
+  - return after 60 and 80 trading days, share of cases with >= +20% and >= +30% after 80 days
+  - "+20% first": price touched +20% before it touched -10% (a practical buy-with-stop view)
+Each condition (and combination) is compared with the BASELINE = all stock-days. A condition is useful only if its
+hit rates are clearly above the baseline in both halves of the period.
+Uses today's NIFTY 500 list, so stocks that dropped out are missing: all numbers look better than reality, but the
+comparison against the baseline is fair. Research only - the bot never places orders.
+"""
+import datetime as dt
+import os
+import statistics as st
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import stock_swing as S  # noqa: E402
+
+YEARS, STEP, H = 7, 5, 80
+DEFAULT_SETUP = "LEADER: uptrend + RS top 20% + within 10% of 52w high"
+
+
+def conditions(B, F, i, rs, nok):
+    """Flags for stock bars B at index i. rs = 6-month return percentile in the universe that day (0-100)."""
+    f, c = F["f"], B[i]["c"]
+    hi52 = max(b["h"] for b in B[i - 251:i + 1])
+    if "cmax" not in F:  # running highest high (all history in the cache, ~7 years)
+        m, cm = 0.0, []
+        for b in B:
+            cm.append(m)
+            m = max(m, b["h"])
+        F["cmax"] = cm
+    hi_prev = F["cmax"][i]  # highest high before today
+    s200 = f["s200"][i]
+    up = bool(s200 and c > s200 and s200 > (f["s200"][i - 20] or s200))
+    near10 = c >= 0.90 * hi52
+    near5 = c >= 0.95 * hi52
+    vol = B[i]["v"] / (f["v50"][i] or 1e18)
+    r63 = 100 * (c / B[i - 63]["c"] - 1)
+    ath = c > hi_prev and vol >= 1.5
+    d = {
+        "uptrend (price above rising 200-day)": up,
+        "strict trend (50>150>200, near 52w high)": bool(F["DS"][i]),
+        "within 10% of 52-week high": near10,
+        "within 5% of 52-week high": near5,
+        "RS top 20% (6-month return vs all)": rs is not None and rs >= 80,
+        "RS top 10%": rs is not None and rs >= 90,
+        "already +20% in 3 months (momentum)": r63 >= 20,
+        "breakout today (20-day high, 1.5x vol)": bool(F["E"][i]),
+        "ALL-TIME-HIGH close on 1.5x vol": ath,
+        "tight base (VCP)": bool(S.early_vcp(B, F, i)),
+        "monthly trend up (monthly RSI>55)": bool(F["M"][i]),
+        "NIFTY above 50-day": bool(nok),
+    }
+    d["LEADER: uptrend + RS top 20% + within 10% of 52w high"] = up and d["RS top 20% (6-month return vs all)"] and near10
+    d["LEADER + breakout today"] = d["LEADER: uptrend + RS top 20% + within 10% of 52w high"] and d["breakout today (20-day high, 1.5x vol)"]
+    d["LEADER + ATH close on volume"] = d["LEADER: uptrend + RS top 20% + within 10% of 52w high"] and ath
+    d["LEADER + VCP"] = d["LEADER: uptrend + RS top 20% + within 10% of 52w high"] and d["tight base (VCP)"]
+    d["LEADER + NIFTY above 50-day"] = d["LEADER: uptrend + RS top 20% + within 10% of 52w high"] and bool(nok)
+    d["RS top 10% + ATH close on volume"] = d["RS top 10%"] and ath
+    d["strict trend + RS top 20% + breakout today"] = d["strict trend (50>150>200, near 52w high)"] and d["RS top 20% (6-month return vs all)"] and d["breakout today (20-day high, 1.5x vol)"]
+    return d
+
+
+def outcome(B, i):
+    c = B[i]["c"]
+    r60 = 100 * (B[i + 60]["c"] / c - 1)
+    r80 = 100 * (B[i + H]["c"] / c - 1)
+    first = 0
+    for b in B[i + 1:i + H + 1]:
+        if b["l"] <= c * 0.90:
+            first = -1
+            break
+        if b["h"] >= c * 1.20:
+            first = 1
+            break
+    return r60, r80, first
+
+
+def rs_table(data):
+    """{date: {stock: percentile of 6-month return}}"""
+    by = {}
+    for s, B in data.items():
+        for i in range(126, len(B)):
+            by.setdefault(B[i]["d"], []).append((100 * (B[i]["c"] / B[i - 126]["c"] - 1), s))
+    out = {}
+    for d, lst in by.items():
+        lst.sort()
+        n = len(lst)
+        out[d] = {s: 100 * k / max(1, n - 1) for k, (_, s) in enumerate(lst)} if n >= 20 else {}
+    return out
+
+
+def nifty_ok(kite):
+    NB = S.daily(kite, "NIFTY_50_INDEX", S.NIFTY_TOKEN, dt.date.today() - dt.timedelta(days=int(YEARS * 365.25) + 150))
+    nc = [b["c"] for b in NB]
+    nm = S.sma(nc, 50)
+    return {b["d"]: (nm[k] is not None and nc[k] > nm[k]) for k, b in enumerate(NB)}
+
+
+def run_test(cfg, kite):
+    data = S.load_all(kite, YEARS, cfg)
+    rs = rs_table(data)
+    nok = nifty_ok(kite)
+    agg, mid = {}, None
+    dates = sorted({b["d"] for B in data.values() for b in B})
+    mid = dates[len(dates) // 2] if dates else "2023-01-01"
+    rows = []
+    for s, B in data.items():
+        F = S.features(B)
+        for i in range(260, len(B) - H - 1, STEP):
+            d = conditions(B, F, i, rs.get(B[i]["d"], {}).get(s), nok.get(B[i]["d"]))
+            r60, r80, first = outcome(B, i)
+            half = 0 if B[i]["d"] < mid else 1
+            for name, ok in [("BASELINE (all stock-days)", True)] + list(d.items()):
+                if ok:
+                    a = agg.setdefault(name, [[], []])
+                    a[half].append((r60, r80, first))
+            if d["LEADER + breakout today"] or d["LEADER + ATH close on volume"]:
+                rows.append(dict(stock=s, day=B[i]["d"], close=B[i]["c"], r60=round(r60, 1), r80=round(r80, 1),
+                                 first={1: "+20% first", -1: "-10% first", 0: "neither"}[first],
+                                 ath=d["LEADER + ATH close on volume"]))
+
+    def line(name, xs):
+        if not xs:
+            return None
+        r80 = [x[1] for x in xs]
+        return dict(name=name, n=len(xs), p20=100 * sum(v >= 20 for v in r80) / len(r80),
+                    p30=100 * sum(v >= 30 for v in r80) / len(r80), avg80=st.mean(r80), med80=st.median(r80),
+                    avg60=st.mean(x[0] for x in xs), first=100 * sum(x[2] == 1 for x in xs) / len(xs),
+                    stop=100 * sum(x[2] == -1 for x in xs) / len(xs))
+    res = []
+    for name, (a, b) in agg.items():
+        L = line(name, a + b)
+        if L:
+            L["p20_h1"] = line(name, a)["p20"] if a else None
+            L["p20_h2"] = line(name, b)["p20"] if b else None
+            res.append(L)
+    base = next(x for x in res if x["name"].startswith("BASELINE"))
+    res.sort(key=lambda x: -x["p20"])
+    out = [f"\U0001f680 BIG MOVE TEST: {len(data)} NIFTY 500 stocks, {YEARS} years, every {STEP}th day, next {H} trading days (~4 months)",
+           "p20 / p30 = share with >= +20% / +30% after 80 days | +20%first = touched +20% before -10% | halves = p20 in 1st / 2nd half",
+           ""]
+    for x in res:
+        if x["n"] < 30:
+            continue
+        lift = x["p20"] / base["p20"] if base["p20"] else 0
+        out.append(f"{x['name'][:52]:52s} n={x['n']:6d} p20 {x['p20']:4.0f}% (x{lift:.1f}) p30 {x['p30']:3.0f}% "
+                   f"avg80 {x['avg80']:+5.1f}% +20%first {x['first']:3.0f}% vs -10%first {x['stop']:3.0f}% "
+                   f"| halves {x['p20_h1'] or 0:.0f}%/{x['p20_h2'] or 0:.0f}%")
+    out += ["", "Read: x1.0 = no better than picking any stock. Prefer conditions with a high p20, a high '+20% first' and similar",
+            "halves. /bigmove lists today's stocks that meet the best tested setups. Research only - the bot never places orders."]
+    text = "\n".join(out)
+    files = []
+    try:
+        import pandas as pd
+        path = os.path.join(S.DATA, "bigmove_test.xlsx")
+        with pd.ExcelWriter(path) as xw:
+            pd.DataFrame(res).to_excel(xw, sheet_name="Conditions", index=False)
+            pd.DataFrame(rows).to_excel(xw, sheet_name="Leader breakouts", index=False)
+        files.append(path)
+    except Exception as e:
+        text += f"\n(Excel failed: {e})"
+    return text, files
+
+
+def screen(cfg, kite):
+    """Today's candidates: LEADER stocks (uptrend + RS top 20% + within 10% of the 52-week high), best first."""
+    data = S.load_all(kite, 2, cfg)
+    rs = rs_table(data)
+    nok = nifty_ok(kite)
+    rows = []
+    for s, B in data.items():
+        if len(B) < 300:
+            continue
+        F = S.features(B)
+        i = len(B) - 1
+        r = rs.get(B[i]["d"], {}).get(s)
+        d = conditions(B, F, i, r, nok.get(B[i]["d"]))
+        if not d[DEFAULT_SETUP]:
+            continue
+        hi52 = max(b["h"] for b in B[i - 251:i + 1])
+        score = (2 * d["LEADER + ATH close on volume"] + 2 * d["LEADER + breakout today"] + d["LEADER + VCP"]
+                 + d["RS top 10%"] + d["strict trend (50>150>200, near 52w high)"] + d["within 5% of 52-week high"])
+        tags = [t for t, k in (("ATH close on volume", "ALL-TIME-HIGH close on 1.5x vol"), ("breakout today", "breakout today (20-day high, 1.5x vol)"),
+                               ("VCP", "tight base (VCP)"), ("strict trend", "strict trend (50>150>200, near 52w high)")) if d[k]]
+        rows.append((score, r or 0, s, B[i]["c"], 100 * (B[i]["c"] / hi52 - 1), 100 * (B[i]["c"] / B[i - 126]["c"] - 1), tags))
+    rows.sort(key=lambda x: (-x[0], -x[1]))
+    day = max(B[-1]["d"] for B in data.values()) if data else "-"
+    mk = "NIFTY above 50-day ✅" if nok.get(day) else "NIFTY BELOW its 50-day ⚠️ (big moves are much rarer - be careful)"
+    out = [f"\U0001f680 BIG MOVE CANDIDATES {day} - {len(rows)} LEADER stocks (uptrend + RS top 20% + within 10% of 52w high) | {mk}",
+           "Ranked: ATH/breakout today first, then VCP, RS. Hold idea 3-4 months; use the swing stop (10-day low, max 8%) or -10%.", ""]
+    for n, (sc, r, s, c, off, r6, tags) in enumerate(rows[:30], 1):
+        out.append(f"{n}. {s} {c:,.2f} | RS {r:.0f} | 6M {r6:+.0f}% | {off:+.1f}% vs 52w high" + (f" | {', '.join(tags)}" if tags else ""))
+    if not rows:
+        out.append("none today")
+    out += ["", "Check one with /plan SYMBOL. Run /bigtest once to see how these conditions did over 7 years.",
+            "Research only - the bot never places orders."]
+    return "\n".join(out)
+
+
+def main():
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+    mode = sys.argv[1] if len(sys.argv) > 1 else "screen"
+    cfg = S.load_cfg()
+    S.set_trend(cfg)
+    kite = S.Kite(cfg)
+    if not kite.logged_in():
+        S.tg_send(cfg, "Big move: Kite not logged in - send /login first.")
+        return
+    try:
+        if mode == "test":
+            text, files = run_test(cfg, kite)
+            S.tg_send(cfg, text, files)
+        else:
+            text = screen(cfg, kite)
+            S.tg_send(cfg, text)
+        print(text)
+    except Exception as e:
+        print("bigmove failed:", e)
+        S.tg_send(cfg, f"Big move {mode} failed: {type(e).__name__}: {e}")
+
+
+if __name__ == "__main__":
+    main()

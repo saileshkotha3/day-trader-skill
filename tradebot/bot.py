@@ -32,6 +32,8 @@ Telegram commands (only from chat ids listed in config.json):
   /tipchannels      status of the automatic channel reader (setup: top of channel_reader.py)
   /tipchannel add @name   add a channel for the auto-reader (also: remove @name, list)
   /update           download the latest code from GitHub and restart (keeps config.json and data)
+  /bigmove          today's candidates for a +20-30% move in 3-4 months (leader stocks, ranked)
+  /bigtest          test which conditions came before +20-30% moves (NIFTY 500, 7 years; 10-20 min)
   /blockdeals       latest session's NSE block deals (sent every weekday morning at sw_deals_time, 08:30 = yesterday's)
   /blockweek        block deals of the last 7 days, net buy/sell per stock (sent Monday mornings)
   /dealstudy ALL    every big investor block buy (>= sw_deal_min_cr) - largest sample for the strategy test
@@ -580,6 +582,14 @@ def handle(m, cfg, kite, tg, live):
                 + ("Auto-reader: ready - it restarts with this list within a minute (check /tipchannels)." if ready else
                    "Auto-reader not set up yet (needs a one-time login on the PC - see the top of channel_reader.py). "
                    "Until then FORWARD the channel's posts to me."), chat)
+    elif cmd in ("/bigtest", "/bigmove"):
+        log = open(os.path.join(DATA, "swing.log"), "a", encoding="utf-8")
+        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+        subprocess.Popen([sys.executable, os.path.join(HERE, "bigmove.py"), "test" if cmd == "/bigtest" else "screen"], cwd=HERE,
+                         stdout=log, stderr=log, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=env)
+        tg.send("Big move test started: NIFTY 500, 7 years - which conditions came before +20-30% in 3-4 months "
+                "(10-20 minutes the first time). Results + Excel will arrive here." if cmd == "/bigtest" else
+                "Big move candidates coming (2-5 minutes): LEADER stocks = uptrend + top 20% strength + near the 52-week high.", chat)
     elif cmd == "/whatsapptest":
         err = notify.whatsapp(cfg, "\u2705 TradeBot WhatsApp test - alerts will arrive here.", force=True)
         tg.send("WhatsApp test sent - check WhatsApp." if not err else "WhatsApp test failed: " + err
@@ -662,7 +672,7 @@ BUTTONS = {"today": "/today", "start": "/resume", "stop": "/pause", "status": "/
            "login": "/login", "levels": "/levels", "signal": "/signal", "backtest": "/backtest",
            "help": "/help", "menu": "/help", "hours": "/hours", "ok": "/ok", "paper": "/status",
            "swing": "/swing", "swingtest": "/swingtest",
-           "blockdeals": "/blockdeals", "blockweek": "/blockweek", "longterm": "/lt", "swingpaper": "/swingpaper", "whatsapptest": "/whatsapptest", "ipotest": "/ipotest", "tips": "/tips", "tipchannels": "/tipchannels", "update": "/update"}
+           "blockdeals": "/blockdeals", "blockweek": "/blockweek", "longterm": "/lt", "swingpaper": "/swingpaper", "whatsapptest": "/whatsapptest", "ipotest": "/ipotest", "tips": "/tips", "tipchannels": "/tipchannels", "update": "/update", "bigmove": "/bigmove", "bigtest": "/bigtest"}
 ALIASES = {"/paper": "/status", "/settings": "/config", "/stop": "/pause", "/menu": "/help"}
 
 def run_swing(mode):

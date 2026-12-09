@@ -90,6 +90,13 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   pace >= 1.5x (C) +3.46%/trade, 44% win, profit factor 2.22 (764 trades); volume only (A) +2.91%, PF 2.00 (1,155);
   options only (B) +2.11%, PF 1.75 (1,743) - its extra trades without a volume surge averaged only +0.8%. Default is
   now sw_entry_style = option+volume (live alerts and the /plan 5-min check).
+- **Big moves** (`bigmove.py`): `/bigtest` tests on NIFTY 500 (7 years, every 5th day) which conditions came before
+  +20% / +30% in the next 80 trading days (~4 months) and how often +20% was touched before -10%, vs the baseline
+  (any stock, any day), with both halves of the period: uptrend, strict trend, near 52-week high, RS top 20/10% (6-month
+  return rank), 3-month momentum, breakout, all-time-high close on volume, VCP, monthly trend, NIFTY filter and
+  LEADER combinations. Excel data/bigmove_test.xlsx. `/bigmove` lists today's LEADER stocks (uptrend + RS top 20% +
+  within 10% of the 52-week high), ATH/breakout/VCP first. Dry run on 87 large caps: best lift ~1.3x (momentum,
+  leader + ATH/breakout) - the NIFTY 500 run decides.
 - **/update** (`self_update.bat`): from Telegram, the bot downloads the latest code of this branch from GitHub
   (needs Git on the PC, as update_from_github.bat), keeps config.json and data\, runs the self-check, restarts and
   reports "Updated to: <version>" plus any FIX lines. If nothing arrives in 5 minutes run update_from_github.bat.
