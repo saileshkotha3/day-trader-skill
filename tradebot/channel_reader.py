@@ -17,6 +17,7 @@ WARNING: the login is saved in data/tg_user.session. That file = access to your 
 Never share it, never upload it. Delete it (and log out the session in Telegram > Settings > Devices) to stop.
 """
 import os
+import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -66,8 +67,9 @@ def run():
             if not d.is_channel and not d.is_group:
                 continue
             uname = ("@" + d.entity.username).lower() if getattr(d.entity, "username", None) else ""
+            clean = lambda x: re.sub(r"[^a-z0-9@]+", " ", x.lower()).strip()
             for ch in chans:
-                if ch.lower() in (uname, d.name.lower(), str(d.id)):
+                if ch.lower() in (uname, d.name.lower(), str(d.id)) or (len(clean(ch)) >= 4 and clean(ch) in clean(d.name)):
                     want.append(d.id)
                     names[d.id] = d.name
         missing = len(chans) - len(want)
