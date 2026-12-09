@@ -10,8 +10,8 @@ For every share found:
   - sends you the simple /plan for it
   - if our rules allow a buy setup (trend OK), watches it for 10 days: BUY ALERT if it crosses its breakout level
     with the 5-min signal (same as the scan's early alerts; the alert says it came from a tip)
-/tips shows how each channel's tips did: return after 1/5/10/20 trading days, best and worst move, SL/target hit,
-versus NIFTY over the same days.  Research only - the bot never places orders.
+/tips shows how each channel's tips did: return after 1/2/10/20/25/30/40 trading days vs NIFTY over the same days,
+win rate per window, the result if sold by our swing rules, best and worst move in 40 days, SL/target hit.  Research only - the bot never places orders.
 """
 import datetime as dt
 import json
@@ -28,7 +28,8 @@ import stock_swing as S  # noqa: E402
 INBOX = os.path.join(S.DATA, "tips_inbox.jsonl")
 OFFSET = os.path.join(S.DATA, "tips_inbox.offset")
 TIPS = os.path.join(S.DATA, "tips.json")
-WATCH_DAYS = 14  # calendar days a tip stays on the live watch
+WATCH_DAYS = 14
+DAYS = (1, 2, 10, 20, 25, 30, 40)  # result windows in /tips (trading days after the tip)  # calendar days a tip stays on the live watch
 STOP = set("""BUY SELL SL TGT TARGET TARGETS CMP NSE BSE NIFTY BANKNIFTY FINNIFTY SENSEX STOP LOSS ABOVE BELOW ADD HOLD
 EXIT BOOK PROFIT ENTRY NEW STOCK STOCKS TODAY CALL PUT CE PE FUT FUTURE OPTION OPTIONS AND THE FOR WITH LONG SHORT TERM
 SWING INTRADAY POSITIONAL BTST STBT RANGE ZONE NEAR AROUND UPDATE DONE HIT ACHIEVED TRADE TRADES RISK HIGH LOW PRICE
@@ -268,6 +269,21 @@ def style_lines(R):
     return out
 
 
+def by_rules(B, k, p0, after):
+    """Result if bought at the tip price and sold by our swing exits -> (return %, days) or None if still open."""
+    k0 = len(B) - len(after) - 1  # index of the bar before the first 'after' bar
+    if k0 < 10 or not after:
+        return None
+    stop = max(min(b["l"] for b in B[k0 - 9:k0 + 1]), p0 * 0.92)
+    e21 = S.ema([b["c"] for b in B], 21)
+    for n, b in enumerate(after[:40], 1):
+        if b["l"] <= stop:
+            return 100 * (min(b["o"], stop) / p0 - 1) - S.COST, n
+        if n > 5 and e21[k0 + n] is not None and b["c"] < e21[k0 + n]:
+            return 100 * (b["c"] / p0 - 1) - S.COST, n
+    return (100 * (after[39]["c"] / p0 - 1) - S.COST, 40) if len(after) >= 40 else None
+
+
 def report(cfg, kite):
     T = load()
     tips = T.get("tips", [])
@@ -292,10 +308,11 @@ def report(cfg, kite):
         if k is None:
             continue
         p0 = t.get("price") or B[k]["c"]
-        after = B[k + 1:] if B[k]["d"] == d0 and t["time"][11:16] >= "15:30" else B[k:]  # after-hours tip: next session
+        # day 1 = the first full session after the tip (a tip before 09:15 counts that day's session as day 1)
+        after = B[k + 1:] if B[k]["d"] == d0 and t["time"][11:16] >= "09:15" else B[k:]
         r = lambda n: 100 * (after[n - 1]["c"] / p0 - 1) if len(after) >= n else None
-        hi = max((b["h"] for b in after[:20]), default=p0)
-        lo = min((b["l"] for b in after[:20]), default=p0)
+        hi = max((b["h"] for b in after[:40]), default=p0)
+        lo = min((b["l"] for b in after[:40]), default=p0)
         first = None
         if t.get("sl") or t.get("target"):
             for b in after[:40]:
@@ -308,8 +325,10 @@ def report(cfg, kite):
         prof = profile(B, k)
         n0 = nidx.get(B[k]["d"])
         nr = (lambda n: 100 * (NB[n0 + n]["c"] / NB[n0]["c"] - 1) if n0 is not None and n0 + n < len(NB) else None)
-        row = dict(t=t, r1=r(1), r5=r(5), r10=r(10), r20=r(20), hi=100 * (hi / p0 - 1), lo=100 * (lo / p0 - 1),
-                   first=first, n10=nr(10), now=100 * (B[-1]["c"] / p0 - 1), p0=p0, **prof)
+        row = dict(t=t, hi=100 * (hi / p0 - 1), lo=100 * (lo / p0 - 1), first=first, now=100 * (B[-1]["c"] / p0 - 1), p0=p0,
+                   rules=by_rules(B, k, p0, after), **prof)
+        for n in DAYS:
+            row[f"r{n}"], row[f"n{n}"] = r(n), nr(n)
         rows.append(row)
         by.setdefault(t["source"], []).append(row)
     avg = lambda v: (f"{st.mean(v):+.1f}%" if v else "-")
@@ -317,11 +336,21 @@ def report(cfg, kite):
     for src, R in sorted(by.items(), key=lambda kv: -len(kv[1])):
         g = lambda key: [x[key] for x in R if x[key] is not None]
         good = sum(1 for x in R if x["hi"] >= 5 and not x["lo"] <= -5) if R else 0
-        out += ["", f"\U0001f4e3 {src}: {len(R)} tips",
-                f"   avg after 1 day {avg(g('r1'))} | 5 days {avg(g('r5'))} | 10 days {avg(g('r10'))} | 20 days {avg(g('r20'))}",
-                f"   NIFTY over the same 10 days {avg(g('n10'))} | win after 10 days "
-                + (f"{100 * sum(v > 0 for v in g('r10')) / len(g('r10')):.0f}%" if g("r10") else "-")
-                + f" | reached +5% without first falling 5%: {good}/{len(R)}"]
+        cell = lambda v: (f"{st.mean(v):+.1f}%" if v else "-").rjust(7)
+        win = lambda v: (f"{100 * sum(x > 0 for x in v) / len(v):.0f}%" if v else "-").rjust(7)
+        out += ["", f"\U0001f4e3 {src}: {len(R)} tips   (trading days after the tip)",
+                "   days    " + "".join(f"{n:>7}" for n in DAYS),
+                "   tips    " + "".join(cell(g(f"r{n}")) for n in DAYS),
+                "   NIFTY   " + "".join(cell(g(f"n{n}")) for n in DAYS),
+                "   win     " + "".join(win(g(f"r{n}")) for n in DAYS),
+                "   counted " + "".join(f"{len(g(f'r{n}')):>7}" for n in DAYS)]
+        ru = [x["rules"] for x in R if x["rules"]]
+        if ru:
+            out.append(f"   bought at the tip, sold by OUR swing rules (stop 10-day low max 8%, 21-EMA after day 5, 40 days): "
+                       f"{len(ru)} done, avg {avg([x[0] for x in ru])}, win {100 * sum(x[0] > 0 for x in ru) / len(ru):.0f}%, "
+                       f"avg {st.mean(x[1] for x in ru):.0f} days")
+        out.append(f"   best day in the next 40 days avg {avg(g('hi'))}, worst avg {avg(g('lo'))} | reached +5% without first falling 5%: "
+                   f"{good}/{len(R)}")
         out += style_lines(R)
         hits = [x["first"] for x in R if x["first"]]
         if hits:

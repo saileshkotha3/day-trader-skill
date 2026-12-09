@@ -28,7 +28,7 @@ Telegram commands (only from chat ids listed in config.json):
   /ipotest          test 'IPO base breakout' on all NSE listings of the last ~5 years (15-30 min)
   (forward a channel post)  the bot finds the shares in it, sends the plan, watches them 10 days, tracks the tip
   /tip <text>       same as forwarding a post
-  /tips             how the tips did, per channel (after 1/5/10/20 days vs NIFTY)
+  /tips             how the tips did, per channel (after 1/2/10/20/25/30/40 days vs NIFTY)
   /tipchannels      status of the automatic channel reader (setup: top of channel_reader.py)
   /tipchannel add @name   add a channel for the auto-reader (also: remove @name, list)
   /update           download the latest code from GitHub and restart (keeps config.json and data)

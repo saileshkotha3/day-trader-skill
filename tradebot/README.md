@@ -100,7 +100,7 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   automatically. Shares are found by NSE symbol in CAPITALS, #symbol / $symbol, or the full company name. For each:
   the simple /plan is sent, the tip is recorded with the price at that moment (and SL/target if written), and if our
   trend rule allows a buy setup it is watched 14 days - BUY ALERT only if it crosses its breakout level with the
-  5-min signal (no paper buy). `/tips` = results per channel after 1/5/10/20 days vs NIFTY, best/worst move, SL or
+  5-min signal (no paper buy). `/tips` = results per channel after 1/2/10/20/25/30/40 trading days vs NIFTY (and if sold by our swing rules), best/worst move, SL or
   target hit first, plus the channel's STYLE: what setup each tip was in (falling stock / chase after a 20%+ month /
   at a breakout / just under / pullback) and how each kind did, the move and volume spike before the post (late / pump
   warning), and our-rules-agree vs not. `/tipchannels` = reader status. data/tg_user.session = access to your Telegram account: never share.
