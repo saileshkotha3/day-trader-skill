@@ -25,6 +25,7 @@ Telegram commands (only from chat ids listed in config.json):
   /plan RBLBANK full  the full scorecard (points, timeframes, levels)
   /plan RBLBANK 04-12-2026  status as it was at that day's close + what happened next
   /whatsapptest     send a test WhatsApp message (setup: top of notify.py)
+  /m17test [days]   NIFTY 30-min minute-17 options backtest (first check 10:32, +5%/-3%, no expiry day) + sweep; default 365 days
   /ipotest          test 'IPO base breakout' on all NSE listings of the last ~5 years (15-30 min)
   (forward a channel post)  the bot finds the shares in it, sends the plan, watches them 10 days, tracks the tip
   /tip <text>       same as forwarding a post
@@ -510,6 +511,14 @@ def handle(m, cfg, kite, tg, live):
                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=env)
         tg.send("Entry style test started: option-strategy entry vs the current early-alert entry on 4 years of breakout days "
                 "(downloads 5-min bars; 20-40 minutes the first time). Results + Excel will arrive here.", chat)
+    elif cmd == "/m17test":
+        days = args[0] if args and args[0].isdigit() else "365"
+        log = open(os.path.join(DATA, "m17.log"), "a", encoding="utf-8")
+        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+        subprocess.Popen([sys.executable, os.path.join(HERE, "m17_backtest.py"), "bot", days], cwd=HERE, stdout=log, stderr=log,
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=env)
+        tg.send(f"M17 backtest started: {days} days of NIFTY 1-min from Kite, first check 10:32 (no trade before 10:15), "
+                "+5%/-3%, no expiry day, plus a target/stop sweep (2-5 minutes). Results + trades CSV will arrive here.", chat)
     elif cmd == "/ipotest":
         log = open(os.path.join(DATA, "swing.log"), "a", encoding="utf-8")
         env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
@@ -750,7 +759,7 @@ BUTTONS = {"today": "/today", "start": "/resume", "stop": "/pause", "status": "/
            "login": "/login", "levels": "/levels", "signal": "/signal", "backtest": "/backtest",
            "help": "/help", "menu": "/help", "hours": "/hours", "ok": "/ok", "paper": "/status",
            "swing": "/swing", "swingtest": "/swingtest",
-           "blockdeals": "/blockdeals", "blockweek": "/blockweek", "longterm": "/lt", "swingpaper": "/swingpaper", "whatsapptest": "/whatsapptest", "ipotest": "/ipotest", "tips": "/tips", "tipchannels": "/tipchannels", "update": "/update", "bigmove": "/bigmove", "bigtest": "/bigtest", "sectors": "/sectors", "movers": "/movers", "movertest": "/movertest", "pressure": "/pressure", "quick": "/quick"}
+           "blockdeals": "/blockdeals", "blockweek": "/blockweek", "longterm": "/lt", "swingpaper": "/swingpaper", "whatsapptest": "/whatsapptest", "ipotest": "/ipotest", "tips": "/tips", "tipchannels": "/tipchannels", "update": "/update", "bigmove": "/bigmove", "bigtest": "/bigtest", "sectors": "/sectors", "movers": "/movers", "movertest": "/movertest", "pressure": "/pressure", "quick": "/quick", "m17test": "/m17test"}
 ALIASES = {"/paper": "/status", "/settings": "/config", "/stop": "/pause", "/menu": "/help"}
 
 def run_swing(mode):

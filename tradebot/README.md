@@ -162,6 +162,14 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   target hit first, plus the channel's STYLE: what setup each tip was in (falling stock / chase after a 20%+ month /
   at a breakout / just under / pullback) and how each kind did, the move and volume spike before the post (late / pump
   warning), and our-rules-agree vs not. `/tipchannels` = reader status. data/tg_user.session = access to your Telegram account: never share.
+- **/m17test [days]** (`m17_backtest.py`): backtests the NIFTY 30-min "minute-17" options rule on Kite 1-min data
+  (default 365 days).
+  - Check at minute 17 of each 30-min candle. The **first check is 10:32**, so there are no trades before 10:15.
+  - CE if the 30-min candle so far, its first 15 minutes and the last 1-min candle are all up; PE if all down.
+  - Buys the ATM weekly option, 10 lots. Exit at +5%, -3% or the end of the 30-min candle; no expiry-day trades.
+  - It also sweeps targets and stops and sends a trades CSV.
+  - Option prices are modelled (Black-Scholes + VIX), so real fills are worse.
+  - Also runs on its own: `python m17_backtest.py --help`.
 - **/ipotest** (`ipo_test.py`): tests the IPO base breakout on every NSE listing of the last ~5 years (still listed):
   close above the highest price since listing, volume >= 1.5x 20-day avg, Rs 5 cr+/day, 10-300 days after listing,
   normal swing exits. Splits by age, volume 2x, NIFTY filter, first breakout, year. Telegram + data/ipo_test.xlsx.
