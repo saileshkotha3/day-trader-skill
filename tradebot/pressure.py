@@ -44,6 +44,7 @@ class Engine:
         self.snaps = {}      # sym -> list of (minute, ltp, volume)
         self.pending = {}    # sym -> dict(t, px, min_px, minutes)
         self.last_min = None
+        self.why = {}        # sym -> last evaluation (for /pressure why SYMBOL)
 
     def _load_av(self, kite, cfg):
         try:
@@ -122,6 +123,8 @@ class Engine:
             del sn[:-7]
             pend = self.pending.get(s)
             if pend:
+                self.why[s] = dict(minute=minute, ltp=ltp, stage=f"WAITING {pend['minutes']}/{cfg.get('pp_wait', 5)} min after the signal at "
+                                   f"{pend['t']} ({pend['px']:,.2f}); lowest since {pend['min_px']:,.2f}")
                 pend["min_px"] = min(pend["min_px"], ltp)
                 pend["minutes"] += 1
                 if pend["minutes"] >= int(cfg.get("pp_wait", 5)):
@@ -140,21 +143,33 @@ class Engine:
                                             f"buyers {pend['ratio']:.1f}x sellers | trail {trail:g}% (stop {ltp * (1 - trail / 100):,.2f})")
                     self._log(now, s, pend, ltp)
                 continue
-            if s in held or len(sn) < 6 or not ("09:20" <= minute <= "14:30"):
+            if s in held:
+                self.why[s] = dict(minute=minute, ltp=ltp, stage="HELD in the paper book")
+                continue
+            if len(sn) < 6 or not ("09:20" <= minute <= "14:30"):
+                self.why[s] = dict(minute=minute, ltp=ltp, stage=f"warming up ({len(sn)}/6 minutes watched) or outside 09:20-14:30")
                 continue
             prev, vwap = o.get("close"), d.get("average_price")
             if not prev or not vwap:
                 continue
             up = 100 * (ltp / prev - 1)
             if not (1.0 <= up <= 6.0 and ltp > vwap):
+                self.why[s] = dict(minute=minute, ltp=ltp, stage="not a mover", checks=[
+                    (f"day {up:+.1f}% (needs +1% to +6%)", 1.0 <= up <= 6.0), (f"above VWAP {vwap:,.2f}", ltp > vwap)])
                 continue
             px = [x[1] for x in sn[-6:]]
             mv = [sn[-6 + i + 1][2] - sn[-6 + i][2] for i in range(5)]  # volume traded in each of the last 5 minutes
             per_min = avgv / frac_min
             bq, sq = d.get("buy_quantity") or 0, d.get("sell_quantity") or 0
             ratio = bq / sq if sq else 0
-            ok = (sum(px[i + 1] > px[i] for i in range(5)) >= 4 and px[-1] > px[0] and mv[2] < mv[3] < mv[4]
-                  and sum(mv) >= 3 * 5 * per_min and ratio >= 1.2)
+            checks = [(f"day {up:+.1f}%, above VWAP", True),
+                      (f"price up in {sum(px[i + 1] > px[i] for i in range(5))}/5 minutes (needs 4) and above 5 min ago",
+                       sum(px[i + 1] > px[i] for i in range(5)) >= 4 and px[-1] > px[0]),
+                      ("last 3 one-minute volumes rising (" + ", ".join(f"{x:,.0f}" for x in mv[2:]) + ")", mv[2] < mv[3] < mv[4]),
+                      (f"5-min volume {sum(mv) / (5 * per_min):.1f}x normal (needs 3x)", sum(mv) >= 3 * 5 * per_min),
+                      (f"buyers {ratio:.2f}x sellers (needs 1.2x)", ratio >= 1.2)]
+            ok = all(c[1] for c in checks)
+            self.why[s] = dict(minute=minute, ltp=ltp, stage="SIGNAL - now waiting 5 min" if ok else "mover, no buying burst now", checks=checks)
             if ok:
                 self.pending[s] = dict(px=ltp, min_px=ltp, minutes=0, ratio=ratio, up=up, vol=sum(mv) / (5 * per_min), t=minute)
         if t >= dt.time(15, 20):
@@ -176,6 +191,20 @@ class Engine:
                 fh.write(f"{now.date()},{pend['t']},{s},{pend['px']},{ltp},{pend['min_px']},{pend['ratio']:.2f},{pend['up']:.2f},{pend['vol']:.1f}\n")
         except OSError:
             pass
+
+
+def why_text(engine, sym, cfg):
+    if not cfg.get("pp_on"):
+        return "PRESSURE is OFF - send /pressure on (it then needs ~6 minutes of watching per share)."
+    if sym not in engine.av and not engine.why.get(sym):
+        return (f"{sym}: not in the PRESSURE list (needs NIFTY 500 + Rs 20 cr/day average traded value)"
+                if engine.av else "PRESSURE is still loading the share list - try again in a minute.")
+    w = engine.why.get(sym)
+    if not w:
+        return f"{sym}: no check yet (market closed or first minute)."
+    out = [f"\U0001f50d PRESSURE {sym} at {w['minute']}: {w['ltp']:,.2f} - {w['stage']}"]
+    out += [("  \u2705 " if ok else "  \u274c ") + txt for txt, ok in w.get("checks", [])]
+    return "\n".join(out)
 
 
 def report(cfg):
@@ -201,5 +230,5 @@ def report(cfg):
             out.append(f"  {c['exit_time'][5:16].replace('T', ' ')} {c['s']} {c['ret']:+.2f}% Rs {c['pnl']:+,.0f} ({c['why'][:28]})")
     else:
         out.append("Closed: none yet")
-    out.append("Paper only - no real orders. Commands: /pressure on | off | reset | mode cnc|intraday | trail 2")
+    out.append("Paper only - no real orders. Commands: /pressure on | off | reset | mode cnc|intraday | trail 2 | why SYMBOL")
     return "\n".join(out)

@@ -34,7 +34,7 @@ def avg_volumes(kite, cfg):
     """{sym: (token, 20-day avg volume, 20-day avg value Rs)} from the daily cache - refreshed once a day."""
     try:
         c = json.load(open(AVGV))
-        if c.get("day") == dt.date.today().isoformat():
+        if c.get("day") == dt.date.today().isoformat() and all(len(v) >= 4 for v in c["v"].values()):  # rebuild old 3-field caches
             return c["v"]
     except (OSError, ValueError):
         pass

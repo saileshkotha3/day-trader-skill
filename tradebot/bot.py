@@ -601,6 +601,9 @@ def handle(m, cfg, kite, tg, live):
             msg = set_config(cfg, ["pp_wait", args[1]])
         elif sub == "capital" and args[1:2]:
             msg = set_config(cfg, ["pp_capital", args[1]])
+        elif sub == "why" and args[1:2]:
+            tg.send(pressure.why_text(PRESSURE, args[1].upper().replace("NSE:", ""), cfg), chat)
+            return
         elif sub == "reset":
             if os.path.exists(pressure.BOOK):
                 os.replace(pressure.BOOK, pressure.BOOK + f".{now():%Y%m%d%H%M}.bak")
