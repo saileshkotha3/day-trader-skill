@@ -161,7 +161,9 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   5-min signal (no paper buy). `/tips` = results per channel after 1/2/10/20/25/30/40 trading days vs NIFTY (and if sold by our swing rules), best/worst move, SL or
   target hit first, plus the channel's STYLE: what setup each tip was in (falling stock / chase after a 20%+ month /
   at a breakout / just under / pullback) and how each kind did, the move and volume spike before the post (late / pump
-  warning), and our-rules-agree vs not. `/tipchannels` = reader status. data/tg_user.session = access to your Telegram account: never share.
+  warning), and our-rules-agree vs not. `/tipchannels` (or /tipschannels) = reader status. `/tipchannel backfill 60` loads the last
+  60 days of the channels' posts once (priced at that day's close, no plan messages, no live watch) so /tips can judge a
+  channel at once. data/tg_user.session = access to your Telegram account: never share.
 - **/m17** (`m17paper.py`): **live M17 paper book**, on by default (setting `m17_on`).
   - Every weekday it trades the improved minute-17 NIFTY options rule on paper with live Kite prices, 10 lots.
   - Checks at 10:32, 11:02 … 15:02. It needs CALL/PUT agreement on the 30-min, 15-min and 1-min candles,
