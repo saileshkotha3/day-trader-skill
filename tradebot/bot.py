@@ -30,6 +30,8 @@ Telegram commands (only from chat ids listed in config.json):
   /tip <text>       same as forwarding a post
   /tips             how the tips did, per channel (after 1/5/10/20 days vs NIFTY)
   /tipchannels      status of the automatic channel reader (setup: top of channel_reader.py)
+  /tipchannel add @name   add a channel for the auto-reader (also: remove @name, list)
+  /update           download the latest code from GitHub and restart (keeps config.json and data)
   /blockdeals       latest session's NSE block deals (sent every weekday morning at sw_deals_time, 08:30 = yesterday's)
   /blockweek        block deals of the last 7 days, net buy/sell per stock (sent Monday mornings)
   /dealstudy ALL    every big investor block buy (>= sw_deal_min_cr) - largest sample for the strategy test
@@ -527,6 +529,54 @@ def handle(m, cfg, kite, tg, live):
                 f"Login file: {'present' if os.path.exists(os.path.join(DATA, 'tg_user.session')) else 'missing (run: python channel_reader.py login)'}\n"
                 f"Tips recorded: {len(T.get('tips', []))} | on live watch: {len(tips.watch_list(now().date()))}\n"
                 "Forwarding posts to me always works too. Setup: top of channel_reader.py", chat)
+    elif cmd == "/update":
+        if os.name != "nt":
+            tg.send("/update works on the Windows PC only (it uses self_update.bat).", chat)
+        else:
+            import shutil
+            import tempfile
+            tmp = os.path.join(tempfile.gettempdir(), "tradebot_self_update.bat")
+            shutil.copy(os.path.join(HERE, "self_update.bat"), tmp)
+            tg.send("\U0001f504 Updating from GitHub - the bot restarts in about a minute and tells you the new version. "
+                    "(If nothing comes in 5 minutes: run update_from_github.bat on the PC.)", chat)
+            tg.updates(timeout=0)  # confirm /update so the restarted bot does not run it again
+            rd = TIP_READER.get("proc")
+            if rd and rd.poll() is None:
+                rd.terminate()
+            flags = (getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+                     | getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            subprocess.Popen(["cmd", "/c", tmp, HERE, sys.executable], cwd=tempfile.gettempdir(), creationflags=flags, close_fds=True)
+            os._exit(0)
+    elif cmd == "/tipchannel":
+        sub = (args[0].lower() if args else "list")
+        name = " ".join(args[1:]).strip()
+        chans = [str(x) for x in cfg.get("tip_channels", [])]
+        if sub in ("add", "remove") and not name:
+            tg.send("Usage: /tipchannel add @channelname   |   /tipchannel remove @channelname   |   /tipchannel list", chat)
+            return
+        if sub == "add" and name not in chans:
+            chans.append(name)
+        elif sub == "remove":
+            chans = [c for c in chans if c.lower() != name.lower()]
+        if sub in ("add", "remove"):
+            cfg["tip_channels"] = chans
+            if sub == "add":
+                cfg["tip_reader"] = True
+            path = os.path.join(HERE, "config.json")
+            with open(path) as f:
+                disk = json.load(f)
+            disk["tip_channels"], disk["tip_reader"] = chans, cfg.get("tip_reader", False)
+            with open(path, "w") as f:
+                json.dump(disk, f, indent=2)
+            rd = TIP_READER.get("proc")
+            if rd and rd.poll() is None:
+                rd.terminate()
+            TIP_READER["t"] = 0  # reader restarts with the new list within a minute
+        ready = os.path.exists(os.path.join(DATA, "tg_user.session")) and cfg.get("tg_api_id") and cfg.get("tg_api_hash")
+        tg.send("Tip channels: " + (", ".join(chans) or "none") + "\n"
+                + ("Auto-reader: ready - it restarts with this list within a minute (check /tipchannels)." if ready else
+                   "Auto-reader not set up yet (needs a one-time login on the PC - see the top of channel_reader.py). "
+                   "Until then FORWARD the channel's posts to me."), chat)
     elif cmd == "/whatsapptest":
         err = notify.whatsapp(cfg, "\u2705 TradeBot WhatsApp test - alerts will arrive here.", force=True)
         tg.send("WhatsApp test sent - check WhatsApp." if not err else "WhatsApp test failed: " + err
@@ -609,7 +659,7 @@ BUTTONS = {"today": "/today", "start": "/resume", "stop": "/pause", "status": "/
            "login": "/login", "levels": "/levels", "signal": "/signal", "backtest": "/backtest",
            "help": "/help", "menu": "/help", "hours": "/hours", "ok": "/ok", "paper": "/status",
            "swing": "/swing", "swingtest": "/swingtest",
-           "blockdeals": "/blockdeals", "blockweek": "/blockweek", "longterm": "/lt", "swingpaper": "/swingpaper", "whatsapptest": "/whatsapptest", "ipotest": "/ipotest", "tips": "/tips", "tipchannels": "/tipchannels"}
+           "blockdeals": "/blockdeals", "blockweek": "/blockweek", "longterm": "/lt", "swingpaper": "/swingpaper", "whatsapptest": "/whatsapptest", "ipotest": "/ipotest", "tips": "/tips", "tipchannels": "/tipchannels", "update": "/update"}
 ALIASES = {"/paper": "/status", "/settings": "/config", "/stop": "/pause", "/menu": "/help"}
 
 def run_swing(mode):
@@ -996,6 +1046,21 @@ def main():
 
     start_callback_server(cfg.get("kite_redirect_port", 5005), on_token)
     tg.setup_menu()
+    info = os.path.join(DATA, "update_info.txt")
+    if os.path.exists(info):
+        try:
+            txt = open(info, encoding="utf-8", errors="replace").read().strip()
+            chk = ""
+            cp = os.path.join(DATA, "update_check.txt")
+            if os.path.exists(cp):
+                lines = open(cp, encoding="utf-8", errors="replace").read().splitlines()
+                chk = "\n".join([x for x in lines if x.startswith("[FIX")][:8] + [x for x in lines if x.startswith("RESULT")])
+                os.remove(cp)
+            tg.send(("\u274c Update " + txt if txt.startswith("FAILED") else "\u2705 Updated to: " + txt)
+                    + ("\nSelf-check: " + chk if chk else ""))
+            os.remove(info)
+        except Exception as e:
+            print("update info:", e)
     tg.send("TradeBot started on your computer. Strategy: " + ("Put/Call day" if mode == "regime" else "v6 pattern")
             + ". Paper trading only. Use the buttons below or send /help.", keyboard=True)
     last_err = 0

@@ -86,6 +86,10 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   first close / high / low since listing, price vs 20/50/100-day avg, 20-day breakout level and volume, an
   "IPO base breakout" note when price is above its highest price since listing, a 10-day-low stop idea, company
   check and pattern; with a date also WHAT HAPPENED NEXT. Info only: the tested rules need 300+ days.
+- **/update** (`self_update.bat`): from Telegram, the bot downloads the latest code of this branch from GitHub
+  (needs Git on the PC, as update_from_github.bat), keeps config.json and data\, runs the self-check, restarts and
+  reports "Updated to: <version>" plus any FIX lines. If nothing arrives in 5 minutes run update_from_github.bat.
+- **/tipchannel add @name** (remove / list): edits tip_channels in config.json from Telegram and restarts the reader.
 - **Channel tips** (`tips.py`, `channel_reader.py`): FORWARD any channel post to the bot (or `/tip <text>`); with the
   optional auto-reader (logged in as your own Telegram account, read only; setup at the top of channel_reader.py,
   config `tip_reader`, `tip_channels`, `tg_api_id`, `tg_api_hash`) every new post of those channels is read
