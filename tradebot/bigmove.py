@@ -253,6 +253,9 @@ def run_test(cfg, kite):
     return text, files
 
 
+LAST_ENTRIES = []  # (stock, close) of the last scan_section call - the scan paper-buys them in the BIG MOVE book
+
+
 def scan_section(data, feats, market_ok, day):
     """Evening-scan block: today's ENTRY TODAY stocks (uptrend + RS top 20% + breakout on 1.5x vol). -> (text, short)"""
     rs = rs_table(data)
@@ -269,9 +272,11 @@ def scan_section(data, feats, market_ok, day):
         vol = B[i]["v"] / (F["f"]["v50"][i] or 1e18)
         rows.append((r, s, B[i]["c"], vol, top, 100 * (B[i]["c"] / B[i - 126]["c"] - 1)))
     rows.sort(key=lambda x: -x[0])
+    LAST_ENTRIES[:] = [(x[1], x[2]) for x in rows[:10]]
     head = (f"\U0001f680 BIG MOVE - ENTRY TODAY ({len(rows)}): strong stock (top 20% by 6-month return) + uptrend + breakout on "
             "1.5x volume. Tested NIFTY 500 2019-2026: +20% within 4 months ~32% of the time (any stock 25%). "
-            "Idea: hold up to ~4 months, stop -10%; see /bigtest for the best way to sell."
+            "PLAN (tested best of 7 exits): stop -10%, no target, sell after 80 trading days (~4 months): "
+            "+7.7%/trade, 40% win - few big winners pay for many -10% stops; keep each position small."
             + ("" if market_ok else "\n\u26a0\ufe0f NIFTY below its 50-day: weaker odds - smaller size or skip."))
     lines = [f"{n}. {s} {c:,.2f} | RS {r:.0f} | 6M {r6:+.0f}% | {v:.1f}x vol" + (" | highest close in 2.5 years" if top else "")
              + f" | stop {c * 0.9:,.2f}" for n, (r, s, c, v, top, r6) in enumerate(rows[:20], 1)]
@@ -317,7 +322,7 @@ def screen(cfg, kite):
                         + (f" | {x[7]} on {x[6]:.1f}x vol" if x[7] else "") + (" | strict trend" if x[8] else ""))
     out = [f"\U0001f680 BIG MOVE CANDIDATES {day} | {mk}",
            "Tested on NIFTY 500 2019-2026: odds of +20% in 4 months ~32% (any stock 25%); +20% before -10%: 43% vs 35%.",
-           "Most picks still won't make +20% - plan: stop -10% (or the swing stop), target +20%, review after 80 trading days.",
+           "PLAN (tested best): stop -10%, no target, sell after 80 trading days: +7.7%/trade, 40% win, avg 46 days.",
            "", f"\U0001f525 ENTRY TODAY - strong stock + breakout / all-time-high close on volume ({len(entry)}):"]
     out += [fmt(n, x) for n, x in enumerate(entry[:15], 1)] or ["none today"]
     out += ["", f"\U0001f440 LEADERS TO WATCH - top 10% strength, uptrend; buy on a breakout day ({len(watch)}):"]

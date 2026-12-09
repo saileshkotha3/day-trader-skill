@@ -793,6 +793,23 @@ def save_ledger(L):
 
 
 BOOKS = (("trail", "2% TRAIL book"), ("run", "LET WINNERS RUN book"))
+REPORT_BOOKS = BOOKS + (("big", "\U0001f680 BIG MOVE book"),)  # big: only BIG MOVE entries; stop -10%, sell after 80 trading days
+BIG_STOP, BIG_DAYS = 10.0, 80
+
+
+def open_big(cfg, L, stock, day, entry):
+    """Paper-buy a BIG MOVE entry in its own book: stop -10%, hold up to 80 trading days (tested best on NIFTY 500)."""
+    mx = int(cfg.get("sw_max_positions", 8) or 0)
+    mine = [q for q in L["open"] if q.get("book") == "big"]
+    if any(q["stock"] == stock for q in mine):
+        return ""
+    if mx and len(mine) >= mx:
+        return f"BIG MOVE paper buy {stock} skipped: book full ({mx})"
+    cap, risk = cfg.get("capital", 100000), cfg.get("sw_risk_pct", 1.0)
+    stop = round(entry * (1 - BIG_STOP / 100), 2)
+    qty = max(1, min(int(cap * risk / 100 / (entry - stop)), int(cap * 0.25 / entry)))
+    L["open"].append(dict(stock=stock, entry_date=day, entry=entry, stop=stop, qty=qty, checked=0, how="big move", book="big"))
+    return f"BIG MOVE PAPER BUY {qty} {stock} @ {entry:.2f} = Rs {qty * entry:,.0f} (stop {stop:.2f}, sell after {BIG_DAYS} days)"
 
 
 def open_paper(cfg, L, stock, day, entry, stop, how):
@@ -834,10 +851,10 @@ def update_paper(cfg, data, feats, L, day, market_ok=True, market_retest=True):
             b, why, px = B[j], None, None
             if b["l"] <= p["stop"]:
                 why, px = ("trailing stop" if p.get("trail_on") else "stop"), min(b["o"], p["stop"])
-            elif j - i > 5 and F["e21"][j] is not None and b["c"] < F["e21"][j]:
+            elif p.get("book") != "big" and j - i > 5 and F["e21"][j] is not None and b["c"] < F["e21"][j]:
                 why, px = "close below 21-EMA", b["c"]
-            elif j - i >= 40:
-                why, px = "40 days", b["c"]
+            elif j - i >= (BIG_DAYS if p.get("book") == "big" else 40):
+                why, px = f"{BIG_DAYS if p.get('book') == 'big' else 40} days", b["c"]
             p["checked"] = j - i
             if not why and trail > 0 and p.get("book", "trail") == "trail":  # trailing stop: starts once a close is +trail% above entry, follows the highest close
                 p["peak"] = max(p.get("peak", p["entry"]), b["c"])
@@ -1112,6 +1129,12 @@ def run_scan(cfg, kite):
         try:
             import bigmove
             bm, short = bigmove.scan_section(data, feats, market_ok, day)
+            if cfg.get("sw_bigmove_paper", True) and market_ok and bigmove.LAST_ENTRIES:
+                L2 = load_ledger()
+                bought = [m for m in (open_big(cfg, L2, s_, day, c_) for s_, c_ in bigmove.LAST_ENTRIES) if m]
+                save_ledger(L2)
+                if bought:
+                    bm += "\n" + "\n".join(bought)
             if short and cfg.get("whatsapp_alerts"):
                 import notify
                 notify.whatsapp(cfg, short)
@@ -1134,7 +1157,7 @@ def paper_report(cfg, prices=None):
     except OSError:
         pass
     parts, summary = [], []
-    for book, title in BOOKS:
+    for book, title in REPORT_BOOKS:
         rows, used, upnl = [], 0.0, 0.0
         mine = [q for q in L["open"] if q.get("book", "trail") == book]
         for n, q in enumerate(mine, 1):
@@ -1142,7 +1165,9 @@ def paper_report(cfg, prices=None):
             pnl = q["qty"] * (last - q["entry"])
             used += q["qty"] * q["entry"]
             upnl += pnl
-            if book == "trail" and q.get("trail_on"):
+            if book == "big":
+                st_txt = f"stop {q['stop']:.2f} (-10%), sell after {BIG_DAYS} trading days"
+            elif book == "trail" and q.get("trail_on"):
                 st_txt = f"TRAIL stop {q['stop']:.2f}"
             elif book == "trail" and trail:
                 st_txt = f"stop {q['stop']:.2f} (trail starts above {q['entry'] * (1 + trail / 100):.2f})"
@@ -1153,7 +1178,8 @@ def paper_report(cfg, prices=None):
         cb = [r for r in closed if (r.get("book") or "trail") == book]
         rt = [float(r["ret_pct"]) for r in cb]
         pn = [float(r["pnl"]) for r in cb]
-        exits = ("2% trail after +2%, 10-day-low stop, 21-EMA exit, 40 days" if book == "trail" and trail else
+        exits = ("stop -10%, no target, sell after 80 trading days - tested best for big-move entries" if book == "big" else
+                 "2% trail after +2%, 10-day-low stop, 21-EMA exit, 40 days" if book == "trail" and trail else
                  "10-day-low stop (max 8%), close < 21-EMA after day 5, 40 days")
         t = (f"{title} ({exits})\nOpen {len(mine)}/{mx or 'no limit'}: invested Rs {used:,.0f} of Rs {cap:,.0f}, "
              f"open P&L Rs {upnl:+,.0f}\n" + ("\n".join(rows) or "no open positions"))
@@ -1166,7 +1192,7 @@ def paper_report(cfg, prices=None):
             t += "\nClosed: none yet"
             summary.append(f"{book}: Rs {upnl:+,.0f}")
         parts.append(t)
-    return (f"\u2462 SWING PAPER TRADES - same entries, two exit styles (capital Rs {cap:,.0f} each, risk "
+    return (f"\u2462 SWING PAPER TRADES - trail + run books: same entries, two exit styles; BIG MOVE book: big-move entries only (capital Rs {cap:,.0f} each, risk "
             f"{cfg.get('sw_risk_pct', 1.0)}%/trade, max {mx or 'no limit'} open)\nTotal so far (closed + open) - " + " | ".join(summary)
             + "\n\n" + "\n\n".join(parts)
             + "\n\nTested 2019-2026: trail +0.69%/trade (59% win, 9 days) vs let winners run +1.96% (43% win, 19 days)")
