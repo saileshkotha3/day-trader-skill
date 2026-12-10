@@ -599,6 +599,113 @@ def minute_test(cfg, kite, top=200):
     out.append("Worth it only if BUYING PRESSURE is clearly above +0.10%/trade AND better than MOVER ONLY. Research only - no orders.")
     return "\n".join(out)
 
+
+def _rsi(c, n=14):
+    out, g, l = [None] * len(c), 0.0, 0.0
+    for i in range(1, len(c)):
+        d = c[i] - c[i - 1]
+        g = (g * (n - 1) + max(d, 0)) / n
+        l = (l * (n - 1) + max(-d, 0)) / n
+        if i >= n:
+            out[i] = 100.0 if l == 0 else 100 - 100 / (1 + g / l)
+    return out
+
+
+def _stoch(h, l, c, n=14, k=3, d=3):
+    raw = [None] * len(c)
+    for i in range(n - 1, len(c)):
+        hh, ll = max(h[i - n + 1:i + 1]), min(l[i - n + 1:i + 1])
+        raw[i] = 100 * (c[i] - ll) / (hh - ll) if hh > ll else 50.0
+    def sma(x, m):
+        o = [None] * len(x)
+        for i in range(len(x)):
+            w = x[i - m + 1:i + 1] if i >= m - 1 else []
+            if len(w) == m and None not in w:
+                o[i] = sum(w) / m
+        return o
+    K = sma(raw, k)
+    return K, sma(K, d)
+
+
+STOCH_GROUPS = [("RSI>50 + %K crosses %D from below 20", 50, 20), ("RSI>50 + %K crosses %D from below 30", 50, 30),
+                ("RSI>50 + any %K/%D cross below 50", 50, 50), ("NO RSI filter + cross from below 20", 0, 20)]
+STOCH_TARGETS = (1.0, 1.5, 2.0)
+
+
+def stoch_test(cfg, kite, lo=100.0, hi=150.0):
+    """Shares priced Rs lo-hi in NIFTY 500 (Rs 5 cr+/day), 1-minute chart, 09:20-14:45: RSI(14) > 50 and Stochastic
+    (14,3,3) %K crosses above %D while %K was below the level -> buy at that close. Sell at +1 / +1.5 / +2%, stop -1%,
+    else at 15:15. One trade at a time per share. 0.08% costs (intraday)."""
+    av = avg_volumes(kite, cfg)
+    syms = []
+    for s, v in av.items():
+        px = v[2] / (v[1] or 1e18)  # average traded price over 20 days
+        if v[2] >= 5e7 and lo * 0.85 <= px <= hi * 1.15:
+            syms.append((s, v[0]))
+    R, days = {}, set()
+    for n, (s, tok) in enumerate(syms, 1):
+        try:
+            bars = m1(kite, s, tok)
+        except Exception as e:
+            print("skip", s, e)
+            continue
+        if len(bars) < 500:
+            continue
+        H, L, C = [b[2] for b in bars], [b[3] for b in bars], [b[4] for b in bars]
+        rsi = _rsi(C)
+        K, D = _stoch(H, L, C)
+        for gname, rmin, lvl in STOCH_GROUPS:
+            for tgt in STOCH_TARGETS:
+                busy = -1
+                for i in range(30, len(bars) - 1):
+                    t = bars[i][0]
+                    if i <= busy or not ("09:20" <= t[11:16] <= "14:45") or not (lo <= C[i] <= hi):
+                        continue
+                    if None in (K[i], D[i], K[i - 1], D[i - 1], rsi[i]):
+                        continue
+                    if not (K[i - 1] <= D[i - 1] and K[i] > D[i] and K[i - 1] < lvl and rsi[i] > rmin):
+                        continue
+                    entry, day = C[i], t[:10]
+                    px, why, j = None, None, i
+                    for j in range(i + 1, len(bars)):
+                        tt, oo, hh, ll, cc, _ = bars[j]
+                        if tt[:10] != day or tt[11:16] >= "15:15":
+                            px, why = (oo if tt[:10] == day else bars[j - 1][4]), "15:15"
+                            break
+                        if ll <= entry * 0.99:
+                            px, why = min(oo, entry * 0.99), "stop"
+                            break
+                        if hh >= entry * (1 + tgt / 100):
+                            px, why = max(oo, entry * (1 + tgt / 100)), "target"
+                            break
+                    if px is None:
+                        break
+                    busy = j
+                    days.add(day)
+                    R.setdefault((gname, tgt), []).append((100 * (px / entry - 1) - COST, why, day, j - i))
+        if n % 10 == 0:
+            print(f"  {n}/{len(syms)}")
+    out = [f"\U0001f4c9 STOCHASTIC 1-MIN TEST - {len(syms)} NIFTY 500 shares priced ~Rs {lo:.0f}-{hi:.0f}, {len(days)} days of 1-min data",
+           "Buy when %K crosses above %D (Stoch 14,3,3) on the 1-minute chart, 09:20-14:45; sell at the target, stop -1%,",
+           "else 15:15. One trade at a time per share. 0.08% costs. Stop checked before target in the same bar (cautious).", ""]
+    for gname, _, _ in STOCH_GROUPS:
+        out.append(gname + ":")
+        for tgt in STOCH_TARGETS:
+            v = R.get((gname, tgt), [])
+            if not v:
+                continue
+            r = [x[0] for x in v]
+            dd = {}
+            for x in v:
+                dd.setdefault(x[2], []).append(x[0])
+            out.append(f"  target +{tgt:g}%: n={len(v):5d} ({len(v) / max(1, len(dd)):.0f}/day) win {100 * sum(x > 0 for x in r) / len(r):3.0f}% "
+                       f"avg {st.mean(r):+.3f}% | target {100 * sum(x[1] == 'target' for x in v) / len(v):.0f}% stop "
+                       f"{100 * sum(x[1] == 'stop' for x in v) / len(v):.0f}% 15:15 {100 * sum(x[1] == '15:15' for x in v) / len(v):.0f}% "
+                       f"| avg {st.mean(x[3] for x in v):.0f} min | days + {sum(1 for q in dd.values() if st.mean(q) > 0)}/{len(dd)}")
+        out.append("")
+    out.append("Worth it only if clearly above +0.10%/trade after costs, with more positive days than negative. Research only - no orders.")
+    return "\n".join(out)
+
 CNC_EXITS = [("next day close", dict(n=1)), ("3 days", dict(n=3)), ("5 days", dict(n=5)),
              ("+2% target / -2% stop, max 5 days", dict(t=2, s=2, n=5)), ("+3% / -3%, max 10 days", dict(t=3, s=3, n=10)),
              ("+5% / -3%, max 15 days", dict(t=5, s=3, n=15)), ("SWING exits (10-day low max 8%, 21-EMA after day 5, 40 days)", dict(swing=True))]
@@ -692,6 +799,8 @@ def main():
             text = vol_test(cfg, kite)
         elif mode == "minute":
             text = minute_test(cfg, kite)
+        elif mode == "stoch":
+            text = stoch_test(cfg, kite)
         else:
             text = movers_text(kite, cfg, movers_now(kite, cfg), only_new=(mode == "auto"))
         if text:

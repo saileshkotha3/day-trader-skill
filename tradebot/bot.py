@@ -40,7 +40,7 @@ Telegram commands (only from chat ids listed in config.json):
   /pressure         PRESSURE paper book (Rs 50k): 1-min buying pressure, 5-min wait, 2% trailing stop; /pressure on | off
   /movers           intraday: strongest shares now + BUY above / stop / +1% +2% targets
   /movers auto on 15   repeat every 15 min (5-30) with only NEW names; /movers auto off
-  /movertest        test the intraday movers rule on ~90 days of 5-min data; /movertest cnc = bought as CNC, held days; /movertest wait = wait 15 min, then +1-2%; /movertest volume = volume surge; /movertest minute = 1-min buying pressure + trailing stop
+  /movertest        test the intraday movers rule on ~90 days of 5-min data; /movertest cnc = bought as CNC, held days; /movertest wait = wait 15 min, then +1-2%; /movertest volume = volume surge; /movertest minute = 1-min buying pressure + trailing stop; /movertest stoch = Rs 100-150 shares, 1-min RSI>50 + %K/%D cross
   /sectors          sector status: today / 1 week / 1 month / 3 months, vs NIFTY, strong or weak (/sectors today | 1w | 3m)
   /bigmove          today's candidates for a +20-30% move in 3-4 months (leader stocks, ranked)
   /bigtest          test which conditions came before +20-30% moves (NIFTY 500, 7 years; 10-20 min)
@@ -692,7 +692,7 @@ def handle(m, cfg, kite, tg, live):
         else:
             log = open(os.path.join(DATA, "swing.log"), "a", encoding="utf-8")
             env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
-            mode = ({"cnc": "cnc", "wait": "wait", "volume": "volume", "vol": "volume", "minute": "minute", "1min": "minute"}.get((args[:1] or [""])[0], "test")) if cmd == "/movertest" else "now"
+            mode = ({"cnc": "cnc", "wait": "wait", "volume": "volume", "vol": "volume", "minute": "minute", "1min": "minute", "stoch": "stoch"}.get((args[:1] or [""])[0], "test")) if cmd == "/movertest" else "now"
             subprocess.Popen([sys.executable, os.path.join(HERE, "intraday.py"), mode], cwd=HERE,
                              stdout=log, stderr=log, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=env)
             tg.send(("CNC movers test started: NIFTY 500, 7 years of daily data (5-15 min)." if mode == "cnc" else
@@ -700,6 +700,8 @@ def handle(m, cfg, kite, tg, live):
                      "Volume surge test started: rising volume pushing price up, 15-min confirmation, +1-2% targets (5-15 min)." if mode == "volume" else
                      "1-minute buying pressure test started: top 200 liquid shares, ~30 days of 1-min data, 1-2% trailing stops "
                      "(15-30 min the first time - big download)." if mode == "minute" else
+                     "Stochastic 1-min test started: NIFTY 500 shares priced Rs 100-150, RSI>50 + %K/%D cross, +1-2% targets, -1% stop "
+                     "(10-20 min the first time)." if mode == "stoch" else
                      "Intraday movers test started: ~90 days of 5-min data for liquid NIFTY 500 shares (5-10 min the first time).")
                     if cmd == "/movertest" else "Intraday movers coming (under a minute).", chat)
     elif cmd in ("/sectors", "/sector"):
