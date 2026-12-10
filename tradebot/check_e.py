@@ -24,8 +24,8 @@ os.chdir(HERE)
 # fingerprints of the latest files (07 Dec 2026), line endings ignored
 LATEST = {
     "backtest.py": "b1041c8bca02c434",
-    "bot.py": "eed2e1499a0028a3",
-    "config.example.json": "f8d628cc9dc04d1c",
+    "bot.py": "63161af7feff6a34",
+    "config.example.json": "7a749384dc467ded",
     "diag.py": "1f7b913c3800fcdf",
     "install_autostart.bat": "d98028ffad3d5ff8",
     "kite_io.py": "a25bca3fc8bbaf80",
@@ -36,7 +36,7 @@ LATEST = {
     "start_bot.bat": "f8bd9c885b3ee391",
     "stop_bot.bat": "e465eb6d9eb23617",
     "strategy.py": "f13bcd4d5a8b49f6",
-    "regime.py": "7ef9fa04469e136c",
+    "regime.py": "2eb7c67e285b729b",
     "swing_news.py": "ce52c75fbdfe8cf5",
     "swing_deals.py": "f74a7a7a28dcacb3",
     "deal_study.py": "f5b9f05130d4610d",
@@ -57,6 +57,7 @@ LATEST = {
     "stock_swing.py": "89f3c1e8aafebfc4",
     "notify.py": "5dd14fca843c5f9b",
     "m17paper.py": "115befffe176c053",
+    "itm_compare.py": "97bafb41d97a3e6b",
     "m17_backtest.py": "322d0f23adf6b337",
 }
 SECRETS = ("telegram_bot_token", "kite_api_key", "kite_api_secret")

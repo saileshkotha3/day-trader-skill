@@ -174,6 +174,11 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   - `/m17` shows the book: open position, win rate, total, month by month.
   - Change settings with `/m17 off | on | reset | lots 5 | stop 3 | trail 5 | trailstart 10 | move 10 | vix 16-18 | vix none`.
   - Every check is logged to `data/m17_signals.csv`. Paper only - it never places an order.
+- **/itm** (`itm_compare.py`): **ITM-2 vs ATM comparison** on the main Put/Call-day paper strategy (`strategy: regime`), on by default (setting `itm_compare`).
+  - Every paper buy of the ATM option also buys, on paper, the option 2 strikes in the money (CE: ATM - 100, PE: ATM + 100): same signal, same lots.
+  - The ITM trade's stop and trail are the strategy's points x `itm_scale` (default 1.2, so stop 10 -> 12, trail 8 -> 9.6). Signal exits (MACD, dip low, time limit, manual) close both.
+  - Each pair is saved to `data/itm_compare.csv`; `/itm` shows trades, win rate, average points and rupees per trade, capital per lot and return on capital for both.
+  - `/itm on | off | reset | steps 2 | scale 1.2`. Paper only - judge it after 2-4 weeks.
 - **/m17test [days]** (`m17_backtest.py`): backtests the NIFTY 30-min "minute-17" options rule on Kite 1-min data
   (default 365 days).
   - Check at minute 17 of each 30-min candle. The **first check is 10:32**, so there are no trades before 10:15.

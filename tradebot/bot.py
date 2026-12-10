@@ -27,6 +27,7 @@ Telegram commands (only from chat ids listed in config.json):
   /whatsapptest     send a test WhatsApp message (setup: top of notify.py)
   /m17              M17 paper book (NIFTY options, live): minute-17 rule, improved version, 10 lots; /m17 on | off | reset
   /m17test [days]   NIFTY 30-min minute-17 options backtest: current (+5%/-3%) vs improved (trailing stop, move >= 10 pts); no trade before 10:15, on expiry day or when VIX is 16-18; default 365 days
+  /itm              ITM-2 vs ATM side by side on the Put/Call-day paper trades: win rate, avg pts and Rs, capital, return; /itm on | off | reset | steps 2 | scale 1.2
   /ipotest          test 'IPO base breakout' on all NSE listings of the last ~5 years (15-30 min)
   (forward a channel post)  the bot finds the shares in it, sends the plan, watches them 10 days, tracks the tip
   /tip <text>       same as forwarding a post
@@ -88,6 +89,7 @@ import long_term
 import notify
 import pressure
 import m17paper
+import itm_compare
 import quick
 import regime
 from backtest import backtest, load_cfg, summarize
@@ -646,6 +648,18 @@ def handle(m, cfg, kite, tg, live):
                 os.replace(m17paper.BOOK, m17paper.BOOK + f".{now():%Y%m%d%H%M}.bak")
             msg = "M17 paper book reset (old one kept as a .bak file)."
         tg.send((msg + "\n\n" if msg else "") + m17paper.report(cfg), chat)
+    elif cmd == "/itm":
+        sub = (args[0].lower() if args else "")
+        msg = ""
+        if sub in ("on", "off"):
+            msg = set_config(cfg, ["itm_compare", "true" if sub == "on" else "false"])
+        elif sub in ("steps", "scale") and args[1:2]:
+            msg = set_config(cfg, ["itm_" + sub, args[1]])
+        elif sub == "reset":
+            if os.path.exists(itm_compare.CSV):
+                os.replace(itm_compare.CSV, itm_compare.CSV + f".{now():%Y%m%d%H%M}.bak")
+            msg = "ITM compare log reset (old one kept as a .bak file)."
+        tg.send((msg + "\n\n" if msg else "") + itm_compare.report(cfg), chat)
     elif cmd == "/pressure":
         sub = (args[0].lower() if args else "")
         msg = ""
@@ -787,7 +801,7 @@ BUTTONS = {"today": "/today", "start": "/resume", "stop": "/pause", "status": "/
            "login": "/login", "levels": "/levels", "signal": "/signal", "backtest": "/backtest",
            "help": "/help", "menu": "/help", "hours": "/hours", "ok": "/ok", "paper": "/status",
            "swing": "/swing", "swingtest": "/swingtest",
-           "blockdeals": "/blockdeals", "blockweek": "/blockweek", "longterm": "/lt", "swingpaper": "/swingpaper", "whatsapptest": "/whatsapptest", "ipotest": "/ipotest", "tips": "/tips", "tipchannels": "/tipchannels", "update": "/update", "bigmove": "/bigmove", "bigtest": "/bigtest", "sectors": "/sectors", "movers": "/movers", "movertest": "/movertest", "pressure": "/pressure", "quick": "/quick", "m17test": "/m17test", "m17": "/m17"}
+           "blockdeals": "/blockdeals", "blockweek": "/blockweek", "longterm": "/lt", "swingpaper": "/swingpaper", "whatsapptest": "/whatsapptest", "ipotest": "/ipotest", "tips": "/tips", "tipchannels": "/tipchannels", "update": "/update", "bigmove": "/bigmove", "bigtest": "/bigtest", "sectors": "/sectors", "movers": "/movers", "movertest": "/movertest", "pressure": "/pressure", "quick": "/quick", "m17test": "/m17test", "m17": "/m17", "itm": "/itm"}
 ALIASES = {"/tipschannels": "/tipchannels", "/tipchannel_list": "/tipchannels", "/paper": "/status", "/settings": "/config", "/stop": "/pause", "/menu": "/help"}
 
 def run_swing(mode):
@@ -1012,6 +1026,10 @@ def set_config(cfg, args):
             raise ValueError("must not be negative")
         if key in ("stoch_low", "stoch_high") and not 0 <= new <= 100:
             raise ValueError("must be 0-100")
+        if key == "itm_steps" and not 1 <= new <= 6:
+            raise ValueError("must be 1-6")
+        if key == "itm_scale" and not 0.5 <= new <= 3:
+            raise ValueError("must be 0.5-3")
         if key == "min_align" and not 1 <= new <= 6:
             raise ValueError("must be 1-6")
         if key in ("first_entry", "last_entry", "flat_by"):

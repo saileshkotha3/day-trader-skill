@@ -35,6 +35,7 @@ import os
 import numpy as np
 import pandas as pd
 
+import itm_compare
 import strategy as S
 
 DEFAULTS = {
@@ -496,9 +497,11 @@ class RegimeLive:
         self.tg.send(f"PAPER BUY {lots} lots ({qty}) {o['symbol']} @ {px:.2f}  [{self.kind} day]\n"
                      f"Why: {sig['why']}\nStop {self.pos['stop']:.2f}, trail {C(self.cfg, 'rg_trail_pts')} pts "
                      f"once +{C(self.cfg, 'rg_trail_start')}.")
+        itm_compare.open_shadow(self, sig["side"], spot, n)
 
     def manage(self, n, minute, flat):
         p = self.pos
+        itm_compare.manage_shadow(self)
         px = self.ltp(p["symbol"])
         if not px:
             return
@@ -543,6 +546,10 @@ class RegimeLive:
                 w.writeheader()
             w.writerow(row)
         self.tg.send(f"PAPER EXIT {p['symbol']} @ {sell:.2f} ({why})\nNet {net:+,.0f} (charges {ch:,.0f}) | day {self.day_net:+,.0f}")
+        try:
+            itm_compare.on_atm_close(self, p, sell, why)
+        except Exception as e:
+            print("itm compare close failed:", e)
         self.pos = None
         if not self.can_trade():
             self.tg.send("No more trades today (limit reached).")
