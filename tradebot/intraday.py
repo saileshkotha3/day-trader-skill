@@ -632,6 +632,35 @@ STOCH_GROUPS = [("RSI>50 + %K crosses %D from below 20", 50, 20), ("RSI>50 + %K 
 STOCH_TARGETS = (1.0, 1.5, 2.0)
 
 
+def day_kinds(kite, cfg, days=90):
+    """{date: CALL / PUT / MIXED} like the options bot: index rule (yesterday's NIFTY close vs its 20-day avg) and
+    breadth rule (weighted % of regime.STOCKS above their 20-day avg, yesterday; PUT below rg_breadth_put = 50)."""
+    import regime
+    n = int(cfg.get("rg_sma_days", 20))
+    start = dt.date.today() - dt.timedelta(days=days + 60)
+    NB = S.daily(kite, "NIFTY_50_INDEX", S.NIFTY_TOKEN, start)
+    stocks = {}
+    for sym, (tok, w) in regime.STOCKS.items():
+        try:
+            stocks[sym] = (S.daily(kite, sym, int(tok), start), w)
+        except Exception as e:
+            print("breadth data", sym, e)
+    out = {}
+    for k in range(n, len(NB)):
+        d = NB[k]["d"]
+        prev = [b["c"] for b in NB[k - n:k]]
+        idx = "PUT" if prev[-1] < sum(prev) / n else "CALL"
+        tot = up = 0.0
+        for B, w in stocks.values():
+            c = [b["c"] for b in B if b["d"] < d][-n:]
+            if len(c) == n:
+                tot += w
+                up += w if c[-1] > sum(c) / n else 0
+        br = "PUT" if tot and 100 * up / tot < float(cfg.get("rg_breadth_put", 50)) else "CALL"
+        out[d] = idx if idx == br else "MIXED"
+    return out
+
+
 def stoch_test(cfg, kite, lo=100.0, hi=150.0):
     """Shares priced Rs lo-hi in NIFTY 500 (Rs 5 cr+/day), 1-minute chart, 09:20-14:45: RSI(14) > 50 and Stochastic
     (14,3,3) %K crosses above %D while %K was below the level -> buy at that close. Sell at +1 / +1.5 / +2%, stop -1%,
@@ -643,6 +672,11 @@ def stoch_test(cfg, kite, lo=100.0, hi=150.0):
         if v[2] >= 5e7 and lo * 0.85 <= px <= hi * 1.15:
             syms.append((s, v[0]))
     R, days = {}, set()
+    try:
+        kinds = day_kinds(kite, cfg)
+    except Exception as e:
+        print("day kinds failed:", e)
+        kinds = {}
     for n, (s, tok) in enumerate(syms, 1):
         try:
             bars = m1(kite, s, tok)
@@ -682,12 +716,13 @@ def stoch_test(cfg, kite, lo=100.0, hi=150.0):
                         break
                     busy = j
                     days.add(day)
-                    R.setdefault((gname, tgt), []).append((100 * (px / entry - 1) - COST, why, day, j - i))
+                    R.setdefault((gname, tgt), []).append((100 * (px / entry - 1) - COST, why, day, j - i, kinds.get(day, "?")))
         if n % 10 == 0:
             print(f"  {n}/{len(syms)}")
     out = [f"\U0001f4c9 STOCHASTIC 1-MIN TEST - {len(syms)} NIFTY 500 shares priced ~Rs {lo:.0f}-{hi:.0f}, {len(days)} days of 1-min data",
            "Buy when %K crosses above %D (Stoch 14,3,3) on the 1-minute chart, 09:20-14:45; sell at the target, stop -1%,",
-           "else 15:15. One trade at a time per share. 0.08% costs. Stop checked before target in the same bar (cautious).", ""]
+           "else 15:15. One trade at a time per share. 0.08% costs. Stop checked before target in the same bar (cautious).",
+           "Split by the options bot's day type (decided before the open): CALL = NIFTY above its 20-day avg AND breadth >= 50%.", ""]
     for gname, _, _ in STOCH_GROUPS:
         out.append(gname + ":")
         for tgt in STOCH_TARGETS:
@@ -702,6 +737,16 @@ def stoch_test(cfg, kite, lo=100.0, hi=150.0):
                        f"avg {st.mean(r):+.3f}% | target {100 * sum(x[1] == 'target' for x in v) / len(v):.0f}% stop "
                        f"{100 * sum(x[1] == 'stop' for x in v) / len(v):.0f}% 15:15 {100 * sum(x[1] == '15:15' for x in v) / len(v):.0f}% "
                        f"| avg {st.mean(x[3] for x in v):.0f} min | days + {sum(1 for q in dd.values() if st.mean(q) > 0)}/{len(dd)}")
+            for kd in ("CALL", "PUT", "MIXED"):
+                w = [x for x in v if x[4] == kd]
+                if w:
+                    rk = [x[0] for x in w]
+                    dk = {}
+                    for x in w:
+                        dk.setdefault(x[2], []).append(x[0])
+                    out.append(f"      on {kd:5s} days ({len(dk)}): n={len(w):4d} win {100 * sum(x > 0 for x in rk) / len(rk):3.0f}% "
+                               f"avg {st.mean(rk):+.3f}% | target {100 * sum(x[1] == 'target' for x in w) / len(w):.0f}% "
+                               f"stop {100 * sum(x[1] == 'stop' for x in w) / len(w):.0f}% | days + {sum(1 for q in dk.values() if st.mean(q) > 0)}/{len(dk)}")
         out.append("")
     out.append("Worth it only if clearly above +0.10%/trade after costs, with more positive days than negative. Research only - no orders.")
     return "\n".join(out)

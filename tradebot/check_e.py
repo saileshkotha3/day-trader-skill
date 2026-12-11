@@ -47,7 +47,7 @@ LATEST = {
     "tg_login.bat": "ce8552332d0e6e14",
     "quick.py": "5f842a37eaf9f073",
     "pressure.py": "c74175577298366b",
-    "intraday.py": "d0b685a186c006d9",
+    "intraday.py": "8615736da7132f8f",
     "sectors.py": "5c9c6936a517d649",
     "bigmove.py": "a86c9600d0fa0d5a",
     "tips.py": "d197edde2a021130",
