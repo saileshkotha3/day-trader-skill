@@ -134,6 +134,12 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   NIFTY, above/below 50- and 200-day avg; STRONG (beats NIFTY by 2%+ in a month and above 50-day) / NEUTRAL / WEAK.
   Sort: /sectors today | 1w | 3m. Every /plan and BUY alert gets a line "Sector: Auto STRONG (1M +3.2% vs NIFTY ...)"
   (stock -> sector from the NIFTY 500 list's Industry column, banks and defence overridden). Info only, not backtested.
+- **/blockstudy** (`block_study.py`): every block-deal buyer - NSE CSV exports in data\block_csv (else 5 years from the
+  NSE API). Same-day round trips dropped; buys matched FIFO with the same buyer's later block SELLS (realised: holding
+  days, profit); other buys valued at today's price (days held so far, profit so far); deal prices put on Kite's
+  split/bonus-adjusted basis; 3-month and 1-year return after each buy vs NIFTY. Buyer type from the name: DII (MF /
+  insurance / EPF / AIF), promoter / group (name match), FII / FPI, broker / prop, bank, individual, corporate.
+  Telegram summary + data/block_study.xlsx (Categories, Buyers, Buys, Realised trades, Skipped).
 - **Big moves** (`bigmove.py`): `/bigtest` tests on NIFTY 500 (7 years, every 5th day) which conditions came before
   +20% / +30% in the next 80 trading days (~4 months) and how often +20% was touched before -10%, vs the baseline
   (any stock, any day), with both halves of the period: uptrend, strict trend, near 52-week high, RS top 20/10% (6-month

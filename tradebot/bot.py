@@ -42,6 +42,7 @@ Telegram commands (only from chat ids listed in config.json):
   /movers           intraday: strongest shares now + BUY above / stop / +1% +2% targets
   /movers auto on 15   repeat every 15 min (5-30) with only NEW names; /movers auto off
   /movertest        test the intraday movers rule on ~90 days of 5-min data; /movertest cnc = bought as CNC, held days; /movertest wait = wait 15 min, then +1-2%; /movertest volume = volume surge; /movertest minute = 1-min buying pressure + trailing stop; /movertest stoch = Rs 100-150 shares, 1-min RSI>50 + %K/%D cross
+  /blockstudy       all block-deal buyers: avg holding days, profit, grouped FII / DII / promoter (CSVs in data\\block_csv or NSE)
   /sectors          sector status: today / 1 week / 1 month / 3 months, vs NIFTY, strong or weak (/sectors today | 1w | 3m)
   /bigmove          today's candidates for a +20-30% move in 3-4 months (leader stocks, ranked)
   /bigtest          test which conditions came before +20-30% moves (NIFTY 500, 7 years; 10-20 min)
@@ -131,6 +132,7 @@ class Telegram:
         ("tipchannel", "Channels: add NAME / remove / backfill 60"), ("lt", "Long-term list: /lt add ITC"),
         ("blockdeals", "Latest NSE block deals"), ("blockweek", "Block deals of the last 7 days"),
         ("dealstudy", "After a client's block deals: /dealstudy NAME"),
+        ("blockstudy", "All block-deal buyers: holding days, profit, FII/DII/promoter"),
         ("today", "Options: PUT or CALL day today"), ("signal", "Options: call, put or no trade now"),
         ("levels", "Options: today's key levels"), ("callday", "Options: choose CALL day"), ("putday", "Options: choose PUT day"),
         ("notrade", "Options: no trade today"), ("m17", "Options: M17 paper book"), ("itm", "Options: ITM vs ATM paper comparison"),
@@ -727,6 +729,17 @@ def handle(m, cfg, kite, tg, live):
             subprocess.Popen([sys.executable, os.path.join(HERE, "sectors.py")] + args[:1], cwd=HERE, stdout=log, stderr=log,
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=env)
             tg.send("Sector status coming (under a minute; the first time ~1 minute to download).", chat)
+    elif cmd == "/blockstudy":
+        if not kite.logged_in():
+            tg.send("Kite not logged in - send /login first.", chat)
+        else:
+            log = open(os.path.join(DATA, "swing.log"), "a", encoding="utf-8")
+            env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+            subprocess.Popen([sys.executable, os.path.join(HERE, "block_study.py")] + args[:1], cwd=HERE, stdout=log, stderr=log,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=env)
+            n = len([f for f in os.listdir(os.path.join(DATA, "block_csv")) if f.endswith(".csv")]) if os.path.isdir(os.path.join(DATA, "block_csv")) else 0
+            tg.send(f"Block study started: all block-deal buyers, holding days, profit, FII/DII/promoter ("
+                    + (f"{n} CSV files from data\\block_csv" if n else "NSE history download, 5 years") + "; 5-15 minutes). Results + Excel will arrive here.", chat)
     elif cmd in ("/bigtest", "/bigmove"):
         log = open(os.path.join(DATA, "swing.log"), "a", encoding="utf-8")
         env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
