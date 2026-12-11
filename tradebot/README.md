@@ -135,7 +135,8 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   Sort: /sectors today | 1w | 3m. Every /plan and BUY alert gets a line "Sector: Auto STRONG (1M +3.2% vs NIFTY ...)"
   (stock -> sector from the NIFTY 500 list's Industry column, banks and defence overridden). Info only, not backtested.
 - **/blockstudy** (`block_study.py`): every block-deal buyer - NSE CSV exports in data\block_csv (else 5 years from the
-  NSE API). Same-day round trips dropped; buys matched FIFO with the same buyer's later block SELLS (realised: holding
+  NSE API). `/blockstudy nse 20` (or `all`) downloads up to 20 years from NSE itself; `/blockstudy both 10` = CSVs + NSE,
+  duplicates removed. Downloaded 90-day windows are cached in data\deal_history, so a rerun is fast. Same-day round trips dropped; buys matched FIFO with the same buyer's later block SELLS (realised: holding
   days, profit); other buys valued at today's price (days held so far, profit so far); deal prices put on Kite's
   split/bonus-adjusted basis; 3-month and 1-year return after each buy vs NIFTY. Buyer type from the name: DII (MF /
   insurance / EPF / AIF), promoter / group (name match), FII / FPI, broker / prop, bank, individual, corporate.

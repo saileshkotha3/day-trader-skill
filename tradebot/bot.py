@@ -43,6 +43,7 @@ Telegram commands (only from chat ids listed in config.json):
   /movers auto on 15   repeat every 15 min (5-30) with only NEW names; /movers auto off
   /movertest        test the intraday movers rule on ~90 days of 5-min data; /movertest cnc = bought as CNC, held days; /movertest wait = wait 15 min, then +1-2%; /movertest volume = volume surge; /movertest minute = 1-min buying pressure + trailing stop; /movertest stoch = Rs 100-150 shares, 1-min RSI>50 + %K/%D cross
   /blockstudy       all block-deal buyers: avg holding days, profit, grouped FII / DII / promoter (CSVs in data\\block_csv or NSE)
+  /blockstudy nse 20  download up to 20 years of block deals from NSE (all = 20) | /blockstudy both 10 = CSVs + NSE
   /blockfiles       list the block-deal CSV files (send an NSE CSV to the bot to add one; /blockfiles clear)
   /sectors          sector status: today / 1 week / 1 month / 3 months, vs NIFTY, strong or weak (/sectors today | 1w | 3m)
   /bigmove          today's candidates for a +20-30% move in 3-4 months (leader stocks, ranked)
@@ -133,7 +134,7 @@ class Telegram:
         ("tipchannel", "Channels: add NAME / remove / backfill 60"), ("lt", "Long-term list: /lt add ITC"),
         ("blockdeals", "Latest NSE block deals"), ("blockweek", "Block deals of the last 7 days"),
         ("dealstudy", "After a client's block deals: /dealstudy NAME"),
-        ("blockstudy", "All block-deal buyers: holding days, profit, FII/DII/promoter"),
+        ("blockstudy", "Block-deal buyers study (add: nse 20 = download 20 yrs)"),
         ("blockfiles", "Block-deal CSV files loaded (send CSVs to add)"),
         ("today", "Options: PUT or CALL day today"), ("signal", "Options: call, put or no trade now"),
         ("levels", "Options: today's key levels"), ("callday", "Options: choose CALL day"), ("putday", "Options: choose PUT day"),
@@ -776,11 +777,16 @@ def handle(m, cfg, kite, tg, live):
         else:
             log = open(os.path.join(DATA, "swing.log"), "a", encoding="utf-8")
             env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
-            subprocess.Popen([sys.executable, os.path.join(HERE, "block_study.py")] + args[:1], cwd=HERE, stdout=log, stderr=log,
-                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=env)
+            mode = next((a.lower() for a in args if a.lower() in ("nse", "both")), "auto")
+            yrs = next((a.lower() for a in args if a.lower() == "all" or a.replace(".", "", 1).isdigit()), None)
+            subprocess.Popen([sys.executable, os.path.join(HERE, "block_study.py"), mode] + ([yrs] if yrs else []), cwd=HERE, stdout=log,
+                             stderr=log, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=env)
             n = len([f for f in os.listdir(os.path.join(DATA, "block_csv")) if f.endswith(".csv")]) if os.path.isdir(os.path.join(DATA, "block_csv")) else 0
-            tg.send(f"Block study started: all block-deal buyers, holding days, profit, FII/DII/promoter ("
-                    + (f"{n} CSV files from data\\block_csv" if n else "NSE history download, 5 years") + "; 5-15 minutes). Results + Excel will arrive here.", chat)
+            ytxt = "20 (all NSE has)" if yrs == "all" else f"{min(float(yrs), 20) if yrs else 5:g}"
+            what = {"nse": f"NSE download only, {ytxt} years", "both": f"{n} CSV files + NSE download, {ytxt} years, duplicates removed"}.get(
+                mode, f"{n} CSV files from data\\block_csv" if n else f"NSE download, {ytxt} years")
+            tg.send(f"Block study started: all block-deal buyers, holding days, profit, FII/DII/promoter ({what}; 5-15 minutes, "
+                    "first long download up to 30). Results + Excel will arrive here.\nOptions: /blockstudy nse 20 | /blockstudy both all", chat)
     elif cmd in ("/bigtest", "/bigmove"):
         log = open(os.path.join(DATA, "swing.log"), "a", encoding="utf-8")
         env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")

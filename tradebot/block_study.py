@@ -151,12 +151,23 @@ def factor(deal_px, close):
     return None  # unclear (big gap or bad data): skip
 
 
-def run(cfg, kite, years=5, log=print):
-    rows = read_csvs()
-    src = f"{len(rows)} deals from {len(glob.glob(os.path.join(CSV_DIR, '*.csv')))} CSV files in data/block_csv"
-    if not rows:
-        rows, fails, err = read_api(years, log)
-        src = f"{len(rows)} deals from the NSE API ({years} years" + (f", {fails} windows failed: {err}" if fails else "") + ")"
+def run(cfg, kite, years=5, log=print, source="auto"):
+    """source: auto = CSV files, else NSE; nse = NSE download only; both = CSV files + NSE download (duplicates removed)."""
+    years = max(0.25, min(float(years), 20))
+    csv_rows = read_csvs() if source in ("auto", "both") else []
+    nfiles = len(glob.glob(os.path.join(CSV_DIR, "*.csv")))
+    rows, parts = list(csv_rows), []
+    if csv_rows:
+        parts.append(f"{len(csv_rows)} deals from {nfiles} CSV files")
+    if source in ("nse", "both") or not csv_rows:
+        api, fails, err = read_api(years, log)
+        have = {(d, s, c, side, q, round(p, 2)) for d, s, n, c, side, q, p in rows}
+        new = [r for r in api if (r[0], r[1], r[3], r[4], r[5], round(r[6], 2)) not in have]
+        rows += new
+        first = min((r[0] for r in api), default=None)
+        parts.append(f"{len(new)} {'new ' if csv_rows else ''}deals from NSE ({years:g} years asked"
+                     + (f", data found from {first}" if first else "") + (f", {fails} windows failed: {err}" if fails else "") + ")")
+    src = " + ".join(parts) if parts else "no deals"
     if not rows:
         return "Block study: no deals (put the NSE CSV files in data/block_csv, or NSE did not answer).", []
     buys, realised, names = build(rows)
@@ -318,9 +329,20 @@ def main():
     if not kite.logged_in():
         S.tg_send(cfg, "Block study: Kite not logged in - send /login first.")
         return
-    years = float(sys.argv[1]) if len(sys.argv) > 1 else 5
+    source, years = "auto", 5
+    for a in sys.argv[1:]:
+        a = a.lower()
+        if a in ("nse", "both", "auto"):
+            source = a
+        elif a == "all":
+            years = 20
+        else:
+            try:
+                years = float(a)
+            except ValueError:
+                pass
     try:
-        text, files = run(cfg, kite, years)
+        text, files = run(cfg, kite, years, source=source)
     except Exception as e:
         text, files = f"Block study failed: {type(e).__name__}: {e}", []
     S.tg_send(cfg, text, files)
