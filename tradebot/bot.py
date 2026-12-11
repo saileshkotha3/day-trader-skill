@@ -43,6 +43,7 @@ Telegram commands (only from chat ids listed in config.json):
   /movers auto on 15   repeat every 15 min (5-30) with only NEW names; /movers auto off
   /movertest        test the intraday movers rule on ~90 days of 5-min data; /movertest cnc = bought as CNC, held days; /movertest wait = wait 15 min, then +1-2%; /movertest volume = volume surge; /movertest minute = 1-min buying pressure + trailing stop; /movertest stoch = Rs 100-150 shares, 1-min RSI>50 + %K/%D cross
   /blockstudy       all block-deal buyers: avg holding days, profit, grouped FII / DII / promoter (CSVs in data\\block_csv or NSE)
+  /blockfiles       list the block-deal CSV files (send an NSE CSV to the bot to add one; /blockfiles clear)
   /sectors          sector status: today / 1 week / 1 month / 3 months, vs NIFTY, strong or weak (/sectors today | 1w | 3m)
   /bigmove          today's candidates for a +20-30% move in 3-4 months (leader stocks, ranked)
   /bigtest          test which conditions came before +20-30% moves (NIFTY 500, 7 years; 10-20 min)
@@ -133,6 +134,7 @@ class Telegram:
         ("blockdeals", "Latest NSE block deals"), ("blockweek", "Block deals of the last 7 days"),
         ("dealstudy", "After a client's block deals: /dealstudy NAME"),
         ("blockstudy", "All block-deal buyers: holding days, profit, FII/DII/promoter"),
+        ("blockfiles", "Block-deal CSV files loaded (send CSVs to add)"),
         ("today", "Options: PUT or CALL day today"), ("signal", "Options: call, put or no trade now"),
         ("levels", "Options: today's key levels"), ("callday", "Options: choose CALL day"), ("putday", "Options: choose PUT day"),
         ("notrade", "Options: no trade today"), ("m17", "Options: M17 paper book"), ("itm", "Options: ITM vs ATM paper comparison"),
@@ -428,6 +430,35 @@ def handle(m, cfg, kite, tg, live):
     text = (m.get("text") or "").strip()
     if m.get("document"):
         doc = m["document"]
+        fname = os.path.basename(doc.get("file_name") or "file.csv").replace("..", "_")
+        if fname.lower().endswith(".csv"):  # NSE block / bulk deal export? -> data/block_csv (used by /blockstudy)
+            tmp = os.path.join(DATA, "incoming_" + fname)
+            os.makedirs(DATA, exist_ok=True)
+            tg.download(doc["file_id"], tmp)
+            try:
+                with open(tmp, encoding="utf-8-sig", errors="replace") as fh:
+                    head = fh.readline().upper()
+                    body = fh.readlines()
+            except OSError:
+                head, body = "", []
+            if "CLIENT NAME" in head and "BUY" in head and "SYMBOL" in head:
+                bdir = os.path.join(DATA, "block_csv")
+                os.makedirs(bdir, exist_ok=True)
+                os.replace(tmp, os.path.join(bdir, fname))
+                dates = [ln.split(",")[0].strip().strip('"') for ln in body if ln.strip()]
+                nfiles = len([f for f in os.listdir(bdir) if f.lower().endswith(".csv")])
+                tg.send(f"\U0001f4e5 Saved {fname} to data\\block_csv: {len(dates)} deals"
+                        + (f" ({dates[0]} .. {dates[-1]})" if dates else "") + f". Files there now: {nfiles}"
+                        + (" (bulk-deal file: it is studied together with the block deals)" if "BULK" in fname.upper() else "")
+                        + ". Duplicates across files are removed automatically. Send /blockstudy when all files are in.", chat)
+                return
+            dest = os.path.join(DATA, "statements", fname)
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            os.replace(tmp, dest)
+            files = sorted(os.path.join(os.path.dirname(dest), f) for f in os.listdir(os.path.dirname(dest)) if f.endswith(".csv"))
+            out = subprocess.run([sys.executable, os.path.join(HERE, "review.py")] + files, capture_output=True, text=True)
+            tg.send("Statement saved.\n" + (out.stdout or out.stderr)[-3900:], chat)
+            return
         dest = os.path.join(DATA, "statements", doc.get("file_name", "statement.csv"))
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         tg.download(doc["file_id"], dest)
@@ -729,6 +760,16 @@ def handle(m, cfg, kite, tg, live):
             subprocess.Popen([sys.executable, os.path.join(HERE, "sectors.py")] + args[:1], cwd=HERE, stdout=log, stderr=log,
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=env)
             tg.send("Sector status coming (under a minute; the first time ~1 minute to download).", chat)
+    elif cmd == "/blockfiles":
+        bdir = os.path.join(DATA, "block_csv")
+        fs = sorted(f for f in os.listdir(bdir) if f.lower().endswith(".csv")) if os.path.isdir(bdir) else []
+        if args[:1] == ["clear"]:
+            for f in fs:
+                os.remove(os.path.join(bdir, f))
+            tg.send(f"Removed {len(fs)} file(s) from data\\block_csv.", chat)
+        else:
+            tg.send("Block-deal files in data\\block_csv (" + str(len(fs)) + "):\n" + ("\n".join(fs) or "none")
+                    + "\nSend more CSV files here (NSE export), then /blockstudy. /blockfiles clear = remove all.", chat)
     elif cmd == "/blockstudy":
         if not kite.logged_in():
             tg.send("Kite not logged in - send /login first.", chat)
