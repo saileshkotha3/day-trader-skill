@@ -40,7 +40,7 @@ def save(B):
 class Engine:
     def __init__(self):
         self.av, self.av_day, self.loading = {}, None, False
-        self.snaps, self.why, self.last_min = {}, {}, None
+        self.snaps, self.why, self.last_min, self.live = {}, {}, None, {}
 
     def _load(self, kite, cfg):
         try:
@@ -52,7 +52,8 @@ class Engine:
         self.loading = False
 
     def tick(self, cfg, kite, tg, now):
-        if not cfg.get("qp_on") or now.weekday() >= 5 or not kite.logged_in():
+        trade = bool(cfg.get("qp_on"))
+        if not (trade or cfg.get("spikes_on", True)) or now.weekday() >= 5 or not kite.logged_in():
             return
         t = now.time()
         if not (dt.time(9, 16) <= t <= dt.time(15, 29)):
@@ -79,6 +80,17 @@ class Engine:
             except Exception as e:
                 print("quick quote failed:", e)
                 return
+        for s in self.av:  # 1-minute snapshots for every share (used by QUICK and by /spikes)
+            d = q.get("NSE:" + s) or {}
+            if d.get("last_price"):
+                sn = self.snaps.setdefault(s, [])
+                sn.append((minute, d["last_price"], d.get("volume") or 0))
+                del sn[:-5]
+                o = d.get("ohlc") or {}
+                self.live[s] = dict(prev=o.get("close"), vwap=d.get("average_price"), bq=d.get("buy_quantity") or 0,
+                                    sq=d.get("sell_quantity") or 0, minute=minute)
+        if not trade:
+            return
         mode = cfg.get("qp_mode", "nextday")
         tgt, stp = float(cfg.get("qp_target", 2.0)), float(cfg.get("qp_stop", 1.0))
         cost = 0.08 if mode == "intraday" else 0.25
@@ -116,9 +128,7 @@ class Engine:
             ltp, vol, o = d.get("last_price"), d.get("volume") or 0, d.get("ohlc") or {}
             if not ltp:
                 continue
-            sn = self.snaps.setdefault(s, [])
-            sn.append((minute, ltp, vol))
-            del sn[:-5]
+            sn = self.snaps.get(s, [])
             if s in held:
                 self.why[s] = dict(minute=minute, ltp=ltp, stage="HELD in the QUICK book (or already traded today)")
                 continue
@@ -179,6 +189,43 @@ class Engine:
         save(B)
         for m in msgs:
             tg.send(m)
+
+
+def spikes(engine, cfg, top=10):
+    """Shares moving RIGHT NOW: last 3 minutes' price change and volume vs normal (from the 1-minute snapshots)."""
+    if not (cfg.get("qp_on") or cfg.get("spikes_on", True)):
+        return "Spikes are off (setting spikes_on)."
+    if not engine.av:
+        return "Still loading the share list (needs Kite login, market hours) - try again in a minute."
+    up, down = [], []
+    for s, sn in engine.snaps.items():
+        if len(sn) < 4 or s not in engine.live:
+            continue
+        v = engine.av.get(s)
+        lv = engine.live[s]
+        per_min = (v[1] / 375.0) if v else 0
+        if not per_min:
+            continue
+        ch3 = 100 * (sn[-1][1] / sn[-4][1] - 1)
+        ch1 = 100 * (sn[-1][1] / sn[-2][1] - 1)
+        vx = (sn[-1][2] - sn[-4][2]) / (3 * per_min)
+        day = 100 * (sn[-1][1] / lv["prev"] - 1) if lv.get("prev") else 0
+        ratio = lv["bq"] / lv["sq"] if lv.get("sq") else 0
+        row = (s, sn[-1][1], ch3, ch1, vx, day, ratio, bool(lv.get("vwap") and sn[-1][1] > lv["vwap"]))
+        if vx >= 2 and ch3 >= 0.3:
+            up.append(row)
+        elif vx >= 2 and ch3 <= -0.3:
+            down.append(row)
+    up.sort(key=lambda r: -(r[4] * r[2]))
+    down.sort(key=lambda r: r[4] * r[2])
+    m = next(iter(engine.live.values()), {}).get("minute", "-")
+    fmt = lambda r: (f"{r[0]} {r[1]:,.2f} | 3 min {r[2]:+.2f}% (last min {r[3]:+.2f}%) | vol {r[4]:.1f}x normal | day {r[5]:+.1f}% | "
+                     f"buyers {r[6]:.1f}x | {'above' if r[7] else 'below'} VWAP")
+    out = [f"\U0001f6a8 SPIKES {m} - shares moving in the last 3 minutes on 2x+ normal volume"]
+    out += ["\U0001f7e2 UP:"] + [f"{n}. {fmt(r)}" for n, r in enumerate(up[:top], 1)] + (["none"] if not up else [])
+    out += ["\U0001f534 DOWN:"] + [f"{n}. {fmt(r)}" for n, r in enumerate(down[:5], 1)] + (["none"] if not down else [])
+    out.append("A spike is information, not a buy signal (1-min strategies tested negative). Check: /quick why SYMBOL or /plan SYMBOL.")
+    return "\n".join(out)
 
 
 def why_text(engine, sym, cfg):

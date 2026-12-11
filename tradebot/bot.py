@@ -36,6 +36,7 @@ Telegram commands (only from chat ids listed in config.json):
   /tipchannel add @name   add a channel for the auto-reader (also: remove @name, list)
   /tipchannel backfill 60  load the last 60 days of the channels' posts, so /tips can judge them at once
   /update           download the latest code from GitHub and restart (keeps config.json and data)
+  /spikes          shares moving in the last 3 minutes on 2x+ volume (up and down), checked every minute
   /quick            QUICK paper book (Rs 50k): 1-3 min burst + room for 2% -> from +1% trail 1%, else sold next day 15:25 (no stop); /quick on | off | why SYMBOL
   /pressure         PRESSURE paper book (Rs 50k): 1-min buying pressure, 5-min wait, 2% trailing stop; /pressure on | off
   /movers           intraday: strongest shares now + BUY above / stop / +1% +2% targets
@@ -119,16 +120,27 @@ class Telegram:
                              ["\U0001f511 Login", "\U0001f4d0 Levels", "\U0001f4e1 Signal"],
                              ["\u23f0 Hours", "\U0001f9ea Backtest", "\u2753 Help"]],
                 "resize_keyboard": True, "is_persistent": True}
-    COMMANDS = [("today", "PUT day or CALL day today"), ("signal", "Call, put or no trade right now"), ("status", "Kite login, today's paper trades"),
-                ("login", "Kite sign-in link"), ("token", "Finish login: /token <page address>"),
-                ("config", "Show settings"), ("set", "Change a setting: /set name value"),
-                ("backtest", "Backtest: /backtest 2026-11-24 2026-11-27"), ("pause", "Pause live paper trading"),
-                ("resume", "Resume live paper trading"), ("help", "All commands"), ("hours", "Pick trading hours"),
-                ("swing", "Stock swing scan + paper positions"), ("plan", "Breakout level + SL: /plan RBLBANK"), ("swingpaper", "Swing paper trades + P&L"), ("entrytest", "Options-style entry test for stock breakouts"), ("swingtest", "Stock swing backtest (8 years)"),
-                ("dealstudy", "What happened after a client's block deal buys: /dealstudy SOCIETE GENERALE"),
-                ("blockdeals", "Latest session's NSE block deals"), ("blockweek", "Block deals of the last 7 days"),
-                ("lt", "Long-term vision: /lt, /lt add ITC, /lt remove ITC, /lt list"),
-                ("lttest", "Long-term vision backtest (8 years)")]
+    COMMANDS = [  # Telegram's blue Menu button (max 100); order = most used first
+        ("login", "Kite sign-in link (every morning)"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
+        ("plan", "Buy / wait / don't buy: /plan RBLBANK (add a date or 'full')"), ("swing", "Stock swing scan now"),
+        ("swingpaper", "Swing paper books (trail, run, big move)"), ("bigmove", "Big-move candidates (3-4 month holds)"),
+        ("sectors", "Sector status: today / 1W / 1M / 3M"), ("movers", "Intraday movers now + levels"),
+        ("spikes", "Shares moving in the last 3 minutes"), ("quick", "QUICK paper book: on / off / why SYMBOL"),
+        ("pressure", "PRESSURE paper book: on / off / why SYMBOL"), ("tips", "Channel tips results"),
+        ("tip", "Add a tip: /tip from Channel: SYMBOL"), ("tipchannels", "Channel reader status"),
+        ("tipchannel", "Channels: add NAME / remove / backfill 60"), ("lt", "Long-term list: /lt add ITC"),
+        ("blockdeals", "Latest NSE block deals"), ("blockweek", "Block deals of the last 7 days"),
+        ("dealstudy", "After a client's block deals: /dealstudy NAME"),
+        ("today", "Options: PUT or CALL day today"), ("signal", "Options: call, put or no trade now"),
+        ("levels", "Options: today's key levels"), ("callday", "Options: choose CALL day"), ("putday", "Options: choose PUT day"),
+        ("notrade", "Options: no trade today"), ("m17", "Options: M17 paper book"), ("itm", "Options: ITM vs ATM paper comparison"),
+        ("pause", "Pause live paper trading"), ("resume", "Resume live paper trading"), ("hours", "Pick trading hours"),
+        ("config", "Settings"), ("set", "Change a setting: /set name value"), ("update", "Update the bot from GitHub"),
+        ("whatsapptest", "Send a test WhatsApp"), ("token", "Finish login: /token <page address>"),
+        ("swingtest", "TEST: stock swing (8 years)"), ("entrytest", "TEST: 5-min entry styles"), ("bigtest", "TEST: what precedes +20-30% moves"),
+        ("movertest", "TEST: movers (add cnc / wait / volume / minute / stoch)"), ("ipotest", "TEST: IPO base breakouts"),
+        ("lttest", "TEST: long-term vision (8 years)"), ("m17test", "TEST: NIFTY minute-17 options"),
+        ("backtest", "TEST: options /backtest 2026-11-24 2026-11-27")]
 
     def send(self, text, chat=None, keyboard=False, inline=None):
         for c in ([chat] if chat else self.chats):
@@ -615,6 +627,8 @@ def handle(m, cfg, kite, tg, live):
                 + ("Auto-reader: ready - it restarts with this list within a minute (check /tipchannels)." if ready else
                    "Auto-reader not set up yet (needs a one-time login on the PC - see the top of channel_reader.py). "
                    "Until then FORWARD the channel's posts to me."), chat)
+    elif cmd == "/spikes":
+        tg.send(quick.spikes(QUICK, cfg), chat)
     elif cmd == "/quick":
         sub = (args[0].lower() if args else "")
         msg = ""

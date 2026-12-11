@@ -78,6 +78,7 @@
   "sw_company": true,
   "sw_bigmove": true,
   "intraday_movers": false,
+  "spikes_on": true,
   "qp_on": false,
   "qp_capital": 50000,
   "qp_max_pos": 5,
