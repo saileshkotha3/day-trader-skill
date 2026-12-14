@@ -970,7 +970,7 @@ def run_scan(cfg, kite):
         for x in tomorrow:
             r = news.get(x["stock"])
             if r:
-                x.update(news=swing_news.one_line(r), news_verdict=r["verdict"], news_top=r["top"][:2])
+                x.update(news=swing_news.one_line(r), news_verdict=r["verdict"], news_top=r["top"][:3])
     D10, deal_items, deal_rows = {}, [], []
     if cfg.get("sw_deals", True):
         try:
@@ -1037,7 +1037,37 @@ def run_scan(cfg, kite):
         for x in tomorrow:
             r = news.get(x["stock"])
             if r and "news" not in x:
-                x.update(news=__import__("swing_news").one_line(r), news_verdict=r["verdict"], news_top=r["top"][:2])
+                x.update(news=__import__("swing_news").one_line(r), news_verdict=r["verdict"], news_top=r["top"][:3])
+    # rank: most likely to invest first (simple checklist, not a backtested score)
+    for x in tomorrow:
+        dist = 100 * (x["pivot"] / x["close"] - 1)
+        risk = 100 * (x["pivot"] - x["stop"]) / x["pivot"]
+        nv = x.get("news_verdict", "")
+        pts, why = 0, []
+        if dist <= 1:
+            pts += 2; why.append("very close to buy price")
+        elif dist <= 2.5:
+            pts += 1; why.append("close to buy price")
+        if x["w"]:
+            pts += 1; why.append("weekly trend up")
+        if x["m"]:
+            pts += 1; why.append("monthly trend up")
+        if 58 <= x["rsi"] <= 70:
+            pts += 1; why.append("RSI healthy")
+        elif x["rsi"] > 75:
+            pts -= 1; why.append("RSI overheated")
+        nscore = {"POSITIVE": 2, "slightly positive": 1, "slightly negative": -1, "NEGATIVE": -2}.get(nv, 0)
+        pts += nscore
+        if nscore:
+            why.append(f"news {nv.lower()}")
+        if risk <= 5:
+            pts += 1; why.append(f"small risk {risk:.1f}%")
+        elif risk > 8:
+            pts -= 1; why.append(f"wide stop {risk:.1f}%")
+        if x.get("src") == "deal":
+            pts += 1; why.append("block deal buy")
+        x["rank_pts"], x["rank_why"] = pts, why
+    tomorrow.sort(key=lambda x: (-x["rank_pts"], x["pivot"] / x["close"]))
     for x in tomorrow:
         if cfg.get("sw_deals", True):
             x["last_block"] = (__import__("swing_deals").last_deal(deal_rows, x["stock"])
@@ -1083,18 +1113,19 @@ def run_scan(cfg, kite):
         if not r:
             return ""
         out = "\n   \U0001f4f0 " + __import__("swing_news").one_line(r)
-        return out + "".join("\n      " + t for t in r["top"][:2])
+        return out + "".join("\n      " + t for t in r["top"][:3])
 
     head = (f"\U0001f4ca Stock swing scan {day} ({len(data)} liquid {cfg.get('sw_universe', 'nifty500').upper()} stocks). Paper only.\n{mline}\n"
             f"EARLY WATCH: {len(tomorrow)} | BLOCK DEALS: {len(deal_items)} | breakouts today: {len(breakouts)}\n\n"
             "Paper actions:\n" + ("\n".join(msgs) if msgs else "none")
             + f"\n\nOpen swing paper positions: {len(opens)}\n" + ("\n".join(opens) if opens else "none")
             + (f"\n\nClosed swing paper trades: {len(tot)}, total Rs {sum(tot):+,.0f}" if tot else ""))
-    seg1 = (f"\u2460 BREAKOUT WATCHING - EARLY WATCH for next session ({len(tomorrow)}) - live check every {5 if cfg.get('sw_entry_style', 'option+volume') != 'volume' else cfg.get('sw_early_every', 15)} min, 09:30-15:15"
+    seg1 = (f"\u2460 BREAKOUT WATCHING - EARLY WATCH for next session ({len(tomorrow)}, best first) - live check every {5 if cfg.get('sw_entry_style', 'option+volume') != 'volume' else cfg.get('sw_early_every', 15)} min, 09:30-15:15"
             + ("" if market_ok else "\nPAUSED: NIFTY below its 50-day avg (no alerts)") + "\n"
             + ("\n\n".join(
                 f"{n}. {x['stock']}  buy above {x['pivot']:.2f} ({100*(x['pivot']/x['close']-1):+.1f}%) on volume surge | stop {x['stop']:.2f} "
                 f"| RSI {x['rsi']:.0f}" + (" | W" if x['w'] else "") + (" M" if x['m'] else "") + (" | from block deal" if x.get("src") == "deal" else "")
+                + f"\n   \u2b50 Rank {x.get('rank_pts', 0)}/9: " + (", ".join(x.get("rank_why", [])) or "no plus points")
                 + news_lines(x["stock"]) + (("\n   \U0001f4bc " + x["last_block"]) if x.get("last_block") else "")
                 for n, x in enumerate(tomorrow[:25], 1)) or "none")) if early_on else "\u2460 EARLY WATCH: off (setting sw_early_alerts)"
     if cfg.get("sw_deals", True):

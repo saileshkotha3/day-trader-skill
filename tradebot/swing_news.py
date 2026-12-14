@@ -145,7 +145,12 @@ def check(symbol, name, days=7, nse=None, session=None):
     verdict = ("QUIET" if not rows else "NEGATIVE" if neg >= 2 and neg > pos else "POSITIVE" if pos >= 2 and pos > neg
                else "MIXED" if pos and neg else "slightly positive" if pos else "slightly negative" if neg else "neutral")
     rows.sort(key=lambda r: (abs(r["s"]) + r["ev"], r["date"] or dt.date.min), reverse=True)
-    top = [f"{'+' if r['s'] > 0 else '-' if r['s'] < 0 else '·'} {r['title'][:110]} ({r['date'] or '?'}, {r['source']})" for r in rows[:3]]
+    # one line each, always in this order: best positive, worst negative, newest neutral
+    fmt = lambda r, tag: f"{tag} {r['title'][:110]} ({r['date'] or '?'}, {r['source']})"
+    best_pos = next((r for r in rows if r["s"] > 0), None)
+    best_neg = next((r for r in rows if r["s"] < 0), None)
+    neutral = max((r for r in rows if r["s"] == 0), key=lambda r: (r["ev"], r["date"] or dt.date.min), default=None)
+    top = [fmt(r, tag) for r, tag in ((best_pos, "+ Positive:"), (best_neg, "- Negative:"), (neutral, "· Neutral:")) if r]
     return dict(symbol=symbol, n=len(rows), pos=pos, neg=neg, events=len(events), verdict=verdict, top=top,
                 event_text=events[0]["title"][:110] if events else "", errors=errs)
 
