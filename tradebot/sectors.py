@@ -119,7 +119,7 @@ def industry_map(cfg=None):
             return c["m"]
     except (OSError, ValueError, KeyError):
         pass
-    m = {}
+    m, names = {}, {}
     try:
         import requests
         r = requests.get(S.LIST_URLS["nifty500"], headers={"User-Agent": "Mozilla/5.0"}, timeout=30)
@@ -130,6 +130,7 @@ def industry_map(cfg=None):
             name = (x.get("Company Name") or "").upper()
             if not s:
                 continue
+            names[s] = name
             if s in DEFENCE:
                 m[s] = "Defence"
             elif ind == "Financial Services" and "BANK" in name:
@@ -137,6 +138,7 @@ def industry_map(cfg=None):
             elif ind in INDUSTRY:
                 m[s] = INDUSTRY[ind]
         json.dump(dict(t=time.time(), m=m), open(IND, "w"))
+        json.dump(names, open(os.path.join(S.DATA, "industry_names.json"), "w"))
     except Exception as e:
         print("industry list failed:", e)
     return m
@@ -182,6 +184,84 @@ def report(kite, sort="1m"):
     return "\n".join(out)
 
 
+PSU_BANKS = ("STATE BANK", "BANK OF BARODA", "PUNJAB NATIONAL", "CANARA BANK", "UNION BANK", "INDIAN BANK", "BANK OF INDIA",
+             "BANK OF MAHARASHTRA", "UCO BANK", "CENTRAL BANK", "INDIAN OVERSEAS", "PUNJAB & SIND")
+
+
+def members():
+    """{sector label: [symbols]} from the NIFTY 500 industry list (banks also split PSU / private)."""
+    out = {}
+    names = {}
+    try:
+        names = json.load(open(os.path.join(S.DATA, "industry_names.json")))
+    except (OSError, ValueError):
+        pass
+    for s, lab in industry_map().items():
+        out.setdefault(lab, []).append(s)
+        if lab == "Bank":
+            nm = names.get(s, s).upper()
+            out.setdefault("PSU Bank" if any(p in nm for p in PSU_BANKS) or s in ("SBIN", "PNB", "BANKBARODA", "CANBK",
+                           "UNIONBANK", "INDIANB", "BANKINDIA", "MAHABANK", "UCOBANK", "CENTRALBK", "IOB", "PSB") else "Pvt Bank", []).append(s)
+        if lab == "Defence":
+            out.setdefault("Infra", []).append(s)
+    return out
+
+
+def stock_moves(kite, syms):
+    """{symbol: dict(d1, w1, m1, m3)} - live price from Kite vs closes in data/swing_cache (no new downloads, fast)."""
+    q = {}
+    syms = list(syms)
+    for i in range(0, len(syms), 200):
+        try:
+            q.update(kite.kc.quote(["NSE:" + s for s in syms[i:i + 200]]))
+        except Exception as e:
+            print("quote failed", e)
+    today = dt.date.today().isoformat()
+    out = {}
+    for s in syms:
+        x = q.get("NSE:" + s) or {}
+        ltp, prev = x.get("last_price"), (x.get("ohlc") or {}).get("close")
+        try:
+            bars = json.load(open(os.path.join(S.CACHE, s.replace("&", "_") + ".json")))
+            c = [b["c"] for b in bars if b["d"] < today]
+        except (OSError, ValueError):
+            c = []
+        if ltp:
+            c.append(ltp)
+        if not c:
+            continue
+        out[s] = dict(d1=_pct(ltp, prev) if ltp and prev else None,
+                      w1=_pct(c[-1], c[-6]) if len(c) > 6 else None,
+                      m1=_pct(c[-1], c[-22]) if len(c) > 22 else None,
+                      m3=_pct(c[-1], c[-64]) if len(c) > 64 else None)
+    return out
+
+
+def movers_report(kite, sort="1m", top=3):
+    """Second message: the shares moving most inside each sector, same period and order as the table."""
+    rows = status(kite, max_age_min=5)
+    key = {"1d": "d1", "today": "d1", "1w": "w1", "3m": "rel3m"}.get(sort, "rel1m")
+    skey = {"d1": "d1", "w1": "w1", "rel3m": "m3", "rel1m": "m1"}[key]
+    rows = sorted(rows, key=lambda r: -(r.get(key) if r.get(key) is not None else -999))
+    mem = members()
+    mv = stock_moves(kite, {s for v in mem.values() for s in v})
+    per = {"d1": "today", "w1": "1 week", "m1": "1 month", "m3": "3 months"}[skey]
+    out = [f"\U0001f50e SHARES MOVING IN EACH SECTOR ({per}, NIFTY 500 members, top {top} up / weakest 1)"]
+    none = []
+    for r in rows:
+        got = sorted(((s, mv[s][skey]) for s in mem.get(r["label"], []) if s in mv and mv[s][skey] is not None), key=lambda t: -t[1])
+        if not got:
+            none.append(r["label"])
+            continue
+        up = ", ".join(f"{s} {v:+.1f}%" for s, v in got[:top])
+        low = f" | weakest {got[-1][0]} {got[-1][1]:+.1f}%" if len(got) > top else ""
+        out.append(f"{ICON[r['state']]} {r['label']} ({len(got)}): {up}{low}")
+    if none:
+        out.append("No share list (index only): " + ", ".join(none))
+    out.append("Shares from the NIFTY 500 'Industry' column; 1W/1M/3M use the saved daily closes (updated by the evening scan).")
+    return "\n".join(out)
+
+
 def main():
     for stream in (sys.stdout, sys.stderr):
         try:
@@ -193,9 +273,16 @@ def main():
     if not kite.logged_in():
         S.tg_send(cfg, "Sectors: Kite not logged in - send /login first.")
         return
-    text = report(kite, (sys.argv[1] if len(sys.argv) > 1 else "1m").lower())
+    sort = (sys.argv[1] if len(sys.argv) > 1 else "1m").lower()
+    text = report(kite, sort)
     send_html(cfg, text)
     print(text)
+    try:
+        more = movers_report(kite, sort)
+    except Exception as e:
+        more = f"Sector shares failed: {type(e).__name__}: {e}"
+    send_html(cfg, more)
+    print(more)
 
 
 def send_html(cfg, text):

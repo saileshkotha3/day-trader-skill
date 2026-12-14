@@ -45,7 +45,7 @@ Telegram commands (only from chat ids listed in config.json):
   /blockstudy       all block-deal buyers: avg holding days, profit, grouped FII / DII / promoter (CSVs in data\\block_csv or NSE)
   /blockstudy nse 20  download up to 20 years of block deals from NSE (all = 20) | /blockstudy both 10 = CSVs + NSE
   /blockfiles       list the block-deal CSV files (send an NSE CSV to the bot to add one; /blockfiles clear)
-  /sectors          sector status: today / 1 week / 1 month / 3 months, vs NIFTY, strong or weak (/sectors today | 1w | 3m)
+  /sectors          sector status: today / 1 week / 1 month / 3 months, vs NIFTY, strong or weak (/sectors today | 1w | 3m) + top moving shares in each sector
   /bigmove          today's candidates for a +20-30% move in 3-4 months (leader stocks, ranked)
   /bigtest          test which conditions came before +20-30% moves (NIFTY 500, 7 years; 10-20 min)
   /blockdeals       latest session's NSE block deals (sent every weekday morning at sw_deals_time, 08:30 = yesterday's)
