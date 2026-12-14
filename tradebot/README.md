@@ -134,7 +134,7 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   NIFTY, above/below 50- and 200-day avg; STRONG (beats NIFTY by 2%+ in a month and above 50-day) / NEUTRAL / WEAK.
   Sort: /sectors today | 1w | 3m. A second message lists the top 3 moving shares (and the weakest) inside each sector for
   the same period (NIFTY 500 members by Industry; banks split PSU / private; live price vs saved daily closes).
-  Sort: Every /plan and BUY alert gets a line "Sector: Auto STRONG (1M +3.2% vs NIFTY ...)"
+  Every /plan and BUY alert gets a line "Sector: Auto STRONG (1M +3.2% vs NIFTY ...)"
   (stock -> sector from the NIFTY 500 list's Industry column, banks and defence overridden). Info only, not backtested.
 - **/blockstudy** (`block_study.py`): every block-deal buyer - NSE CSV exports in data\block_csv (else 5 years from the
   NSE API). `/blockstudy nse 20` (or `all`) downloads up to 20 years from NSE itself; `/blockstudy both 10` = CSVs + NSE,
