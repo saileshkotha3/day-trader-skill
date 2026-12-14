@@ -136,6 +136,10 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   the same period (NIFTY 500 members by Industry; banks split PSU / private; live price vs saved daily closes).
   Every /plan and BUY alert gets a line "Sector: Auto STRONG (1M +3.2% vs NIFTY ...)"
   (stock -> sector from the NIFTY 500 list's Industry column, banks and defence overridden). Info only, not backtested.
+- **/stochrsi** (`stochrsi.py`): StochRSI dip in leaders, 1-2 week swing ideas. Above rising 200-day avg + 3-month
+  return > 15% + StochRSI %K (14,14,3,3) < 20 + Rs 5 cr/day traded. Test (122 shares, 2019-26, buy next open, 0.2% costs):
+  hold 10 sessions +1.02% avg, 54% win vs +0.47% for any trending share; StochRSI < 20 alone added almost nothing;
+  a -5% stop made it worse. `/stochrsi test` re-runs the test on the NIFTY 500.
 - **/blockstudy** (`block_study.py`): every block-deal buyer - NSE CSV exports in data\block_csv (else 5 years from the
   NSE API). `/blockstudy nse 20` (or `all`) downloads up to 20 years from NSE itself; `/blockstudy both 10` = CSVs + NSE,
   duplicates removed. Downloaded 90-day windows are cached in data\deal_history, so a rerun is fast. Same-day round trips dropped; buys matched FIFO with the same buyer's later block SELLS (realised: holding
