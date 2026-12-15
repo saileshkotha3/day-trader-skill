@@ -2,7 +2,7 @@
 """Daily virtual-trade review. Usage: review.py statement1.csv [statement2.csv ...]
 Dedupes trades across statements (symbol + entry time), scores each day against RULES,
 and prints a trend table across all days."""
-import csv, sys, datetime as dt, statistics as st, json
+import csv, sys, os, datetime as dt, statistics as st, json
 
 RULES = {
     "daily_loss_stop": -15000,      # stop for the day at this net P&L
@@ -15,6 +15,11 @@ RULES = {
     "max_qty": 1950,                # 30 lots of 65
     "min_gap_s": 60,                # pause after each exit
 }
+
+
+# newer virtual-trading export (Enter Date, Exit Date, Instrument, ... NET P/L)
+NEW_COLS = {"Enter Date": "Entry Time", "Exit Date": "Exit Time", "Instrument": "Symbol",
+            "Quantity": "Qty", "Entry Price": "Avg Price", "Total Tax": "Charges", "NET P/L": "Net P&L"}
 
 
 FORMATS = ("%m/%d/%Y %I:%M:%S %p",   # app export: 11/30/2026 01:08:02 pm
@@ -35,12 +40,24 @@ def load(paths):
     seen, rows = set(), []
     for f in paths:
         r = list(csv.reader(open(f, encoding="utf-8-sig")))
-        hi = next(i for i, x in enumerate(r) if x and x[0] == "Order ID")
-        h = r[hi]
+        hi = next((i for i, x in enumerate(r) if x and x[0].strip() in ("Order ID", "Enter Date")), None)
+        if hi is None:
+            print("skipped %s: no 'Order ID' or 'Enter Date' header found" % os.path.basename(f))
+            continue
+        h = [c.strip() for c in r[hi]]
+        if h[0] == "Enter Date":     # newer export: rename to the statement's column names
+            h = [NEW_COLS.get(c, c) for c in h]
         for x in r[hi + 1:]:
-            if len(x) < len(h) or not x[1] or x[0] == "TOTAL":
+            if len(x) < len(h) or not x[0] or x[0] == "TOTAL":
                 continue
             d = dict(zip(h, x))
+            if not d.get("Symbol") or not d["Symbol"].startswith(("NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY")):
+                continue
+            if "P&L" not in d and "Exit Price" in d:
+                try:
+                    d["P&L"] = str((float(d["Exit Price"]) - float(d["Avg Price"])) * float(d["Qty"]))
+                except ValueError:
+                    continue
             try:
                 for k in ["Qty", "Avg Price", "Exit Price", "P&L", "Charges", "Net P&L"]:
                     d[k] = float(d[k])

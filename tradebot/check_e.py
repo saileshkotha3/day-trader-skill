@@ -32,7 +32,7 @@ LATEST = {
     "remove_autostart.bat": "cbbaa36fb22ddd77",
     "requirements.txt": "0c54d85964f7f3e4",
     "restart_bot.bat": "7101937436056ffe",
-    "review.py": "d427a66e4a167b03",
+    "review.py": "0078ac73bf08b283",
     "start_bot.bat": "f8bd9c885b3ee391",
     "stop_bot.bat": "e465eb6d9eb23617",
     "strategy.py": "f13bcd4d5a8b49f6",
