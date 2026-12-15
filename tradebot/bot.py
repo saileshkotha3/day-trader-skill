@@ -27,7 +27,7 @@ Telegram commands (only from chat ids listed in config.json):
   /whatsapptest     send a test WhatsApp message (setup: top of notify.py)
   /m17              M17 paper book (NIFTY options, live): minute-17 rule, improved version, 10 lots; /m17 on | off | reset
   /m17test [days]   NIFTY 30-min minute-17 options backtest: current (+5%/-3%) vs improved (trailing stop, move >= 10 pts); no trade before 10:15, on expiry day or when VIX is 16-18; default 365 days
-  /t88              T88 paper book: forward test of your 88% trades (4-rule signal + 09:20-12:00 + no same-day expiry), live prices, exits A +3/-6 3 min and B +5/-6 5 min; /t88 on | off | reset
+  /t88              T88 paper book: forward test of your 88% trades (4-rule signal + 09:20-12:00 + no same-day expiry), live prices, exits A +3/-6 3 min, B +5/-6 5 min, C = 30-second candle entry; /t88 on | off | reset | c on | c off
   /itm              ITM-2 vs ATM side by side on the Put/Call-day paper trades: win rate, avg pts and Rs, capital, return; /itm on | off | reset | steps 2 | scale 1.2
   /ipotest          test 'IPO base breakout' on all NSE listings of the last ~5 years (15-30 min)
   (forward a channel post)  the bot finds the shares in it, sends the plan, watches them 10 days, tracks the tip
@@ -707,6 +707,8 @@ def handle(m, cfg, kite, tg, live):
                 "target2": "t88_target2", "hold2": "t88_hold2", "align": "t88_align", "move": "t88_move"}
         if sub in ("on", "off"):
             msg = set_config(cfg, ["t88_on", "true" if sub == "on" else "false"])
+        elif sub == "c" and args[1:2] and args[1].lower() in ("on", "off"):
+            msg = set_config(cfg, ["t88_c", "true" if args[1].lower() == "on" else "false"])
         elif sub in keys and args[1:2]:
             msg = set_config(cfg, [keys[sub], args[1]])
         elif sub == "reset":

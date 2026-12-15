@@ -119,6 +119,7 @@
   "t88_first": "09:20",
   "t88_last": "12:00",
   "t88_flat": "12:15",
+  "t88_c": true,
   "intraday_every": 15,
   "sw_bigmove_paper": true,
   "tip_reader": false,

@@ -199,8 +199,11 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   - One side a day, max 5 trades, 3 min wait after a loss, stop after 3 losses in a row. ATM weekly option, never the
     same-day expiry, 10 lots, buy at LTP + 0.5.
   - Two exits tracked on the same entry: A +3/-6 option pts or 3 min; B +5/-6 or 5 min; both out by 12:15.
+  - **C = 30-second entry** (setting `t88_c`, `/t88 c on|off`): same trend rules, but the trigger is the last
+    30-SECOND candle closing your way instead of the 1-min candle, with exit A. Kite has no 30-second history, so the
+    bot builds these candles from the NIFTY price it reads every 2-3 seconds; C can only be forward tested.
     Book: `data/t88_paper.json`, signal log `data/t88_signals.csv`.
-  - `/t88 on | off | reset | lots 10 | target 3 | stop 6 | hold 3 | target2 5 | hold2 5 | align 5 | move 10`
+  - `/t88 on | off | reset | c on | c off | lots 10 | target 3 | stop 6 | hold 3 | target2 5 | hold2 5 | align 5 | move 10`
 - **/itm** (`itm_compare.py`): **ITM-2 vs ATM comparison** on the main Put/Call-day paper strategy (`strategy: regime`), on by default (setting `itm_compare`).
   - Every paper buy of the ATM option also buys, on paper, the option 2 strikes in the money (CE: ATM - 100, PE: ATM + 100): same signal, same lots.
   - The ITM trade's stop and trail are the strategy's points x `itm_scale` (default 1.2, so stop 10 -> 12, trail 8 -> 9.6). Signal exits (MACD, dip low, time limit, manual) close both.
