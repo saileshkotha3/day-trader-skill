@@ -20,7 +20,7 @@ Telegram commands (only from chat ids listed in config.json):
   /swing            stock swing scan now: NIFTY 500 watchlist, breakouts, swing paper positions
   /swingtest        stock swing backtest (8 years, layer by layer), sends the Excel (~5 min)
   /entrytest        options-style entry vs current early-alert entry on 4 years of breakout days (5-min data; 20-40 min first time)
-  /swingpaper       swing paper trades: open positions with live P&L and stops, closed-trade stats
+  /swingpaper       swing paper trades: open positions with live P&L and stops, closed-trade stats | /swingpaper off / on
   /plan RBLBANK ITC simple answer: buy / wait / don't buy, why, buy price, stop-loss, when to sell (live price)
   /plan RBLBANK full  the full scorecard (points, timeframes, levels)
   /plan RBLBANK 04-12-2026  status as it was at that day's close + what happened next
@@ -831,6 +831,10 @@ def handle(m, cfg, kite, tg, live):
         err = notify.whatsapp(cfg, "\u2705 TradeBot WhatsApp test - alerts will arrive here.", force=True)
         tg.send("WhatsApp test sent - check WhatsApp." if not err else "WhatsApp test failed: " + err
                 + "\nSetup: see the top of notify.py (CallMeBot, about 2 minutes).", chat)
+    elif cmd == "/swingpaper" and args and args[0].lower() in ("on", "off"):
+        msg = set_config(cfg, ["sw_paper_on", args[0].lower()])
+        tg.send(msg + ("\nSwing paper buys OFF: watchlist + breakout alerts still come; positions already open keep their "
+                       "stops / exits. /swingpaper on to restart." if args[0].lower() == "off" else "\nSwing paper buys ON."), chat)
     elif cmd == "/swingpaper":
         prices = {}
         try:
@@ -1205,6 +1209,7 @@ MENU = [
     ("\u23f1 Early check every (min)", "sw_early_every", [(5, "5"), (10, "10"), (15, "15"), (30, "30")]),
     ("\U0001f4dd Early alerts also paper-buy", "sw_early_paper", [(True, "On"), (False, "Off")]),
     ("\U0001f4f1 WhatsApp BUY alerts", "whatsapp_alerts", [(True, "On"), (False, "Off")]),
+    ("\U0001f4dd Swing paper buys (all swing books)", "sw_paper_on", [(True, "On"), (False, "Off")]),
     ("\U0001f501 Retest buys (2nd chance) paper-buy", "sw_retest_paper", [(True, "On"), (False, "Off")]),
     ("\U0001f4c9 Swing trailing stop (starts once in that much profit)", "sw_trail_pct", [(0, "Off"), (2, "2%"), (3, "3%"), (5, "5%")]),
     ("\U0001f4bc Swing paper: max open positions per book", "sw_max_positions", [(5, "5"), (8, "8"), (10, "10"), (15, "15"), (0, "No limit")]),

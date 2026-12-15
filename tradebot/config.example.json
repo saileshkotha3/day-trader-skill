@@ -67,6 +67,7 @@
   "sw_early_alerts": true,
   "sw_early_every": 15,
   "sw_early_paper": true,
+  "sw_paper_on": true,
   "whatsapp_alerts": false,
   "whatsapp_phone": "",
   "whatsapp_apikey": "",

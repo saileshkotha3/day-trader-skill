@@ -163,7 +163,8 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   (40% win, 46 days, positive every year), close below 50-day +6.35% (35 days), 10% trail +5.04% (45% win), +30%/-10%
   +4.17%, +20%/-10% +3.13%, swing exits +2.65%, +20%/-8% +2.58%. -> BIG MOVE plan = stop -10%, no target, sell after
   80 trading days. The scan paper-buys BIG MOVE entries (when NIFTY > 50-day) in a separate BIG MOVE book with that
-  exit (setting sw_bigmove_paper); /swingpaper shows it.
+  exit (setting sw_bigmove_paper); /swingpaper shows it. `/swingpaper off` stops all new swing paper buys (alerts and
+  watchlists still come, open positions keep their exits); `/swingpaper on` restarts (setting sw_paper_on).
 - **/update** (`self_update.bat`): from Telegram, the bot downloads the latest code of this branch from GitHub
   (needs Git on the PC, as update_from_github.bat), keeps config.json and data\, runs the self-check, restarts and
   reports "Updated to: <version>" plus any FIX lines. If nothing arrives in 5 minutes run update_from_github.bat.

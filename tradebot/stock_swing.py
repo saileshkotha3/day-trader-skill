@@ -799,6 +799,8 @@ BIG_STOP, BIG_DAYS = 10.0, 80
 
 def open_big(cfg, L, stock, day, entry):
     """Paper-buy a BIG MOVE entry in its own book: stop -10%, hold up to 80 trading days (tested best on NIFTY 500)."""
+    if not cfg.get("sw_paper_on", True):
+        return "Paper buy off (/swingpaper on to restart)"
     mx = int(cfg.get("sw_max_positions", 8) or 0)
     mine = [q for q in L["open"] if q.get("book") == "big"]
     if any(q["stock"] == stock for q in mine):
@@ -815,6 +817,8 @@ def open_big(cfg, L, stock, day, entry):
 def open_paper(cfg, L, stock, day, entry, stop, how):
     """Open the same paper trade in both books (trail / run), each with its own capital and max open positions.
     Returns a text like 'PAPER BUY 34 @ 408.90 (trail + run books, risk Rs 980)' or why it was skipped."""
+    if not cfg.get("sw_paper_on", True):  # master switch: alerts still come, no new paper buys (open ones still managed)
+        return "Paper buy off (/swingpaper on to restart)"
     cap, risk = cfg.get("capital", 100000), cfg.get("sw_risk_pct", 1.0)
     mx = int(cfg.get("sw_max_positions", 8) or 0)
     qty = max(1, min(int(cap * risk / 100 / max(entry - stop, 0.01)), int(cap * 0.25 / entry)))
