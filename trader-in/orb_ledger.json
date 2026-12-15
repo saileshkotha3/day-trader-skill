@@ -1,0 +1,25 @@
+{
+ "seed": {
+  "since": "2026-11-16",
+  "through": "2026-12-11",
+  "days": 19,
+  "trades": 18,
+  "winners": 8,
+  "net": 13289.0
+ },
+ "days": {
+  "2026-12-14": {
+   "symbol": "NIFTY26D1525850PE",
+   "side": "PE",
+   "entry_minute": "10:54",
+   "entry": 87.65,
+   "exit_minute": "15:00",
+   "exit": 90.2,
+   "reason": "15:00 exit",
+   "nifty_points": 26.8,
+   "gross": 165.75,
+   "charges": 58.03,
+   "net": 107.72
+  }
+ }
+}
