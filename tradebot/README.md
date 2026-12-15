@@ -190,6 +190,17 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   - `/m17` shows the book: open position, win rate, total, month by month.
   - Change settings with `/m17 off | on | reset | lots 5 | stop 3 | trail 5 | trailstart 10 | move 10 | vix 16-18 | vix none`.
   - Every check is logged to `data/m17_signals.csv`. Paper only - it never places an order.
+- **/t88** (`t88paper.py`): **forward test of your "88% trades"**, on by default (setting `t88_on`). From your virtual trades
+  (25 Nov - 14 Dec), the 25 trades where the 4-rule signal was ON, entry was 09:20-12:00 and the contract was not the
+  same-day expiry won 88% (+Rs 97,861). As a fixed rule over one year (modelled option prices) they LOST: about -Rs 8.1L
+  at 10 lots with a +3/-6 exit. This book checks that on live Kite prices.
+  - Signal every minute 09:20-12:00 on completed bars: 5 of 6 checks (`t88_align`) + StochRSI 5m 40-80 in the trade
+    direction + NIFTY moved >= 10 pts your way in the last 15 min (`t88_move`) + last 1-min candle your way.
+  - One side a day, max 5 trades, 3 min wait after a loss, stop after 3 losses in a row. ATM weekly option, never the
+    same-day expiry, 10 lots, buy at LTP + 0.5.
+  - Two exits tracked on the same entry: A +3/-6 option pts or 3 min; B +5/-6 or 5 min; both out by 12:15.
+    Book: `data/t88_paper.json`, signal log `data/t88_signals.csv`.
+  - `/t88 on | off | reset | lots 10 | target 3 | stop 6 | hold 3 | target2 5 | hold2 5 | align 5 | move 10`
 - **/itm** (`itm_compare.py`): **ITM-2 vs ATM comparison** on the main Put/Call-day paper strategy (`strategy: regime`), on by default (setting `itm_compare`).
   - Every paper buy of the ATM option also buys, on paper, the option 2 strikes in the money (CE: ATM - 100, PE: ATM + 100): same signal, same lots.
   - The ITM trade's stop and trail are the strategy's points x `itm_scale` (default 1.2, so stop 10 -> 12, trail 8 -> 9.6). Signal exits (MACD, dip low, time limit, manual) close both.

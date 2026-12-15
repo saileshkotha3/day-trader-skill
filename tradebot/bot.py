@@ -27,6 +27,7 @@ Telegram commands (only from chat ids listed in config.json):
   /whatsapptest     send a test WhatsApp message (setup: top of notify.py)
   /m17              M17 paper book (NIFTY options, live): minute-17 rule, improved version, 10 lots; /m17 on | off | reset
   /m17test [days]   NIFTY 30-min minute-17 options backtest: current (+5%/-3%) vs improved (trailing stop, move >= 10 pts); no trade before 10:15, on expiry day or when VIX is 16-18; default 365 days
+  /t88              T88 paper book: forward test of your 88% trades (4-rule signal + 09:20-12:00 + no same-day expiry), live prices, exits A +3/-6 3 min and B +5/-6 5 min; /t88 on | off | reset
   /itm              ITM-2 vs ATM side by side on the Put/Call-day paper trades: win rate, avg pts and Rs, capital, return; /itm on | off | reset | steps 2 | scale 1.2
   /ipotest          test 'IPO base breakout' on all NSE listings of the last ~5 years (15-30 min)
   (forward a channel post)  the bot finds the shares in it, sends the plan, watches them 10 days, tracks the tip
@@ -95,6 +96,7 @@ import notify
 import pressure
 import m17paper
 import itm_compare
+import t88paper
 import quick
 import regime
 from backtest import backtest, load_cfg, summarize
@@ -140,7 +142,7 @@ class Telegram:
         ("blockfiles", "Block-deal CSV files loaded (send CSVs to add)"),
         ("today", "Options: PUT or CALL day today"), ("signal", "Options: call, put or no trade now"),
         ("levels", "Options: today's key levels"), ("callday", "Options: choose CALL day"), ("putday", "Options: choose PUT day"),
-        ("notrade", "Options: no trade today"), ("m17", "Options: M17 paper book"), ("itm", "Options: ITM vs ATM paper comparison"),
+        ("notrade", "Options: no trade today"), ("m17", "Options: M17 paper book"), ("t88", "Options: T88 forward test (your 88% trades)"), ("itm", "Options: ITM vs ATM paper comparison"),
         ("pause", "Pause live paper trading"), ("resume", "Resume live paper trading"), ("hours", "Pick trading hours"),
         ("config", "Settings"), ("set", "Change a setting: /set name value"), ("update", "Update the bot from GitHub"),
         ("whatsapptest", "Send a test WhatsApp"), ("token", "Finish login: /token <page address>"),
@@ -698,6 +700,20 @@ def handle(m, cfg, kite, tg, live):
                 os.replace(m17paper.BOOK, m17paper.BOOK + f".{now():%Y%m%d%H%M}.bak")
             msg = "M17 paper book reset (old one kept as a .bak file)."
         tg.send((msg + "\n\n" if msg else "") + m17paper.report(cfg), chat)
+    elif cmd == "/t88":
+        sub = (args[0].lower() if args else "")
+        msg = ""
+        keys = {"lots": "t88_lots", "target": "t88_target", "stop": "t88_stop", "hold": "t88_hold",
+                "target2": "t88_target2", "hold2": "t88_hold2", "align": "t88_align", "move": "t88_move"}
+        if sub in ("on", "off"):
+            msg = set_config(cfg, ["t88_on", "true" if sub == "on" else "false"])
+        elif sub in keys and args[1:2]:
+            msg = set_config(cfg, [keys[sub], args[1]])
+        elif sub == "reset":
+            if os.path.exists(t88paper.BOOK):
+                os.replace(t88paper.BOOK, t88paper.BOOK + f".{now():%Y%m%d%H%M}.bak")
+            msg = "T88 paper book reset (old one kept as a .bak file)."
+        tg.send((msg + "\n\n" if msg else "") + t88paper.report(cfg), chat)
     elif cmd == "/itm":
         sub = (args[0].lower() if args else "")
         msg = ""
@@ -891,7 +907,7 @@ BUTTONS = {"today": "/today", "start": "/resume", "stop": "/pause", "status": "/
            "login": "/login", "levels": "/levels", "signal": "/signal", "backtest": "/backtest",
            "help": "/help", "menu": "/help", "hours": "/hours", "ok": "/ok", "paper": "/status",
            "swing": "/swing", "swingtest": "/swingtest",
-           "blockdeals": "/blockdeals", "blockweek": "/blockweek", "longterm": "/lt", "swingpaper": "/swingpaper", "whatsapptest": "/whatsapptest", "ipotest": "/ipotest", "tips": "/tips", "tipchannels": "/tipchannels", "update": "/update", "bigmove": "/bigmove", "bigtest": "/bigtest", "sectors": "/sectors", "movers": "/movers", "movertest": "/movertest", "pressure": "/pressure", "quick": "/quick", "m17test": "/m17test", "m17": "/m17", "itm": "/itm", "stochrsi": "/stochrsi"}
+           "blockdeals": "/blockdeals", "blockweek": "/blockweek", "longterm": "/lt", "swingpaper": "/swingpaper", "whatsapptest": "/whatsapptest", "ipotest": "/ipotest", "tips": "/tips", "tipchannels": "/tipchannels", "update": "/update", "bigmove": "/bigmove", "bigtest": "/bigtest", "sectors": "/sectors", "movers": "/movers", "movertest": "/movertest", "pressure": "/pressure", "quick": "/quick", "m17test": "/m17test", "m17": "/m17", "t88": "/t88", "itm": "/itm", "stochrsi": "/stochrsi"}
 ALIASES = {"/tipschannels": "/tipchannels", "/tipchannel_list": "/tipchannels", "/paper": "/status", "/settings": "/config", "/stop": "/pause", "/menu": "/help"}
 
 def run_swing(mode):
@@ -1004,6 +1020,7 @@ TIP_READER = {}
 PRESSURE = pressure.Engine()
 QUICK = quick.Engine()
 M17 = m17paper.Engine()
+T88 = t88paper.Engine()
 
 
 def intraday_auto(cfg, kite, state):
@@ -1098,7 +1115,7 @@ def set_config(cfg, args):
             new = float(raw)
         else:
             new = raw
-            if key in ("first_entry", "last_entry", "flat_by", "sw_scan_time", "sw_deals_time", "lt_time", "m17_first"):
+            if key in ("first_entry", "last_entry", "flat_by", "sw_scan_time", "sw_deals_time", "lt_time", "m17_first", "t88_first", "t88_last", "t88_flat"):
                 S.hhmm(new)  # raises if not HH:MM
             if key == "lt_day" and new[:3].title() not in DAYS:
                 raise ValueError("use Mon, Tue, Wed, Thu or Fri")
@@ -1120,6 +1137,8 @@ def set_config(cfg, args):
             raise ValueError("must be 1-6")
         if key == "itm_scale" and not 0.5 <= new <= 3:
             raise ValueError("must be 0.5-3")
+        if key == "t88_align" and not 1 <= new <= 6:
+            raise ValueError("must be 1-6")
         if key == "min_align" and not 1 <= new <= 6:
             raise ValueError("must be 1-6")
         if key in ("first_entry", "last_entry", "flat_by"):
@@ -1355,6 +1374,11 @@ def main():
             except Exception as e:  # never let the M17 paper book stop the other books
                 traceback.print_exc()
                 print("m17 tick failed:", e)
+            try:
+                T88.tick(cfg, kite, tg, now())
+            except Exception as e:  # never let the T88 paper book stop the other books
+                traceback.print_exc()
+                print("t88 tick failed:", e)
         except Exception as e:
             traceback.print_exc()
             if time.time() - last_err > 300:
