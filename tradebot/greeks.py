@@ -226,20 +226,25 @@ def build_text(kite, now, cfg, side=None):
         if side:
             out.append(f"{sd} strikes (* = best):\n" + "\n".join(_rows(opts)))
     if not side:
-        out.append("Send /ce or /pe (or 'good ce' / 'good pe') for the full strike list of one side.")
+        out.append("Send /ce or /pe for the full strike list of one side. Type 'good' for the short line.")
     out.append("Best = delta near 0.60, tight spread, low decay, real volume. Information only - not advice, no order is placed.")
     return "\n\n".join(out)
 
 
-def compact(kite, now, cfg=None):
-    """One short line: index, week (expiry) and the best CE / PE strike. None if the market is not live."""
+def compact(kite, now, cfg=None, side=None, manual=False):
+    """One short line: index, week (expiry) and the best CE / PE strike.
+    Auto alerts (manual=False) return None when the market is not live; a typed 'good' always answers."""
     s = scan(kite, now, cfg)
     if "error" in s:
-        return None
+        return s["error"] if manual else None
     best = {sd: max(o, key=lambda x: x["score"]) for sd, o in s["opts"].items() if o}
-    if len(best) < 2 or all(b["spread"] is None for b in best.values()):   # no live bid/ask: closed or holiday
+    if not manual and (len(best) < 2 or all(b["spread"] is None for b in best.values())):   # no live bid/ask: holiday
         return None
-    return f"NIFTY {s['exp']:%d %b} | CE {best['CE']['strike']} | PE {best['PE']['strike']}"
+    parts = [f"{sd} {best[sd]['strike']}" for sd in (side and [side] or ["CE", "PE"]) if sd in best]
+    line = f"NIFTY {s['exp']:%d %b} | " + " | ".join(parts)
+    if manual and (not dt.time(9, 15) <= now.time() <= dt.time(15, 30) or now.weekday() >= 5):
+        line += " (market closed)"
+    return line
 
 
 class Auto:
