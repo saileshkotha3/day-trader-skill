@@ -28,7 +28,7 @@ Telegram commands (only from chat ids listed in config.json):
   /m17              M17 paper book (NIFTY options, live): minute-17 rule, improved version, 10 lots; /m17 on | off | reset
   /m17test [days]   NIFTY 30-min minute-17 options backtest: current (+5%/-3%) vs improved (trailing stop, move >= 10 pts); no trade before 10:15, on expiry day or when VIX is 16-18; default 365 days
   /greeks           live NIFTY option Greeks (next-week expiry): best CE and best PE to buy now - delta, gamma, theta, vega, IV, spread, cost per lot
-  /ce  /pe          best CE (or PE) in detail + ITM3..OTM2 strike list with Greeks (also: type 'good ce' / 'good pe')
+  /ce  /pe          best CE (or PE) in detail + ITM3..OTM2 strike list with Greeks (type 'good' for both, 'good ce' / 'good pe' for one)
   /t88              T88 paper book: forward test of your 88% trades (4-rule signal + 09:20-12:00 + no same-day expiry), live prices, exits A +3/-6 3 min, B +5/-6 5 min, C = 30-second candle entry; /t88 on | off | reset | c on | c off
   /itm              ITM-2 vs ATM side by side on the Put/Call-day paper trades: win rate, avg pts and Rs, capital, return; /itm on | off | reset | steps 2 | scale 1.2
   /ipotest          test 'IPO base breakout' on all NSE listings of the last ~5 years (15-30 min)
@@ -925,7 +925,7 @@ BUTTONS = {"today": "/today", "start": "/resume", "stop": "/pause", "status": "/
            "login": "/login", "levels": "/levels", "signal": "/signal", "backtest": "/backtest",
            "help": "/help", "menu": "/help", "hours": "/hours", "ok": "/ok", "paper": "/status",
            "swing": "/swing", "swingtest": "/swingtest",
-           "blockdeals": "/blockdeals", "blockweek": "/blockweek", "longterm": "/lt", "swingpaper": "/swingpaper", "whatsapptest": "/whatsapptest", "ipotest": "/ipotest", "tips": "/tips", "tipchannels": "/tipchannels", "update": "/update", "bigmove": "/bigmove", "bigtest": "/bigtest", "sectors": "/sectors", "movers": "/movers", "movertest": "/movertest", "pressure": "/pressure", "quick": "/quick", "m17test": "/m17test", "m17": "/m17", "t88": "/t88", "greeks": "/greeks", "good ce": "/ce", "good pe": "/pe", "best ce": "/ce", "best pe": "/pe", "good call": "/ce", "good put": "/pe", "ce": "/ce", "pe": "/pe", "good option": "/greeks", "itm": "/itm", "stochrsi": "/stochrsi"}
+           "blockdeals": "/blockdeals", "blockweek": "/blockweek", "longterm": "/lt", "swingpaper": "/swingpaper", "whatsapptest": "/whatsapptest", "ipotest": "/ipotest", "tips": "/tips", "tipchannels": "/tipchannels", "update": "/update", "bigmove": "/bigmove", "bigtest": "/bigtest", "sectors": "/sectors", "movers": "/movers", "movertest": "/movertest", "pressure": "/pressure", "quick": "/quick", "m17test": "/m17test", "m17": "/m17", "t88": "/t88", "greeks": "/greeks", "good ce": "/ce", "good pe": "/pe", "best ce": "/ce", "best pe": "/pe", "good call": "/ce", "good put": "/pe", "ce": "/ce", "pe": "/pe", "good option": "/greeks", "good": "/greeks", "good options": "/greeks", "greek": "/greeks", "itm": "/itm", "stochrsi": "/stochrsi"}
 ALIASES = {"/tipschannels": "/tipchannels", "/tipchannel_list": "/tipchannels", "/paper": "/status", "/settings": "/config", "/stop": "/pause", "/menu": "/help"}
 
 def run_swing(mode):
