@@ -205,6 +205,15 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
     bot builds these candles from the NIFTY price it reads every 2-3 seconds; C can only be forward tested.
     Book: `data/t88_paper.json`, signal log `data/t88_signals.csv`.
   - `/t88 on | off | reset | c on | c off | lots 10 | target 3 | stop 6 | hold 3 | target2 5 | hold2 5 | align 5 | move 10`
+- **/greeks, /ce, /pe** (`greeks.py`): **live NIFTY option Greeks and the best strike to buy now**. Uses next week's
+  expiry on an expiry day (never the expiring contract). For ATM +-6 strikes it reads live LTP, best bid/ask, volume
+  and OI from Kite, works out IV from the price (Black-Scholes) and then delta, gamma, theta and vega.
+  "Best" = delta near 0.60, tight bid-ask spread, low theta as % of premium, real volume/OI.
+  - `/greeks`: best CE and best PE cards. `/ce` or `/pe` (or type `good ce` / `good pe`): one side in detail
+    plus the ITM3..OTM2 strike list with Greeks.
+  - Each card: LTP, bid/ask/spread, delta (option pts for a 10-pt NIFTY move), gamma, theta per day and per hour,
+    vega, IV vs VIX, volume/OI, cost of 1 and 10 lots, -6 stop / +5 target in Rs, break-even points after charges,
+    and the bot's 4-rule signal at that moment. Information only - it never places an order.
 - **/itm** (`itm_compare.py`): **ITM-2 vs ATM comparison** on the main Put/Call-day paper strategy (`strategy: regime`), on by default (setting `itm_compare`).
   - Every paper buy of the ATM option also buys, on paper, the option 2 strikes in the money (CE: ATM - 100, PE: ATM + 100): same signal, same lots.
   - The ITM trade's stop and trail are the strategy's points x `itm_scale` (default 1.2, so stop 10 -> 12, trail 8 -> 9.6). Signal exits (MACD, dip low, time limit, manual) close both.

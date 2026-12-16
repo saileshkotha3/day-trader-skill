@@ -1,0 +1,231 @@
+"""/greeks, /ce, /pe: live NIFTY option Greeks and the best strike to buy right now.
+
+Information only - this never places an order.
+
+Uses next week's expiry when today is an expiry day (same rule as the bot), live Kite quotes
+(LTP, best bid/ask, volume, OI), and Black-Scholes to get each option's IV from its price and
+then delta, gamma, theta and vega. "Best" suits quick 2-10 point scalps:
+  delta near 0.60 (moves ~0.6 pt per NIFTY pt), tight bid-ask spread (less slippage),
+  low theta as a % of premium (less decay while holding), and real volume / OI.
+"""
+import datetime as dt
+import math
+
+R = 0.065            # risk-free rate used for Black-Scholes
+STEP = 50            # NIFTY strike step
+WING = 6             # strikes each side of ATM that are scanned
+DELTA_GOAL = 0.60
+
+
+def _ncdf(x):
+    return 0.5 * (1 + math.erf(x / math.sqrt(2)))
+
+
+def _npdf(x):
+    return math.exp(-x * x / 2) / math.sqrt(2 * math.pi)
+
+
+def bs_price(s, k, t, v, side):
+    if t <= 0 or v <= 0:
+        return max(0.0, s - k) if side == "CE" else max(0.0, k - s)
+    d1 = (math.log(s / k) + (R + v * v / 2) * t) / (v * math.sqrt(t))
+    d2 = d1 - v * math.sqrt(t)
+    if side == "CE":
+        return s * _ncdf(d1) - k * math.exp(-R * t) * _ncdf(d2)
+    return k * math.exp(-R * t) * _ncdf(-d2) - s * _ncdf(-d1)
+
+
+def implied_vol(price, s, k, t, side):
+    """IV from the option price by bisection; None if the price is below intrinsic value."""
+    if t <= 0 or price <= 0:
+        return None
+    lo, hi = 0.005, 3.0
+    if price < bs_price(s, k, t, lo, side) - 0.05:
+        return None
+    for _ in range(80):
+        mid = (lo + hi) / 2
+        if bs_price(s, k, t, mid, side) > price:
+            hi = mid
+        else:
+            lo = mid
+    return (lo + hi) / 2
+
+
+def greeks(s, k, t, v, side):
+    """delta, gamma (per NIFTY point), theta (Rs per unit per calendar day), vega (per 1% IV)."""
+    sq = math.sqrt(t)
+    d1 = (math.log(s / k) + (R + v * v / 2) * t) / (v * sq)
+    d2 = d1 - v * sq
+    gamma = _npdf(d1) / (s * v * sq)
+    vega = s * _npdf(d1) * sq / 100
+    common = -s * _npdf(d1) * v / (2 * sq)
+    if side == "CE":
+        delta = _ncdf(d1)
+        theta = common - R * k * math.exp(-R * t) * _ncdf(d2)
+    else:
+        delta = _ncdf(d1) - 1
+        theta = common + R * k * math.exp(-R * t) * _ncdf(-d2)
+    return delta, gamma, theta / 365, vega
+
+
+def _expiry(kite, today):
+    df = kite.instruments()
+    exps = sorted(e for e in df["expiry"].unique() if e >= today)
+    if exps and exps[0] == today:      # never the expiring contract
+        exps = exps[1:]
+    return (exps[0] if exps else None), df
+
+
+def _label(k, atm, side):
+    n = int(round((k - atm) / STEP))
+    if n == 0:
+        return "ATM"
+    itm = (n < 0) if side == "CE" else (n > 0)
+    return ("ITM" if itm else "OTM") + str(abs(n))
+
+
+def _score(o):
+    """Higher is better for a quick scalp buy."""
+    sc = -abs(abs(o["delta"]) - DELTA_GOAL) * 10          # 0.60 delta best
+    sc -= (o["spread"] if o["spread"] is not None else 0.5) * 2   # each point of spread costs
+    sc -= o["theta_pct"] * 0.2                             # decay as % of premium per day
+    if o["volume"] < 50000:
+        sc -= 2
+    if o["oi"] < 100000:
+        sc -= 1
+    return sc
+
+
+def scan(kite, now, cfg=None):
+    """Quotes and Greeks for ATM +-WING strikes, both sides. Returns a dict for build_text."""
+    q = kite.kc.ltp(["NSE:NIFTY 50", "NSE:INDIA VIX"])
+    spot = q["NSE:NIFTY 50"]["last_price"]
+    vix = (q.get("NSE:INDIA VIX") or {}).get("last_price")
+    exp, df = _expiry(kite, now.date())
+    if exp is None:
+        return {"error": "No NIFTY weekly expiry found in the instrument list."}
+    atm = int(round(spot / STEP) * STEP)
+    lo, hi = atm - WING * STEP, atm + WING * STEP
+    rows = df[(df["expiry"] == exp) & (df["strike"] >= lo) & (df["strike"] <= hi)]
+    if rows.empty:
+        return {"error": f"No strikes found near {atm} for {exp}."}
+    syms = {"NFO:" + r["tradingsymbol"]: r for _, r in rows.iterrows()}
+    quotes = kite.kc.quote(list(syms))
+    exp_dt = dt.datetime.combine(exp, dt.time(15, 30))
+    t = max((exp_dt - now).total_seconds(), 60) / (365 * 86400)
+    opts = {"CE": [], "PE": []}
+    for key, r in syms.items():
+        x = quotes.get(key)
+        if not x:
+            continue
+        side, k = r["instrument_type"], float(r["strike"])
+        ltp = x.get("last_price") or 0
+        d = x.get("depth") or {}
+        bid = ((d.get("buy") or [{}])[0] or {}).get("price") or 0
+        ask = ((d.get("sell") or [{}])[0] or {}).get("price") or 0
+        px = (bid + ask) / 2 if bid > 0 and ask > 0 else ltp
+        if px <= 0:
+            continue
+        iv = implied_vol(px, spot, k, t, side)
+        if iv is None:
+            continue
+        de, ga, th, ve = greeks(spot, k, t, iv, side)
+        opts[side].append(dict(sym=r["tradingsymbol"], strike=int(k), label=_label(k, atm, side), ltp=ltp, bid=bid, ask=ask,
+                               spread=(ask - bid) if bid > 0 and ask > 0 else None, iv=iv * 100, delta=de, gamma=ga,
+                               theta=th, theta_pct=-th / px * 100, vega=ve, volume=x.get("volume") or 0,
+                               oi=x.get("oi") or 0, lot=int(r.get("lot_size") or 65)))
+    for side in opts:
+        opts[side].sort(key=lambda o: o["strike"])
+        for o in opts[side]:
+            o["score"] = _score(o)
+    return dict(spot=spot, vix=vix, exp=exp, atm=atm, now=now, days=(exp_dt - now).total_seconds() / 86400, opts=opts)
+
+
+def _signal_line(kite, now, cfg):
+    """The bot's own 4-rule signal right now, if it can be worked out."""
+    try:
+        import strategy as S
+        from kite_io import NIFTY_TOKEN
+        c = kite.candles(NIFTY_TOKEN, now - dt.timedelta(days=6), now)
+        ev = S.evaluate(c[c.index < now.replace(second=0, microsecond=0)], now, dict(cfg, first_entry="00:00", last_entry="23:59"))
+        d = ev.get("dir")
+        parts = [f"{s} {ev[s]['align']}/6" for s in ("CE", "PE") if isinstance(ev.get(s), dict) and "align" in ev[s]]
+        return f"Bot 4-rule signal now: {d or 'none'}" + (f" ({', '.join(parts)} rules agree)" if parts else "")
+    except Exception:
+        return ""
+
+
+def _card(o, spot, days):
+    lot = o["lot"]
+    up10 = abs(o["delta"]) * 10 + 0.5 * o["gamma"] * 100        # option points for a 10-pt NIFTY move your way
+    dn10 = abs(o["delta"]) * 10 - 0.5 * o["gamma"] * 100        # ... and 10 pts against you
+    cost = (o["ask"] or o["ltp"]) * lot
+    hrs = 6.25
+    spr = o["spread"] if o["spread"] is not None else 0.0
+    q10 = lot * 10
+    try:
+        import strategy as S
+        chg_pts = S.charges(o["ltp"] * q10, o["ltp"] * q10) / q10
+    except Exception:
+        chg_pts = 0.6
+    be = spr + chg_pts
+    lines = [
+        f"⭐ BEST {o['sym'][-2:]}: {o['sym']} ({o['label']})",
+        (f"LTP {o['ltp']:.2f} | bid {o['bid']:.2f} / ask {o['ask']:.2f} (spread {o['spread']:.2f})" if o["spread"] is not None
+         else f"LTP {o['ltp']:.2f} | no live bid/ask (market closed)"),
+        f"Delta {o['delta']:+.2f}: NIFTY +-10 pts -> option ~ +{up10:.1f} / -{dn10:.1f} pts",
+        f"Gamma {o['gamma']:.4f}: delta changes {o['gamma'] * 10:.3f} per 10 NIFTY pts",
+        f"Theta {o['theta']:.1f}/day ({o['theta_pct']:.1f}% of premium) = ~{abs(o['theta']) / hrs:.1f} pts per market hour",
+        f"Vega {o['vega']:.1f} pts per 1% IV | IV {o['iv']:.1f}%",
+        f"Volume {o['volume']:,} | OI {o['oi']:,}",
+        f"1 lot ({lot}) ~ Rs {cost:,.0f} | 10 lots ~ Rs {cost * 10:,.0f}",
+        f"-6 pt stop = Rs {6 * lot:,.0f} per lot | +5 pt target = Rs {5 * lot:,.0f} per lot (before costs)",
+        f"Break-even: ~{be:.1f} pts (spread {spr:.2f} + charges {chg_pts:.2f} pts at 10 lots, 2026 rates)",
+    ]
+    return "\n".join(lines)
+
+
+def _rows(opts, n_each=3):
+    """ITM3..OTM2 around ATM for one side, one line each."""
+    out = []
+    for o in opts:
+        lab = o["label"]
+        if lab == "ATM" or (lab[:3] == "ITM" and int(lab[3:]) <= n_each) or (lab[:3] == "OTM" and int(lab[3:]) <= 2):
+            out.append(f"{'*' if o.get('best') else ' '}{o['strike']}{o['sym'][-2:]} {lab:<4} {o['ltp']:7.2f}  d{abs(o['delta']):.2f}  "
+                       f"th{o['theta']:6.1f} ({o['theta_pct']:.1f}%)  iv{o['iv']:4.1f}  " + (f"spr{o['spread']:.2f}" if o['spread'] is not None else "spr -"))
+    return out
+
+
+def build_text(kite, now, cfg, side=None):
+    s = scan(kite, now, cfg)
+    if "error" in s:
+        return s["error"]
+    head = [f"\U0001f9ee NIFTY Greeks {now:%d %b %H:%M}",
+            f"NIFTY {s['spot']:,.2f} | VIX {s['vix']:.2f}" if s["vix"] else f"NIFTY {s['spot']:,.2f}",
+            f"Expiry {s['exp']:%d %b} ({s['days']:.1f} days left; the expiring contract is never used)"]
+    if not dt.time(9, 15) <= now.time() <= dt.time(15, 30) or now.weekday() >= 5:
+        head.append("Market closed: prices are the last traded ones.")
+    sig = _signal_line(kite, now, cfg)
+    if sig:
+        head.append(sig)
+    out = ["\n".join(head)]
+    for sd in ([side] if side else ["CE", "PE"]):
+        opts = s["opts"][sd]
+        if not opts:
+            out.append(f"No {sd} quotes available.")
+            continue
+        best = max(opts, key=lambda o: o["score"])
+        best["best"] = True
+        if s["vix"]:
+            gap = best["iv"] - s["vix"]
+            ivn = ("IV is close to VIX: fairly priced" if abs(gap) < 1 else
+                   f"IV {gap:+.1f} vs VIX: {'expensive - premium can shrink even if NIFTY moves your way' if gap > 0 else 'cheap vs VIX'}")
+        else:
+            ivn = ""
+        out.append(_card(best, s["spot"], s["days"]) + ("\n" + ivn if ivn else ""))
+        if side:
+            out.append(f"{sd} strikes (* = best):\n" + "\n".join(_rows(opts)))
+    if not side:
+        out.append("Send /ce or /pe (or 'good ce' / 'good pe') for the full strike list of one side.")
+    out.append("Best = delta near 0.60, tight spread, low decay, real volume. Information only - not advice, no order is placed.")
+    return "\n\n".join(out)

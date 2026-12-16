@@ -24,7 +24,7 @@ os.chdir(HERE)
 # fingerprints of the latest files (07 Dec 2026), line endings ignored
 LATEST = {
     "backtest.py": "b1041c8bca02c434",
-    "bot.py": "a034353732943064",
+    "bot.py": "7399c280ae251442",
     "config.example.json": "a5094a7d36282640",
     "diag.py": "1f7b913c3800fcdf",
     "install_autostart.bat": "d98028ffad3d5ff8",
@@ -32,6 +32,7 @@ LATEST = {
     "remove_autostart.bat": "cbbaa36fb22ddd77",
     "requirements.txt": "0c54d85964f7f3e4",
     "restart_bot.bat": "7101937436056ffe",
+    "greeks.py": "1da1f507cbf437f5",
     "review.py": "0078ac73bf08b283",
     "start_bot.bat": "f8bd9c885b3ee391",
     "stop_bot.bat": "e465eb6d9eb23617",

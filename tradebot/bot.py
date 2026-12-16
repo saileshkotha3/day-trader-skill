@@ -27,6 +27,8 @@ Telegram commands (only from chat ids listed in config.json):
   /whatsapptest     send a test WhatsApp message (setup: top of notify.py)
   /m17              M17 paper book (NIFTY options, live): minute-17 rule, improved version, 10 lots; /m17 on | off | reset
   /m17test [days]   NIFTY 30-min minute-17 options backtest: current (+5%/-3%) vs improved (trailing stop, move >= 10 pts); no trade before 10:15, on expiry day or when VIX is 16-18; default 365 days
+  /greeks           live NIFTY option Greeks (next-week expiry): best CE and best PE to buy now - delta, gamma, theta, vega, IV, spread, cost per lot
+  /ce  /pe          best CE (or PE) in detail + ITM3..OTM2 strike list with Greeks (also: type 'good ce' / 'good pe')
   /t88              T88 paper book: forward test of your 88% trades (4-rule signal + 09:20-12:00 + no same-day expiry), live prices, exits A +3/-6 3 min, B +5/-6 5 min, C = 30-second candle entry; /t88 on | off | reset | c on | c off
   /itm              ITM-2 vs ATM side by side on the Put/Call-day paper trades: win rate, avg pts and Rs, capital, return; /itm on | off | reset | steps 2 | scale 1.2
   /ipotest          test 'IPO base breakout' on all NSE listings of the last ~5 years (15-30 min)
@@ -97,6 +99,7 @@ import pressure
 import m17paper
 import itm_compare
 import t88paper
+import greeks
 import quick
 import regime
 from backtest import backtest, load_cfg, summarize
@@ -142,7 +145,7 @@ class Telegram:
         ("blockfiles", "Block-deal CSV files loaded (send CSVs to add)"),
         ("today", "Options: PUT or CALL day today"), ("signal", "Options: call, put or no trade now"),
         ("levels", "Options: today's key levels"), ("callday", "Options: choose CALL day"), ("putday", "Options: choose PUT day"),
-        ("notrade", "Options: no trade today"), ("m17", "Options: M17 paper book"), ("t88", "Options: T88 forward test (your 88% trades)"), ("itm", "Options: ITM vs ATM paper comparison"),
+        ("notrade", "Options: no trade today"), ("m17", "Options: M17 paper book"), ("t88", "Options: T88 forward test (your 88% trades)"), ("greeks", "Options: best CE/PE by Greeks now"), ("ce", "Options: best CE + Greeks"), ("pe", "Options: best PE + Greeks"), ("itm", "Options: ITM vs ATM paper comparison"),
         ("pause", "Pause live paper trading"), ("resume", "Resume live paper trading"), ("hours", "Pick trading hours"),
         ("config", "Settings"), ("set", "Change a setting: /set name value"), ("update", "Update the bot from GitHub"),
         ("whatsapptest", "Send a test WhatsApp"), ("token", "Finish login: /token <page address>"),
@@ -700,6 +703,15 @@ def handle(m, cfg, kite, tg, live):
                 os.replace(m17paper.BOOK, m17paper.BOOK + f".{now():%Y%m%d%H%M}.bak")
             msg = "M17 paper book reset (old one kept as a .bak file)."
         tg.send((msg + "\n\n" if msg else "") + m17paper.report(cfg), chat)
+    elif cmd in ("/greeks", "/ce", "/pe"):
+        side = {"/ce": "CE", "/pe": "PE"}.get(cmd) or {"ce": "CE", "call": "CE", "pe": "PE", "put": "PE"}.get((args[0].lower() if args else ""))
+        if not kite.logged_in():
+            tg.send("Kite is not logged in - send /login first, then /greeks again.", chat)
+        else:
+            try:
+                tg.send(greeks.build_text(kite, now(), cfg, side), chat)
+            except Exception as e:
+                tg.send(f"Greeks failed: {e}", chat)
     elif cmd == "/t88":
         sub = (args[0].lower() if args else "")
         msg = ""
@@ -913,7 +925,7 @@ BUTTONS = {"today": "/today", "start": "/resume", "stop": "/pause", "status": "/
            "login": "/login", "levels": "/levels", "signal": "/signal", "backtest": "/backtest",
            "help": "/help", "menu": "/help", "hours": "/hours", "ok": "/ok", "paper": "/status",
            "swing": "/swing", "swingtest": "/swingtest",
-           "blockdeals": "/blockdeals", "blockweek": "/blockweek", "longterm": "/lt", "swingpaper": "/swingpaper", "whatsapptest": "/whatsapptest", "ipotest": "/ipotest", "tips": "/tips", "tipchannels": "/tipchannels", "update": "/update", "bigmove": "/bigmove", "bigtest": "/bigtest", "sectors": "/sectors", "movers": "/movers", "movertest": "/movertest", "pressure": "/pressure", "quick": "/quick", "m17test": "/m17test", "m17": "/m17", "t88": "/t88", "itm": "/itm", "stochrsi": "/stochrsi"}
+           "blockdeals": "/blockdeals", "blockweek": "/blockweek", "longterm": "/lt", "swingpaper": "/swingpaper", "whatsapptest": "/whatsapptest", "ipotest": "/ipotest", "tips": "/tips", "tipchannels": "/tipchannels", "update": "/update", "bigmove": "/bigmove", "bigtest": "/bigtest", "sectors": "/sectors", "movers": "/movers", "movertest": "/movertest", "pressure": "/pressure", "quick": "/quick", "m17test": "/m17test", "m17": "/m17", "t88": "/t88", "greeks": "/greeks", "good ce": "/ce", "good pe": "/pe", "best ce": "/ce", "best pe": "/pe", "good call": "/ce", "good put": "/pe", "ce": "/ce", "pe": "/pe", "good option": "/greeks", "itm": "/itm", "stochrsi": "/stochrsi"}
 ALIASES = {"/tipschannels": "/tipchannels", "/tipchannel_list": "/tipchannels", "/paper": "/status", "/settings": "/config", "/stop": "/pause", "/menu": "/help"}
 
 def run_swing(mode):
