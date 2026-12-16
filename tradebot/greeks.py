@@ -229,3 +229,41 @@ def build_text(kite, now, cfg, side=None):
         out.append("Send /ce or /pe (or 'good ce' / 'good pe') for the full strike list of one side.")
     out.append("Best = delta near 0.60, tight spread, low decay, real volume. Information only - not advice, no order is placed.")
     return "\n\n".join(out)
+
+
+def compact(kite, now, cfg=None):
+    """One short line: index, week (expiry) and the best CE / PE strike. None if the market is not live."""
+    s = scan(kite, now, cfg)
+    if "error" in s:
+        return None
+    best = {sd: max(o, key=lambda x: x["score"]) for sd, o in s["opts"].items() if o}
+    if len(best) < 2 or all(b["spread"] is None for b in best.values()):   # no live bid/ask: closed or holiday
+        return None
+    return f"NIFTY {s['exp']:%d %b} | CE {best['CE']['strike']} | PE {best['PE']['strike']}"
+
+
+class Auto:
+    """Every greeks_every minutes (default 15) from greeks_first to greeks_last on weekdays,
+    send the compact line to Telegram. Setting greeks_auto turns it on/off."""
+    def __init__(self):
+        self.sent = None
+
+    def tick(self, cfg, kite, tg, now):
+        if not cfg.get("greeks_auto", True) or now.weekday() >= 5:
+            return
+        every = int(cfg.get("greeks_every", 15) or 15)
+        first = dt.datetime.strptime(cfg.get("greeks_first", "09:30"), "%H:%M").time()
+        last = dt.datetime.strptime(cfg.get("greeks_last", "15:15"), "%H:%M").time()
+        if not first <= now.time() <= last:
+            return
+        mins = now.hour * 60 + now.minute
+        start = first.hour * 60 + first.minute
+        if (mins - start) % every:
+            return
+        slot = now.strftime("%Y-%m-%d %H:%M")
+        if slot == self.sent:
+            return
+        self.sent = slot                        # one try per slot, even if it fails
+        line = compact(kite, now, cfg)
+        if line:
+            tg.send(line)
