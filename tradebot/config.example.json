@@ -134,6 +134,7 @@
   "fav_last": "13:00",
   "fav_flat": "13:15",
   "fav_vix": "13-15",
+  "fav_hold": 1,
   "t88_c": true,
   "intraday_every": 15,
   "sw_bigmove_paper": true,

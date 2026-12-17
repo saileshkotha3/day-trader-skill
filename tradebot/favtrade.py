@@ -10,14 +10,16 @@ RULE
     volume/OI; next-week expiry on an expiry day).
   * fav_lots (10) lots, bought at the ask (LTP + 0.5 if no ask).
   * Exit as soon as the position is +fav_target (Rs 1000) NET after charges if sold at the bid,
-    or -fav_stop (Rs 4000) net, or at fav_flat (13:15). One position at a time.
+    or -fav_stop (Rs 4000) net, or at the end of the entry minute (fav_hold = 1: bought 10:33 -> sold by
+    10:33:55 at the latest), or at fav_flat (13:15). One position at a time.
   * Charges at the bot's 2026 rates (strategy.charges).
 
 The one-year backtest of this rule (option prices modelled from NIFTY + VIX) LOST money in every month:
 about 29 trades a day, 56-58% reached +1000 first, the -4000 stops took the rest. This book checks it on live
 prices. The 10:30-13:00 + VIX 13-15 version also lost (about -Rs 6.5 to -7.3 lakh a year, 60% reach +1000,
 0 of 9 months positive). At 80%: +1000 target -Rs 4.7-5.3 lakh; a nominal +100 target -Rs 5.7-6.4 lakh
-(69-72% wins but the -4000 stops outweigh the small wins). Results: /favtrade.
+(69-72% wins but the -4000 stops outweigh the small wins). Selling by the end of the entry minute:
+-Rs 4.8-5.3 lakh; the +1000 target is reached within that minute in only 37-38% of trades. Results: /favtrade.
 """
 import datetime as dt
 import json
@@ -31,7 +33,7 @@ BOOK = os.path.join(DATA, "fav_paper.json")
 NIFTY_TOKEN = 256265
 
 DEFAULTS = dict(fav_on=True, fav_lots=10, fav_thr=80, fav_window=5, fav_target=1000, fav_stop=4000,
-                fav_first="10:30", fav_last="13:00", fav_flat="13:15", fav_vix="13-15")
+                fav_first="10:30", fav_last="13:00", fav_flat="13:15", fav_vix="13-15", fav_hold=1)
 
 
 def g(cfg, k):
@@ -134,7 +136,8 @@ class Engine:
         save(B)
         tg.send(f"\U0001f7e2 FAVTRADE (paper) BUY {best['sym']} {qty} @ {entry:.2f}\n"
                 f"Last {g(cfg, 'fav_window')} min: {u}% up / {d}% down ({net:+.0f} pts)\n"
-                f"Target: sell >= {tgt:.2f} (+Rs {g(cfg, 'fav_target')} net) | Stop: sell <= {stp:.2f} (-Rs {g(cfg, 'fav_stop')} net)")
+                f"Target: sell >= {tgt:.2f} (+Rs {g(cfg, 'fav_target')} net) | Stop: sell <= {stp:.2f} (-Rs {g(cfg, 'fav_stop')} net)"
+                + (f" | else sold by {now.replace(second=0) + dt.timedelta(minutes=int(g(cfg, 'fav_hold')), seconds=-5):%H:%M:%S}" if int(g(cfg, 'fav_hold') or 0) else ""))
 
     def _manage(self, cfg, kite, tg, now, B):
         p = B["open"]
@@ -145,8 +148,12 @@ class Engine:
         if sell <= 0:
             return
         net = net_if_sold(p["entry"], sell, p["qty"])
+        t0 = dt.datetime.fromisoformat(p["time"]).replace(second=0, microsecond=0)
+        hold = int(g(cfg, "fav_hold") or 0)
+        deadline = t0 + dt.timedelta(minutes=hold, seconds=-5) if hold else None
         why = ("target" if net >= float(g(cfg, "fav_target")) else
                "stop" if net <= -float(g(cfg, "fav_stop")) else
+               "1-min exit" if deadline and now >= deadline else
                "time" if now.time() >= hhmm(g(cfg, "fav_flat")) else None)
         if not why:
             return
@@ -167,7 +174,7 @@ def report(cfg):
     out = [f"\u2b50 FAVTRADE PAPER BOOK ({'ON' if g(cfg, 'fav_on') else 'OFF'})",
            f"Rule: VIX {g(cfg, 'fav_vix')}; at minute 3 of every 5 min ({g(cfg, 'fav_first')}-{g(cfg, 'fav_last')}), last {g(cfg, 'fav_window')} min "
            f"> {g(cfg, 'fav_thr')}% up -> best CE, > {g(cfg, 'fav_thr')}% down -> best PE; {g(cfg, 'fav_lots')} lots; "
-           f"exit +Rs {g(cfg, 'fav_target')} / -Rs {g(cfg, 'fav_stop')} net, or {g(cfg, 'fav_flat')}."]
+           f"exit +Rs {g(cfg, 'fav_target')} / -Rs {g(cfg, 'fav_stop')} net, or after {g(cfg, 'fav_hold')} min, or {g(cfg, 'fav_flat')}."]
     p = B.get("open")
     if p:
         out.append(f"OPEN {p['sym']} {p['qty']} @ {p['entry']:.2f} ({p['time'][11:19]}), target {p['tgt']:.2f} / stop {p['stp']:.2f}")
@@ -187,5 +194,5 @@ def report(cfg):
                    f"Rs {sum(t['net'] for t in C):+,.0f}")
     else:
         out.append("No closed trades yet.")
-    out.append("/favtrade on | off | reset | lots 10 | target 1000 | stop 4000 | thr 80 | vix 13-15 | vix none. Paper only - no orders.")
+    out.append("/favtrade on | off | reset | lots 10 | target 1000 | stop 4000 | thr 80 | hold 1 | vix 13-15 | vix none. Paper only - no orders.")
     return "\n".join(out)

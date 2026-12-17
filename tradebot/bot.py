@@ -27,7 +27,7 @@ Telegram commands (only from chat ids listed in config.json):
   /whatsapptest     send a test WhatsApp message (setup: top of notify.py)
   /m17              M17 paper book (NIFTY options, live): minute-17 rule, improved version, 10 lots; /m17 on | off | reset
   /m17test [days]   NIFTY 30-min minute-17 options backtest: current (+5%/-3%) vs improved (trailing stop, move >= 10 pts); no trade before 10:15, on expiry day or when VIX is 16-18; default 365 days
-  /favtrade         your 5-min flow rule, PAPER: 10:30-13:00 when VIX is 13-15, at min 3 of every 5 min, last 5 min > 80% up -> best CE, > 80% down -> best PE, 10 lots, exit +Rs 1000 / -Rs 4000 net; /favtrade on | off | reset | lots | target | stop | thr
+  /favtrade         your 5-min flow rule, PAPER: 10:30-13:00 when VIX is 13-15, at min 3 of every 5 min, last 5 min > 80% up -> best CE, > 80% down -> best PE, 10 lots, exit +Rs 1000 / -Rs 4000 net or end of the entry minute; /favtrade on | off | reset | lots | target | stop | thr
   good              (just type it) one line: 'NIFTY 22 Dec | CE 25700 | PE 25750'; 'good ce' / 'good pe' for one side
   /greeks           live NIFTY option Greeks (next-week expiry): best CE and best PE to buy now - delta, gamma, theta, vega, IV, spread, cost per lot
   /greeks auto      every 15 min 09:30-15:15: 'NIFTY 22 Dec | CE 25850 | PE 26100' only; /greeks auto on | off | 15
@@ -710,7 +710,7 @@ def handle(m, cfg, kite, tg, live):
     elif cmd == "/favtrade":
         sub = (args[0].lower() if args else "")
         msg = ""
-        keys = {"lots": "fav_lots", "target": "fav_target", "stop": "fav_stop", "thr": "fav_thr", "window": "fav_window", "vix": "fav_vix"}
+        keys = {"lots": "fav_lots", "target": "fav_target", "stop": "fav_stop", "thr": "fav_thr", "window": "fav_window", "vix": "fav_vix", "hold": "fav_hold"}
         if sub in ("on", "off"):
             msg = set_config(cfg, ["fav_on", "true" if sub == "on" else "false"])
         elif sub in keys and args[1:2]:
