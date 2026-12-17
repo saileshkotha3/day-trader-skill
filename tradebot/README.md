@@ -210,6 +210,8 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   and OI from Kite, works out IV from the price (Black-Scholes) and then delta, gamma, theta and vega.
   "Best" = delta near 0.60, tight bid-ask spread, low theta as % of premium, real volume/OI.
   - Type `good` (or `good ce` / `good pe`): one short line only, e.g. `NIFTY 22 Dec | CE 25700 | PE 25750`.
+    Below it: `Last 15 min: 68% up / 32% down (+12 pts)` and the same for 5 min = share of the points NIFTY
+    travelled (1-min closes) that were up vs down, plus the net move. The 15-min alert shows the same.
   - `/greeks`: best CE and best PE detail cards.
   - **Every 15 minutes, 09:30-15:15** (on by default): one line only, e.g. `NIFTY 22 Dec | CE 25850 | PE 26100`.
     `/greeks auto on | off | 15` (or type `alerts on` / `alerts off`). Not sent when there are no live quotes (holiday). `/ce` or `/pe`: one side in detail

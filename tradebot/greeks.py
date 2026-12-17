@@ -244,7 +244,46 @@ def compact(kite, now, cfg=None, side=None, manual=False):
     line = f"NIFTY {s['exp']:%d %b} | " + " | ".join(parts)
     if manual and (not dt.time(9, 15) <= now.time() <= dt.time(15, 30) or now.weekday() >= 5):
         line += " (market closed)"
-    return line
+    flow = direction_lines(kite, now)
+    return line + ("\n" + flow if flow else "")
+
+
+def direction_split(closes, first_open=None):
+    """Share of the points NIFTY travelled that were up vs down, from 1-minute closes.
+    Returns (up %, down %, net points)."""
+    prev = first_open if first_open is not None else (closes[0] if closes else 0)
+    up = down = 0.0
+    for c in closes:
+        d = c - prev
+        if d > 0:
+            up += d
+        else:
+            down -= d
+        prev = c
+    tot = up + down
+    if tot <= 0:
+        return 50, 50, 0.0
+    u = int(round(up / tot * 100))
+    return u, 100 - u, (closes[-1] - (first_open if first_open is not None else closes[0])) if closes else 0.0
+
+
+def direction_lines(kite, now):
+    """'Last 15 min: 68% up / 32% down (+12 pts)' and the same for 5 min, from NIFTY 1-min candles."""
+    try:
+        from kite_io import NIFTY_TOKEN
+        c = kite.candles(NIFTY_TOKEN, now - dt.timedelta(minutes=40), now)
+        c = c[c.index.date == now.date()] if len(c) else c
+        if len(c) < 2:
+            return ""
+        out = []
+        for n in (15, 5):
+            w = c.iloc[-n:]
+            before = c.iloc[-n - 1]["close"] if len(c) > n else w.iloc[0]["open"]
+            u, d, net = direction_split(list(w["close"]), before)
+            out.append(f"Last {n} min: {u}% up / {d}% down ({net:+.0f} pts)")
+        return "\n".join(out)
+    except Exception:
+        return ""
 
 
 class Auto:
