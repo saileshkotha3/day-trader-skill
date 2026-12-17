@@ -27,6 +27,19 @@
     25815.25,
     26050.2
    ]
+  },
+  "2026-12-17": {
+   "symbol": "NIFTY26D2225600CE",
+   "side": "CE",
+   "entry_minute": "10:49",
+   "entry": 181.75,
+   "exit_minute": "15:00",
+   "exit": 172.6,
+   "reason": "15:00 exit",
+   "nifty_points": 7.5,
+   "gross": -594.75,
+   "charges": 68.32,
+   "net": -663.07
   }
  }
 }
