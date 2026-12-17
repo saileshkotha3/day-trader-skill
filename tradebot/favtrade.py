@@ -1,7 +1,8 @@
 """favtrade: the user's 5-minute flow rule, as a PAPER book on live Kite prices (never places an order).
 
 RULE
-  * At minute 3 of every 5-minute block (09:18, 09:23, 09:28 ... up to fav_last) look at the last
+  * Only from fav_first to fav_last (10:30-13:00) and only when India VIX is inside fav_vix (13-15; "none" = any).
+  * At minute 3 of every 5-minute block (10:33, 10:38 ... 12:58) look at the last
     fav_window (5) completed 1-minute NIFTY candles: the share of the points NIFTY travelled that were up vs down
     (same numbers as the "Last 5 min: 80% up / 20% down" line of 'good').
   * Up share > fav_thr (75%) -> buy the best CE; down share > fav_thr -> buy the best PE.
@@ -9,12 +10,13 @@ RULE
     volume/OI; next-week expiry on an expiry day).
   * fav_lots (10) lots, bought at the ask (LTP + 0.5 if no ask).
   * Exit as soon as the position is +fav_target (Rs 1000) NET after charges if sold at the bid,
-    or -fav_stop (Rs 4000) net, or at fav_flat (15:15). One position at a time.
+    or -fav_stop (Rs 4000) net, or at fav_flat (13:15). One position at a time.
   * Charges at the bot's 2026 rates (strategy.charges).
 
 The one-year backtest of this rule (option prices modelled from NIFTY + VIX) LOST money in every month:
 about 29 trades a day, 56-58% reached +1000 first, the -4000 stops took the rest. This book checks it on live
-prices. Results: /favtrade.
+prices. The 10:30-13:00 + VIX 13-15 version also lost (about -Rs 6.5 to -7.3 lakh a year, 60% reach +1000,
+0 of 9 months positive). Results: /favtrade.
 """
 import datetime as dt
 import json
@@ -28,7 +30,7 @@ BOOK = os.path.join(DATA, "fav_paper.json")
 NIFTY_TOKEN = 256265
 
 DEFAULTS = dict(fav_on=True, fav_lots=10, fav_thr=75, fav_window=5, fav_target=1000, fav_stop=4000,
-                fav_first="09:18", fav_last="15:13", fav_flat="15:15")
+                fav_first="10:30", fav_last="13:00", fav_flat="13:15", fav_vix="13-15")
 
 
 def g(cfg, k):
@@ -98,6 +100,12 @@ class Engine:
         if slot == self.checked:
             return
         self.checked = slot
+        vr = str(g(cfg, "fav_vix")).strip().lower()
+        if vr not in ("none", "off", ""):
+            lo, hi = (float(x) for x in vr.split("-"))
+            vix = (kite.kc.ltp(["NSE:INDIA VIX"]).get("NSE:INDIA VIX") or {}).get("last_price")
+            if not vix or not lo <= vix <= hi:
+                return
         f = flow(kite, now, int(g(cfg, "fav_window")))
         if not f:
             return
@@ -156,7 +164,7 @@ class Engine:
 def report(cfg):
     B = load()
     out = [f"\u2b50 FAVTRADE PAPER BOOK ({'ON' if g(cfg, 'fav_on') else 'OFF'})",
-           f"Rule: at minute 3 of every 5 min ({g(cfg, 'fav_first')}-{g(cfg, 'fav_last')}), last {g(cfg, 'fav_window')} min "
+           f"Rule: VIX {g(cfg, 'fav_vix')}; at minute 3 of every 5 min ({g(cfg, 'fav_first')}-{g(cfg, 'fav_last')}), last {g(cfg, 'fav_window')} min "
            f"> {g(cfg, 'fav_thr')}% up -> best CE, > {g(cfg, 'fav_thr')}% down -> best PE; {g(cfg, 'fav_lots')} lots; "
            f"exit +Rs {g(cfg, 'fav_target')} / -Rs {g(cfg, 'fav_stop')} net, or {g(cfg, 'fav_flat')}."]
     p = B.get("open")
@@ -178,5 +186,5 @@ def report(cfg):
                    f"Rs {sum(t['net'] for t in C):+,.0f}")
     else:
         out.append("No closed trades yet.")
-    out.append("/favtrade on | off | reset | lots 10 | target 1000 | stop 4000 | thr 75. Paper only - no orders.")
+    out.append("/favtrade on | off | reset | lots 10 | target 1000 | stop 4000 | thr 75 | vix 13-15 | vix none. Paper only - no orders.")
     return "\n".join(out)
