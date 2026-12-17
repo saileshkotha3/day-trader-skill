@@ -149,7 +149,7 @@ class Telegram:
         ("blockfiles", "Block-deal CSV files loaded (send CSVs to add)"),
         ("today", "Options: PUT or CALL day today"), ("signal", "Options: call, put or no trade now"),
         ("levels", "Options: today's key levels"), ("callday", "Options: choose CALL day"), ("putday", "Options: choose PUT day"),
-        ("notrade", "Options: no trade today"), ("m17", "Options: M17 paper book"), ("t88", "Options: T88 forward test (your 88% trades)"), ("greeks", "Options: best CE/PE by Greeks now"), ("favtrade", "Options: favtrade paper book (5-min flow > 75%)"), ("ce", "Options: best CE + Greeks"), ("pe", "Options: best PE + Greeks"), ("itm", "Options: ITM vs ATM paper comparison"),
+        ("notrade", "Options: no trade today"), ("m17", "Options: M17 paper book"), ("t88", "Options: T88 forward test (your 88% trades)"), ("greeks", "Options: best CE/PE by Greeks now"), ("favtrade", "Options: favtrade paper book (5-min flow > 80%)"), ("ce", "Options: best CE + Greeks"), ("pe", "Options: best PE + Greeks"), ("itm", "Options: ITM vs ATM paper comparison"),
         ("pause", "Pause live paper trading"), ("resume", "Resume live paper trading"), ("hours", "Pick trading hours"),
         ("config", "Settings"), ("set", "Change a setting: /set name value"), ("update", "Update the bot from GitHub"),
         ("whatsapptest", "Send a test WhatsApp"), ("token", "Finish login: /token <page address>"),
