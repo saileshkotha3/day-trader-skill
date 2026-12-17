@@ -205,6 +205,12 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
     bot builds these candles from the NIFTY price it reads every 2-3 seconds; C can only be forward tested.
     Book: `data/t88_paper.json`, signal log `data/t88_signals.csv`.
   - `/t88 on | off | reset | c on | c off | lots 10 | target 3 | stop 6 | hold 3 | target2 5 | hold2 5 | align 5 | move 10`
+- **/favtrade** (`favtrade.py`): **your 5-minute flow rule as a PAPER book** on live prices (never places an order).
+  At minute 3 of every 5 minutes (09:18-15:13) it looks at the last 5 completed 1-min NIFTY candles; if more than
+  75% of the points travelled were up it buys the best CE ('good' strike), more than 75% down the best PE.
+  10 lots at the ask; exit at +Rs 1000 net after charges (sold at the bid), -Rs 4000 net, or 15:15; one position at
+  a time. Telegram message on every buy and sell. One-year backtest (modelled prices): lost in every month
+  (~29 trades/day, 56-58% reach +1000 first). `/favtrade on | off | reset | lots 10 | target 1000 | stop 4000 | thr 75`.
 - **/greeks, /ce, /pe** (`greeks.py`): **live NIFTY option Greeks and the best strike to buy now**. Uses next week's
   expiry on an expiry day (never the expiring contract). For ATM +-6 strikes it reads live LTP, best bid/ask, volume
   and OI from Kite, works out IV from the price (Black-Scholes) and then delta, gamma, theta and vega.

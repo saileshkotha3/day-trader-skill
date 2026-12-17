@@ -27,6 +27,7 @@ Telegram commands (only from chat ids listed in config.json):
   /whatsapptest     send a test WhatsApp message (setup: top of notify.py)
   /m17              M17 paper book (NIFTY options, live): minute-17 rule, improved version, 10 lots; /m17 on | off | reset
   /m17test [days]   NIFTY 30-min minute-17 options backtest: current (+5%/-3%) vs improved (trailing stop, move >= 10 pts); no trade before 10:15, on expiry day or when VIX is 16-18; default 365 days
+  /favtrade         your 5-min flow rule, PAPER: at min 3 of every 5 min, last 5 min > 75% up -> best CE, > 75% down -> best PE, 10 lots, exit +Rs 1000 / -Rs 4000 net; /favtrade on | off | reset | lots | target | stop | thr
   good              (just type it) one line: 'NIFTY 22 Dec | CE 25700 | PE 25750'; 'good ce' / 'good pe' for one side
   /greeks           live NIFTY option Greeks (next-week expiry): best CE and best PE to buy now - delta, gamma, theta, vega, IV, spread, cost per lot
   /greeks auto      every 15 min 09:30-15:15: 'NIFTY 22 Dec | CE 25850 | PE 26100' only; /greeks auto on | off | 15
@@ -102,6 +103,7 @@ import m17paper
 import itm_compare
 import t88paper
 import greeks
+import favtrade
 import quick
 import regime
 from backtest import backtest, load_cfg, summarize
@@ -147,7 +149,7 @@ class Telegram:
         ("blockfiles", "Block-deal CSV files loaded (send CSVs to add)"),
         ("today", "Options: PUT or CALL day today"), ("signal", "Options: call, put or no trade now"),
         ("levels", "Options: today's key levels"), ("callday", "Options: choose CALL day"), ("putday", "Options: choose PUT day"),
-        ("notrade", "Options: no trade today"), ("m17", "Options: M17 paper book"), ("t88", "Options: T88 forward test (your 88% trades)"), ("greeks", "Options: best CE/PE by Greeks now"), ("ce", "Options: best CE + Greeks"), ("pe", "Options: best PE + Greeks"), ("itm", "Options: ITM vs ATM paper comparison"),
+        ("notrade", "Options: no trade today"), ("m17", "Options: M17 paper book"), ("t88", "Options: T88 forward test (your 88% trades)"), ("greeks", "Options: best CE/PE by Greeks now"), ("favtrade", "Options: favtrade paper book (5-min flow > 75%)"), ("ce", "Options: best CE + Greeks"), ("pe", "Options: best PE + Greeks"), ("itm", "Options: ITM vs ATM paper comparison"),
         ("pause", "Pause live paper trading"), ("resume", "Resume live paper trading"), ("hours", "Pick trading hours"),
         ("config", "Settings"), ("set", "Change a setting: /set name value"), ("update", "Update the bot from GitHub"),
         ("whatsapptest", "Send a test WhatsApp"), ("token", "Finish login: /token <page address>"),
@@ -705,6 +707,19 @@ def handle(m, cfg, kite, tg, live):
                 os.replace(m17paper.BOOK, m17paper.BOOK + f".{now():%Y%m%d%H%M}.bak")
             msg = "M17 paper book reset (old one kept as a .bak file)."
         tg.send((msg + "\n\n" if msg else "") + m17paper.report(cfg), chat)
+    elif cmd == "/favtrade":
+        sub = (args[0].lower() if args else "")
+        msg = ""
+        keys = {"lots": "fav_lots", "target": "fav_target", "stop": "fav_stop", "thr": "fav_thr", "window": "fav_window"}
+        if sub in ("on", "off"):
+            msg = set_config(cfg, ["fav_on", "true" if sub == "on" else "false"])
+        elif sub in keys and args[1:2]:
+            msg = set_config(cfg, [keys[sub], args[1]])
+        elif sub == "reset":
+            if os.path.exists(favtrade.BOOK):
+                os.replace(favtrade.BOOK, favtrade.BOOK + f".{now():%Y%m%d%H%M}.bak")
+            msg = "favtrade paper book reset (old one kept as a .bak file)."
+        tg.send((msg + "\n\n" if msg else "") + favtrade.report(cfg), chat)
     elif cmd == "/good":
         side = {"ce": "CE", "call": "CE", "pe": "PE", "put": "PE"}.get((args[0].lower() if args else ""))
         if not kite.logged_in():
@@ -947,7 +962,7 @@ BUTTONS = {"today": "/today", "start": "/resume", "stop": "/pause", "status": "/
            "login": "/login", "levels": "/levels", "signal": "/signal", "backtest": "/backtest",
            "help": "/help", "menu": "/help", "hours": "/hours", "ok": "/ok", "paper": "/status",
            "swing": "/swing", "swingtest": "/swingtest",
-           "blockdeals": "/blockdeals", "blockweek": "/blockweek", "longterm": "/lt", "swingpaper": "/swingpaper", "whatsapptest": "/whatsapptest", "ipotest": "/ipotest", "tips": "/tips", "tipchannels": "/tipchannels", "update": "/update", "bigmove": "/bigmove", "bigtest": "/bigtest", "sectors": "/sectors", "movers": "/movers", "movertest": "/movertest", "pressure": "/pressure", "quick": "/quick", "m17test": "/m17test", "m17": "/m17", "t88": "/t88", "greeks": "/greeks", "good ce": "/good ce", "good pe": "/good pe", "best ce": "/ce", "best pe": "/pe", "good call": "/good ce", "good put": "/good pe", "ce": "/ce", "pe": "/pe", "good option": "/good", "good": "/good", "alerts on": "/greeks auto on", "alerts off": "/greeks auto off", "good options": "/good", "greek": "/greeks", "itm": "/itm", "stochrsi": "/stochrsi"}
+           "blockdeals": "/blockdeals", "blockweek": "/blockweek", "longterm": "/lt", "swingpaper": "/swingpaper", "whatsapptest": "/whatsapptest", "ipotest": "/ipotest", "tips": "/tips", "tipchannels": "/tipchannels", "update": "/update", "bigmove": "/bigmove", "bigtest": "/bigtest", "sectors": "/sectors", "movers": "/movers", "movertest": "/movertest", "pressure": "/pressure", "quick": "/quick", "m17test": "/m17test", "m17": "/m17", "t88": "/t88", "favtrade": "/favtrade", "fav trade": "/favtrade", "greeks": "/greeks", "good ce": "/good ce", "good pe": "/good pe", "best ce": "/ce", "best pe": "/pe", "good call": "/good ce", "good put": "/good pe", "ce": "/ce", "pe": "/pe", "good option": "/good", "good": "/good", "alerts on": "/greeks auto on", "alerts off": "/greeks auto off", "good options": "/good", "greek": "/greeks", "itm": "/itm", "stochrsi": "/stochrsi"}
 ALIASES = {"/tipschannels": "/tipchannels", "/tipchannel_list": "/tipchannels", "/paper": "/status", "/settings": "/config", "/stop": "/pause", "/menu": "/help"}
 
 def run_swing(mode):
@@ -1062,6 +1077,7 @@ QUICK = quick.Engine()
 M17 = m17paper.Engine()
 T88 = t88paper.Engine()
 GREEKS_AUTO = greeks.Auto()
+FAV = favtrade.Engine()
 
 
 def intraday_auto(cfg, kite, state):
@@ -1156,7 +1172,7 @@ def set_config(cfg, args):
             new = float(raw)
         else:
             new = raw
-            if key in ("first_entry", "last_entry", "flat_by", "sw_scan_time", "sw_deals_time", "lt_time", "m17_first", "t88_first", "t88_last", "t88_flat", "greeks_first", "greeks_last"):
+            if key in ("first_entry", "last_entry", "flat_by", "sw_scan_time", "sw_deals_time", "lt_time", "m17_first", "t88_first", "t88_last", "t88_flat", "greeks_first", "greeks_last", "fav_first", "fav_last", "fav_flat"):
                 S.hhmm(new)  # raises if not HH:MM
             if key == "lt_day" and new[:3].title() not in DAYS:
                 raise ValueError("use Mon, Tue, Wed, Thu or Fri")
@@ -1421,6 +1437,10 @@ def main():
             except Exception as e:  # never let the T88 paper book stop the other books
                 traceback.print_exc()
                 print("t88 tick failed:", e)
+            try:
+                FAV.tick(cfg, kite, tg, now())
+            except Exception as e:  # never let the favtrade paper book stop the bot
+                print("favtrade tick failed:", e)
             try:
                 GREEKS_AUTO.tick(cfg, kite, tg, now())
             except Exception as e:  # never let the 15-min option alert stop the bot
