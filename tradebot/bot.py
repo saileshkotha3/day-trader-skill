@@ -30,7 +30,7 @@ Telegram commands (only from chat ids listed in config.json):
   /favtrade         your 5-min flow rule, PAPER: 10:30-13:00 when VIX is 13-15, at min 3 of every 5 min, last 5 min > 80% up -> best CE, > 80% down -> best PE, 10 lots, exit +Rs 1000 / -Rs 4000 net or end of the entry minute; /favtrade on | off | reset | lots | target | stop | thr
   good              (just type it) one line: 'NIFTY 22 Dec | CE 25700 | PE 25750'; 'good ce' / 'good pe' for one side
   /greeks           live NIFTY option Greeks (next-week expiry): best CE and best PE to buy now - delta, gamma, theta, vega, IV, spread, cost per lot
-  /greeks auto      'good' line at minutes 2 and 3 of every 5 min (09:32, 09:33, 09:37 ...) 09:30-15:15; /greeks auto on | off | at 2,3 | 15
+  /greeks auto      'good' line at minutes 1, 2 and 3 of every 5 min (09:31, 09:32, 09:33, 09:36 ...) 09:30-15:40 (F&O closes 15:45); /greeks auto on | off | at 1,2,3 | 15
   /ce  /pe          best CE (or PE) in detail + ITM3..OTM2 strike list with Greeks (details; type 'good' for the short line)
   /t88              T88 paper book: forward test of your 88% trades (4-rule signal + 09:20-12:00 + no same-day expiry), live prices, exits A +3/-6 3 min, B +5/-6 5 min, C = 30-second candle entry; /t88 on | off | reset | c on | c off
   /itm              ITM-2 vs ATM side by side on the Put/Call-day paper trades: win rate, avg pts and Rs, capital, return; /itm on | off | reset | steps 2 | scale 1.2
@@ -740,9 +740,9 @@ def handle(m, cfg, kite, tg, live):
             else:
                 msg = ""
             tg.send((msg + "\n" if msg else "") + f"Good-option alert: {'ON' if cfg.get('greeks_auto', True) else 'OFF'}, "
-                    + (f"at minutes {cfg.get('greeks_at', '2,3')} of every 5 min"
-                       if str(cfg.get('greeks_at', '2,3')).lower() not in ('', 'none', 'off') else f"every {cfg.get('greeks_every', 5)} min")
-                    + f", {cfg.get('greeks_first', '09:30')}-{cfg.get('greeks_last', '15:15')}. "
+                    + (f"at minutes {cfg.get('greeks_at', '1,2,3')} of every 5 min"
+                       if str(cfg.get('greeks_at', '1,2,3')).lower() not in ('', 'none', 'off') else f"every {cfg.get('greeks_every', 5)} min")
+                    + f", {cfg.get('greeks_first', '09:30')}-{cfg.get('greeks_last', '15:40')}. "
                     "/greeks auto on | off | at 2,3 | 15 (= every 15 min)", chat)
             return
         side = {"/ce": "CE", "/pe": "PE"}.get(cmd) or {"ce": "CE", "call": "CE", "pe": "PE", "put": "PE"}.get((args[0].lower() if args else ""))
@@ -1176,7 +1176,7 @@ def set_config(cfg, args):
             new = float(raw)
         else:
             new = raw
-            if key in ("first_entry", "last_entry", "flat_by", "sw_scan_time", "sw_deals_time", "lt_time", "m17_first", "t88_first", "t88_last", "t88_flat", "greeks_first", "greeks_last", "fav_first", "fav_last", "fav_flat"):
+            if key in ("first_entry", "last_entry", "flat_by", "sw_scan_time", "sw_deals_time", "lt_time", "m17_first", "t88_first", "t88_last", "t88_flat", "greeks_first", "greeks_last", "fo_close", "fav_first", "fav_last", "fav_flat"):
                 S.hhmm(new)  # raises if not HH:MM
             if key == "lt_day" and new[:3].title() not in DAYS:
                 raise ValueError("use Mon, Tue, Wed, Thu or Fri")

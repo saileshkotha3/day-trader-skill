@@ -17,6 +17,14 @@ WING = 6             # strikes each side of ATM that are scanned
 DELTA_GOAL = 0.60
 
 
+
+def fo_close(cfg=None):
+    """F&O closing time (default 15:45; cash market closes 15:30). Setting: fo_close."""
+    try:
+        return dt.datetime.strptime(str((cfg or {}).get("fo_close", "15:45")), "%H:%M").time()
+    except ValueError:
+        return dt.time(15, 45)
+
 def _ncdf(x):
     return 0.5 * (1 + math.erf(x / math.sqrt(2)))
 
@@ -111,7 +119,7 @@ def scan(kite, now, cfg=None):
         return {"error": f"No strikes found near {atm} for {exp}."}
     syms = {"NFO:" + r["tradingsymbol"]: r for _, r in rows.iterrows()}
     quotes = kite.kc.quote(list(syms))
-    exp_dt = dt.datetime.combine(exp, dt.time(15, 30))
+    exp_dt = dt.datetime.combine(exp, fo_close(cfg))
     t = max((exp_dt - now).total_seconds(), 60) / (365 * 86400)
     opts = {"CE": [], "PE": []}
     for key, r in syms.items():
@@ -203,7 +211,7 @@ def build_text(kite, now, cfg, side=None):
     head = [f"\U0001f9ee NIFTY Greeks {now:%d %b %H:%M}",
             f"NIFTY {s['spot']:,.2f} | VIX {s['vix']:.2f}" if s["vix"] else f"NIFTY {s['spot']:,.2f}",
             f"Expiry {s['exp']:%d %b} ({s['days']:.1f} days left; the expiring contract is never used)"]
-    if not dt.time(9, 15) <= now.time() <= dt.time(15, 30) or now.weekday() >= 5:
+    if not dt.time(9, 15) <= now.time() <= fo_close(cfg) or now.weekday() >= 5:
         head.append("Market closed: prices are the last traded ones.")
     sig = _signal_line(kite, now, cfg)
     if sig:
@@ -242,7 +250,7 @@ def compact(kite, now, cfg=None, side=None, manual=False):
         return None
     parts = [f"{sd} {best[sd]['strike']}" for sd in (side and [side] or ["CE", "PE"]) if sd in best]
     line = f"NIFTY {s['exp']:%d %b} | " + " | ".join(parts)
-    if manual and (not dt.time(9, 15) <= now.time() <= dt.time(15, 30) or now.weekday() >= 5):
+    if manual and (not dt.time(9, 15) <= now.time() <= fo_close(cfg) or now.weekday() >= 5):
         line += " (market closed)"
     flow = direction_lines(kite, now)
     return line + ("\n" + flow if flow else "")
@@ -298,10 +306,10 @@ class Auto:
             return
         every = int(cfg.get("greeks_every", 15) or 15)
         first = dt.datetime.strptime(cfg.get("greeks_first", "09:30"), "%H:%M").time()
-        last = dt.datetime.strptime(cfg.get("greeks_last", "15:15"), "%H:%M").time()
+        last = dt.datetime.strptime(cfg.get("greeks_last", "15:40"), "%H:%M").time()
         if not first <= now.time() <= last:
             return
-        offs = str(cfg.get("greeks_at", "2,3")).strip().lower()
+        offs = str(cfg.get("greeks_at", "1,2,3")).strip().lower()
         if offs not in ("", "none", "off"):          # minutes inside each block, e.g. 2,3 -> 09:32, 09:33, 09:37, 09:38 ...
             if now.minute % 5 not in {int(x) for x in offs.split(",") if x.strip()}:
                 return
