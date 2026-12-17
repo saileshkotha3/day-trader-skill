@@ -30,7 +30,7 @@ Telegram commands (only from chat ids listed in config.json):
   /favtrade         your 5-min flow rule, PAPER: 10:30-13:00 when VIX is 13-15, at min 3 of every 5 min, last 5 min > 80% up -> best CE, > 80% down -> best PE, 10 lots, exit +Rs 1000 / -Rs 4000 net or end of the entry minute; /favtrade on | off | reset | lots | target | stop | thr
   good              (just type it) one line: 'NIFTY 22 Dec | CE 25700 | PE 25750'; 'good ce' / 'good pe' for one side
   /greeks           live NIFTY option Greeks (next-week expiry): best CE and best PE to buy now - delta, gamma, theta, vega, IV, spread, cost per lot
-  /greeks auto      every 15 min 09:30-15:15: 'NIFTY 22 Dec | CE 25850 | PE 26100' only; /greeks auto on | off | 15
+  /greeks auto      'good' line at minutes 2 and 3 of every 5 min (09:32, 09:33, 09:37 ...) 09:30-15:15; /greeks auto on | off | at 2,3 | 15
   /ce  /pe          best CE (or PE) in detail + ITM3..OTM2 strike list with Greeks (details; type 'good' for the short line)
   /t88              T88 paper book: forward test of your 88% trades (4-rule signal + 09:20-12:00 + no same-day expiry), live prices, exits A +3/-6 3 min, B +5/-6 5 min, C = 30-second candle entry; /t88 on | off | reset | c on | c off
   /itm              ITM-2 vs ATM side by side on the Put/Call-day paper trades: win rate, avg pts and Rs, capital, return; /itm on | off | reset | steps 2 | scale 1.2
@@ -734,12 +734,16 @@ def handle(m, cfg, kite, tg, live):
             if args[1:2] and args[1].lower() in ("on", "off"):
                 msg = set_config(cfg, ["greeks_auto", "true" if args[1].lower() == "on" else "false"])
             elif args[1:2] and args[1].isdigit():
-                msg = set_config(cfg, ["greeks_every", args[1]])
+                msg = set_config(cfg, ["greeks_every", args[1]]) + "\n" + set_config(cfg, ["greeks_at", "none"])
+            elif args[1:2] and args[1].lower() == "at" and args[2:3]:
+                msg = set_config(cfg, ["greeks_at", args[2]])
             else:
                 msg = ""
-            tg.send((msg + "\n" if msg else "") + f"Good-option alert: {'ON' if cfg.get('greeks_auto', True) else 'OFF'}, every "
-                    f"{cfg.get('greeks_every', 15)} min, {cfg.get('greeks_first', '09:30')}-{cfg.get('greeks_last', '15:15')} "
-                    "(index | week | CE strike | PE strike). /greeks auto on | off | 15", chat)
+            tg.send((msg + "\n" if msg else "") + f"Good-option alert: {'ON' if cfg.get('greeks_auto', True) else 'OFF'}, "
+                    + (f"at minutes {cfg.get('greeks_at', '2,3')} of every 5 min"
+                       if str(cfg.get('greeks_at', '2,3')).lower() not in ('', 'none', 'off') else f"every {cfg.get('greeks_every', 5)} min")
+                    + f", {cfg.get('greeks_first', '09:30')}-{cfg.get('greeks_last', '15:15')}. "
+                    "/greeks auto on | off | at 2,3 | 15 (= every 15 min)", chat)
             return
         side = {"/ce": "CE", "/pe": "PE"}.get(cmd) or {"ce": "CE", "call": "CE", "pe": "PE", "put": "PE"}.get((args[0].lower() if args else ""))
         if not kite.logged_in():
@@ -1180,6 +1184,9 @@ def set_config(cfg, args):
                 new = new[:3].title()
             if key in ("pp_mode", "qp_mode") and new not in ("cnc", "intraday") + (("nextday",) if key == "qp_mode" else ()):
                 raise ValueError("use cnc or intraday")
+            if key == "greeks_at" and new.lower() not in ("none", "off"):
+                if not all(x.strip().isdigit() and 0 <= int(x) <= 4 for x in new.split(",")):
+                    raise ValueError("use minutes 0-4 like 2,3 (or none)")
             if key == "fav_vix" and new.lower() not in ("none", "off"):
                 lo, hi = (float(x) for x in new.split("-"))  # raises if not like 13-15
             if key == "m17_vix_skip" and new.lower() not in ("none", "off"):

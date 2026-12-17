@@ -220,8 +220,8 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
     Below it: `Last 15 min: 68% up / 32% down (+12 pts)` and the same for 5 min = share of the points NIFTY
     travelled (1-min closes) that were up vs down, plus the net move. The 15-min alert shows the same.
   - `/greeks`: best CE and best PE detail cards.
-  - **Every 15 minutes, 09:30-15:15** (on by default): one line only, e.g. `NIFTY 22 Dec | CE 25850 | PE 26100`.
-    `/greeks auto on | off | 15` (or type `alerts on` / `alerts off`). Not sent when there are no live quotes (holiday). `/ce` or `/pe`: one side in detail
+  - **At minutes 2 and 3 of every 5 minutes, 09:30-15:15** (09:32, 09:33, 09:37, 09:38 ...; on by default): the 'good' line.
+    `/greeks auto at 2,3` (any minutes 0-4), `/greeks auto 15` = once every 15 min instead, `/greeks auto on | off` (or type `alerts on` / `alerts off`). Not sent when there are no live quotes (holiday). `/ce` or `/pe`: one side in detail
     plus the ITM3..OTM2 strike list with Greeks.
   - Each card: LTP, bid/ask/spread, delta (option pts for a 10-pt NIFTY move), gamma, theta per day and per hour,
     vega, IV vs VIX, volume/OI, cost of 1 and 10 lots, -6 stop / +5 target in Rs, break-even points after charges,

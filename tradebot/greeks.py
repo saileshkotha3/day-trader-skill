@@ -287,8 +287,9 @@ def direction_lines(kite, now):
 
 
 class Auto:
-    """Every greeks_every minutes (default 15) from greeks_first to greeks_last on weekdays,
-    send the compact line to Telegram. Setting greeks_auto turns it on/off."""
+    """From greeks_first to greeks_last on weekdays, send the compact line to Telegram at minutes greeks_at
+    ("2,3") of every 5-minute block: 09:32, 09:33, 09:37, 09:38 ...
+    greeks_at "none" = once every greeks_every minutes instead. Setting greeks_auto turns it on/off."""
     def __init__(self):
         self.sent = None
 
@@ -300,10 +301,15 @@ class Auto:
         last = dt.datetime.strptime(cfg.get("greeks_last", "15:15"), "%H:%M").time()
         if not first <= now.time() <= last:
             return
-        mins = now.hour * 60 + now.minute
-        start = first.hour * 60 + first.minute
-        if (mins - start) % every:
-            return
+        offs = str(cfg.get("greeks_at", "2,3")).strip().lower()
+        if offs not in ("", "none", "off"):          # minutes inside each block, e.g. 2,3 -> 09:32, 09:33, 09:37, 09:38 ...
+            if now.minute % 5 not in {int(x) for x in offs.split(",") if x.strip()}:
+                return
+        else:
+            mins = now.hour * 60 + now.minute
+            start = first.hour * 60 + first.minute
+            if (mins - start) % every:
+                return
         slot = now.strftime("%Y-%m-%d %H:%M")
         if slot == self.sent:
             return

@@ -122,6 +122,7 @@
   "t88_flat": "12:15",
   "greeks_auto": true,
   "greeks_every": 15,
+  "greeks_at": "2,3",
   "greeks_first": "09:30",
   "greeks_last": "15:15",
   "fav_on": true,
