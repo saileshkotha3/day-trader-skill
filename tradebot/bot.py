@@ -30,7 +30,7 @@ Telegram commands (only from chat ids listed in config.json):
   /favtrade         your 5-min flow rule, PAPER: 10:30-13:00 when VIX is 13-15, at min 3 of every 5 min, last 5 min > 80% up -> best CE, > 80% down -> best PE, 10 lots, exit +Rs 1000 / -Rs 4000 net or end of the entry minute; /favtrade on | off | reset | lots | target | stop | thr
   good              (just type it) one line: 'NIFTY 22 Dec | CE 25700 | PE 25750'; 'good ce' / 'good pe' for one side
   /greeks           live NIFTY option Greeks (next-week expiry): best CE and best PE to buy now - delta, gamma, theta, vega, IV, spread, cost per lot
-  /greeks auto      'good' line at minutes 1, 2 and 3 of every 5 min (09:31, 09:32, 09:33, 09:36 ...) 09:30-15:40 (F&O closes 15:45); /greeks auto on | off | at 1,2,3 | 15
+  /greeks auto      'good' line at minutes 1, 2 and 3 of every 5 min (09:31, 09:32, 09:33, 09:36 ...) 09:30-15:40 (F&O closes 15:45), with premium + 10-lot amount; /greeks auto on | off | at 1,2,3 | 15; /set greeks_amount off = strikes only
   /ce  /pe          best CE (or PE) in detail + ITM3..OTM2 strike list with Greeks (details; type 'good' for the short line)
   /t88              T88 paper book: forward test of your 88% trades (4-rule signal + 09:20-12:00 + no same-day expiry), live prices, exits A +3/-6 3 min, B +5/-6 5 min, C = 30-second candle entry; /t88 on | off | reset | c on | c off
   /itm              ITM-2 vs ATM side by side on the Put/Call-day paper trades: win rate, avg pts and Rs, capital, return; /itm on | off | reset | steps 2 | scale 1.2

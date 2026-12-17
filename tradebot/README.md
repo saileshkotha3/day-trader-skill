@@ -216,7 +216,8 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
   expiry on an expiry day (never the expiring contract). For ATM +-6 strikes it reads live LTP, best bid/ask, volume
   and OI from Kite, works out IV from the price (Black-Scholes) and then delta, gamma, theta and vega.
   "Best" = delta near 0.60, tight bid-ask spread, low theta as % of premium, real volume/OI.
-  - Type `good` (or `good ce` / `good pe`): one short line only, e.g. `NIFTY 22 Dec | CE 25700 | PE 25750`.
+  - Type `good` (or `good ce` / `good pe`): short line with premium (ask) and the amount for `fav_lots` (10) lots, e.g.
+    `NIFTY 22 Dec | CE 25700 Rs 181.8 | PE 25750 Rs 150.2` / `10 lots: CE Rs 1,18,170 | PE Rs 97,630`. `/set greeks_amount off` = strikes only.
     Below it: `Last 15 min: 68% up / 32% down (+12 pts)` and the same for 5 min = share of the points NIFTY
     travelled (1-min closes) that were up vs down, plus the net move. The 15-min alert shows the same.
   - `/greeks`: best CE and best PE detail cards.

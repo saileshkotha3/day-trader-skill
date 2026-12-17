@@ -18,6 +18,18 @@ DELTA_GOAL = 0.60
 
 
 
+def inr(x):
+    """Indian grouping: 157924 -> 1,57,924."""
+    n = str(int(round(x)))
+    if len(n) <= 3:
+        return n
+    head, tail = n[:-3], n[-3:]
+    parts = []
+    while len(head) > 2:
+        parts.insert(0, head[-2:]); head = head[:-2]
+    return ",".join(([head] if head else []) + parts) + "," + tail
+
+
 def fo_close(cfg=None):
     """F&O closing time (default 15:45; cash market closes 15:30). Setting: fo_close."""
     try:
@@ -248,8 +260,16 @@ def compact(kite, now, cfg=None, side=None, manual=False):
     best = {sd: max(o, key=lambda x: x["score"]) for sd, o in s["opts"].items() if o}
     if not manual and (len(best) < 2 or all(b["spread"] is None for b in best.values())):   # no live bid/ask: holiday
         return None
-    parts = [f"{sd} {best[sd]['strike']}" for sd in (side and [side] or ["CE", "PE"]) if sd in best]
+    sides = [sd for sd in (side and [side] or ["CE", "PE"]) if sd in best]
+    show_amt = bool((cfg or {}).get("greeks_amount", True))
+    px = {sd: (best[sd]["ask"] or best[sd]["ltp"]) for sd in sides}
+    parts = [f"{sd} {best[sd]['strike']}" + (f" Rs {px[sd]:.1f}" if show_amt and px[sd] else "") for sd in sides]
     line = f"NIFTY {s['exp']:%d %b} | " + " | ".join(parts)
+    if show_amt:
+        lots = int((cfg or {}).get("fav_lots", 10) or 10)
+        amts = [f"{sd} Rs {inr(px[sd] * best[sd]['lot'] * lots)}" for sd in sides if px[sd]]
+        if amts:
+            line += f"\n{lots} lots: " + " | ".join(amts)
     if manual and (not dt.time(9, 15) <= now.time() <= fo_close(cfg) or now.weekday() >= 5):
         line += " (market closed)"
     flow = direction_lines(kite, now)

@@ -123,6 +123,7 @@
   "greeks_auto": true,
   "greeks_every": 15,
   "greeks_at": "1,2,3",
+  "greeks_amount": true,
   "greeks_first": "09:30",
   "greeks_last": "15:40",
   "fo_close": "15:45",
