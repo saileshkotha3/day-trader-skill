@@ -208,10 +208,10 @@ Daily swing trades in NIFTY 500 stocks (setting `sw_universe`; stocks under Rs `
 - **/favtrade** (`favtrade.py`): **your 5-minute flow rule as a PAPER book** on live prices (never places an order).
   Only 10:30-13:00 and only when India VIX is 13-15 (`/favtrade vix 13-15`, `vix none` = any). At minute 3 of every
   5 minutes (10:33 ... 12:58) it looks at the last 5 completed 1-min NIFTY candles; if more than
-  75% of the points travelled were up it buys the best CE ('good' strike), more than 75% down the best PE.
+  80% of the points travelled were up it buys the best CE ('good' strike), more than 80% down the best PE.
   10 lots at the ask; exit at +Rs 1000 net after charges (sold at the bid), -Rs 4000 net, or 13:15; one position at
   a time. Telegram message on every buy and sell. One-year backtest (modelled prices): lost in every month
-  (~29 trades/day, 56-58% reach +1000 first). `/favtrade on | off | reset | lots 10 | target 1000 | stop 4000 | thr 75`.
+  (~29 trades/day, 56-58% reach +1000 first). `/favtrade on | off | reset | lots 10 | target 1000 | stop 4000 | thr 80`.
 - **/greeks, /ce, /pe** (`greeks.py`): **live NIFTY option Greeks and the best strike to buy now**. Uses next week's
   expiry on an expiry day (never the expiring contract). For ATM +-6 strikes it reads live LTP, best bid/ask, volume
   and OI from Kite, works out IV from the price (Black-Scholes) and then delta, gamma, theta and vega.

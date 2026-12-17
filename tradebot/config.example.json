@@ -126,7 +126,7 @@
   "greeks_last": "15:15",
   "fav_on": true,
   "fav_lots": 10,
-  "fav_thr": 75,
+  "fav_thr": 80,
   "fav_window": 5,
   "fav_target": 1000,
   "fav_stop": 4000,

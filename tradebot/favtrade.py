@@ -5,7 +5,7 @@ RULE
   * At minute 3 of every 5-minute block (10:33, 10:38 ... 12:58) look at the last
     fav_window (5) completed 1-minute NIFTY candles: the share of the points NIFTY travelled that were up vs down
     (same numbers as the "Last 5 min: 80% up / 20% down" line of 'good').
-  * Up share > fav_thr (75%) -> buy the best CE; down share > fav_thr -> buy the best PE.
+  * Up share > fav_thr (80%) -> buy the best CE; down share > fav_thr -> buy the best PE.
     "Best" = the strike 'good' suggests at that moment (greeks.py: delta ~0.60, tight spread, low decay,
     volume/OI; next-week expiry on an expiry day).
   * fav_lots (10) lots, bought at the ask (LTP + 0.5 if no ask).
@@ -16,7 +16,8 @@ RULE
 The one-year backtest of this rule (option prices modelled from NIFTY + VIX) LOST money in every month:
 about 29 trades a day, 56-58% reached +1000 first, the -4000 stops took the rest. This book checks it on live
 prices. The 10:30-13:00 + VIX 13-15 version also lost (about -Rs 6.5 to -7.3 lakh a year, 60% reach +1000,
-0 of 9 months positive). Results: /favtrade.
+0 of 9 months positive). At 80%: +1000 target -Rs 4.7-5.3 lakh; a nominal +100 target -Rs 5.7-6.4 lakh
+(69-72% wins but the -4000 stops outweigh the small wins). Results: /favtrade.
 """
 import datetime as dt
 import json
@@ -29,7 +30,7 @@ DATA = os.path.join(HERE, "data")
 BOOK = os.path.join(DATA, "fav_paper.json")
 NIFTY_TOKEN = 256265
 
-DEFAULTS = dict(fav_on=True, fav_lots=10, fav_thr=75, fav_window=5, fav_target=1000, fav_stop=4000,
+DEFAULTS = dict(fav_on=True, fav_lots=10, fav_thr=80, fav_window=5, fav_target=1000, fav_stop=4000,
                 fav_first="10:30", fav_last="13:00", fav_flat="13:15", fav_vix="13-15")
 
 
@@ -186,5 +187,5 @@ def report(cfg):
                    f"Rs {sum(t['net'] for t in C):+,.0f}")
     else:
         out.append("No closed trades yet.")
-    out.append("/favtrade on | off | reset | lots 10 | target 1000 | stop 4000 | thr 75 | vix 13-15 | vix none. Paper only - no orders.")
+    out.append("/favtrade on | off | reset | lots 10 | target 1000 | stop 4000 | thr 80 | vix 13-15 | vix none. Paper only - no orders.")
     return "\n".join(out)
