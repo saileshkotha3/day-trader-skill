@@ -1,0 +1,58 @@
+{
+ "seed": {
+  "since": "2026-11-16",
+  "through": "2026-12-11",
+  "days": 19,
+  "trades": 18,
+  "winners": 8,
+  "net": 13289.0
+ },
+ "days": {
+  "2026-12-14": {
+   "symbol": "NIFTY26D1525850PE",
+   "side": "PE",
+   "entry_minute": "10:54",
+   "entry": 87.65,
+   "exit_minute": "15:00",
+   "exit": 90.2,
+   "reason": "15:00 exit",
+   "nifty_points": 26.8,
+   "gross": 165.75,
+   "charges": 58.03,
+   "net": 107.72
+  },
+  "2026-12-15": {
+   "symbol": null,
+   "range": [
+    25815.25,
+    26050.2
+   ]
+  },
+  "2026-12-17": {
+   "symbol": "NIFTY26D2225600CE",
+   "side": "CE",
+   "entry_minute": "10:49",
+   "entry": 181.75,
+   "exit_minute": "15:00",
+   "exit": 172.6,
+   "reason": "15:00 exit",
+   "nifty_points": 7.5,
+   "gross": -594.75,
+   "charges": 68.32,
+   "net": -663.07
+  },
+  "2026-12-18": {
+   "symbol": "NIFTY26D2225750CE",
+   "side": "CE",
+   "entry_minute": "10:49",
+   "entry": 130.85,
+   "exit_minute": "15:00",
+   "exit": 143.15,
+   "reason": "15:00 exit",
+   "nifty_points": 42.8,
+   "gross": 799.5,
+   "charges": 64.14,
+   "net": 735.36
+  }
+ }
+}
