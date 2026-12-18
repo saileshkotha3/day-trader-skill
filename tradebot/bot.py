@@ -27,6 +27,7 @@ Telegram commands (only from chat ids listed in config.json):
   /whatsapptest     send a test WhatsApp message (setup: top of notify.py)
   /m17              M17 paper book (NIFTY options, live): minute-17 rule, improved version, 10 lots; /m17 on | off | reset
   /m17test [days]   NIFTY 30-min minute-17 options backtest: current (+5%/-3%) vs improved (trailing stop, move >= 10 pts); no trade before 10:15, on expiry day or when VIX is 16-18; default 365 days
+  /trade            PAPER Buy CE / Buy PE / Sell buttons (NIFTY ATM, nearest weekly), filled at the live price, P&L updated live every 5 s; /trade lots 10 | target 1000 | stop 1000 | refresh 5 | history | reset (all out at 15:20)
   /favtrade         your 5-min flow rule, PAPER: 10:30-13:00 when VIX is 13-15, at min 3 of every 5 min, last 5 min > 80% up -> best CE, > 80% down -> best PE, 10 lots, exit +Rs 1000 / -Rs 4000 net or end of the entry minute; /favtrade on | off | reset | lots | target | stop | thr
   good              (just type it) one line: 'NIFTY 22 Dec | CE 25700 | PE 25750'; 'good ce' / 'good pe' for one side
   /greeks           live NIFTY option Greeks (next-week expiry): best CE and best PE to buy now - delta, gamma, theta, vega, IV, spread, cost per lot
@@ -104,6 +105,7 @@ import itm_compare
 import t88paper
 import greeks
 import favtrade
+import manual
 import quick
 import regime
 from backtest import backtest, load_cfg, summarize
@@ -131,10 +133,10 @@ class Telegram:
     KEYBOARD = {"keyboard": [["\u25b6\ufe0f Start", "\u23f9 Stop", "\U0001f4c5 Today"],
                              ["\U0001f4ca Status", "\u2699\ufe0f Settings"],
                              ["\U0001f511 Login", "\U0001f4d0 Levels", "\U0001f4e1 Signal"],
-                             ["\u23f0 Hours", "\U0001f9ea Backtest", "\u2753 Help"]],
+                             ["\U0001f6d2 Trade", "\u23f0 Hours", "\U0001f9ea Backtest", "\u2753 Help"]],
                 "resize_keyboard": True, "is_persistent": True}
     COMMANDS = [  # Telegram's blue Menu button (max 100); order = most used first
-        ("login", "Kite sign-in link (every morning)"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
+        ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
         ("plan", "Buy / wait / don't buy: /plan RBLBANK (add a date or 'full')"), ("swing", "Stock swing scan now"),
         ("swingpaper", "Swing paper books (trail, run, big move)"), ("bigmove", "Big-move candidates (3-4 month holds)"),
         ("sectors", "Sector status: today / 1W / 1M / 3M"), ("movers", "Intraday movers now + levels"),
@@ -169,6 +171,26 @@ class Telegram:
                 requests.post(self.base + "/sendMessage", timeout=15, data=data)
             except requests.RequestException as e:
                 print("telegram send failed:", e)
+
+    def send_get_id(self, text, chat, inline=None):
+        """Send to one chat and return the message id (used by panels that are edited live)."""
+        data = {"chat_id": chat, "text": text[:4000], "disable_web_page_preview": True}
+        if inline:
+            data["reply_markup"] = json.dumps({"inline_keyboard": inline})
+        try:
+            return requests.post(self.base + "/sendMessage", timeout=15, data=data).json().get("result", {}).get("message_id")
+        except (requests.RequestException, ValueError) as e:
+            print("telegram send failed:", e)
+            return None
+
+    def edit(self, chat, msg_id, text, inline=None):
+        data = {"chat_id": chat, "message_id": msg_id, "text": text[:4000], "disable_web_page_preview": True}
+        if inline:
+            data["reply_markup"] = json.dumps({"inline_keyboard": inline})
+        try:
+            requests.post(self.base + "/editMessageText", timeout=15, data=data)
+        except requests.RequestException as e:
+            print("telegram edit failed:", e)
 
     def setup_menu(self):
         """Replace the bot's old command menu (blue Menu button) with TradeBot's commands."""
@@ -411,7 +433,17 @@ def handle(m, cfg, kite, tg, live):
         cq = m["_cb"]
         data = cq["data"][3:]
         tg.answer_callback_quiet(cq["id"])
-        if data.startswith("day:"):
+        if data.startswith("man:"):
+            act = data.split(":")[1:]
+            if not kite.logged_in():
+                tg.send("Kite is not logged in - send /login first.", chat)
+            elif act[0] == "buy":
+                MAN.show(cfg, kite, tg, chat, now(), MAN.buy(cfg, kite, act[1], now()))
+            elif act[0] == "sell":
+                MAN.show(cfg, kite, tg, chat, now(), MAN.sell(kite, None if act[1] == "all" else int(act[1]), now()))
+            else:
+                MAN.show(cfg, kite, tg, chat, now())
+        elif data.startswith("day:"):
             if hasattr(live, "set_choice"):
                 tg.send(live.set_choice(data.split(":", 1)[1]) + "\n" + live.day_text(), chat)
             else:
@@ -707,6 +739,22 @@ def handle(m, cfg, kite, tg, live):
                 os.replace(m17paper.BOOK, m17paper.BOOK + f".{now():%Y%m%d%H%M}.bak")
             msg = "M17 paper book reset (old one kept as a .bak file)."
         tg.send((msg + "\n\n" if msg else "") + m17paper.report(cfg), chat)
+    elif cmd == "/trade":
+        sub = (args[0].lower() if args else "")
+        keys = {"lots": "man_lots", "target": "man_target", "stop": "man_stop", "refresh": "man_refresh", "flat": "man_flat"}
+        if sub in keys and args[1:2]:
+            tg.send(set_config(cfg, [keys[sub], args[1]]), chat)
+        elif sub == "history":
+            tg.send(MAN.history(), chat)
+            return
+        elif sub == "reset":
+            if os.path.exists(manual.BOOK):
+                os.replace(manual.BOOK, manual.BOOK + f".{now():%Y%m%d%H%M}.bak")
+            tg.send("Manual paper book reset (old one kept as a .bak file).", chat)
+        if not kite.logged_in():
+            tg.send("Kite is not logged in - send /login first, then /trade.", chat)
+        else:
+            MAN.show(cfg, kite, tg, chat, now())
     elif cmd == "/favtrade":
         sub = (args[0].lower() if args else "")
         msg = ""
@@ -962,7 +1010,7 @@ def handle(m, cfg, kite, tg, live):
         tg.send("Unknown command. Send /help.", chat)
 
 
-BUTTONS = {"today": "/today", "start": "/resume", "stop": "/pause", "status": "/status", "settings": "/config",
+BUTTONS = {"trade": "/trade", "buy": "/trade", "sell": "/trade", "today": "/today", "start": "/resume", "stop": "/pause", "status": "/status", "settings": "/config",
            "login": "/login", "levels": "/levels", "signal": "/signal", "backtest": "/backtest",
            "help": "/help", "menu": "/help", "hours": "/hours", "ok": "/ok", "paper": "/status",
            "swing": "/swing", "swingtest": "/swingtest",
@@ -1082,6 +1130,7 @@ M17 = m17paper.Engine()
 T88 = t88paper.Engine()
 GREEKS_AUTO = greeks.Auto()
 FAV = favtrade.Engine()
+MAN = manual.Engine()
 
 
 def intraday_auto(cfg, kite, state):
@@ -1176,7 +1225,7 @@ def set_config(cfg, args):
             new = float(raw)
         else:
             new = raw
-            if key in ("first_entry", "last_entry", "flat_by", "sw_scan_time", "sw_deals_time", "lt_time", "m17_first", "t88_first", "t88_last", "t88_flat", "greeks_first", "greeks_last", "fo_close", "fav_first", "fav_last", "fav_flat"):
+            if key in ("first_entry", "last_entry", "flat_by", "sw_scan_time", "sw_deals_time", "lt_time", "m17_first", "t88_first", "t88_last", "t88_flat", "greeks_first", "greeks_last", "fo_close", "fav_first", "fav_last", "fav_flat", "man_flat"):
                 S.hhmm(new)  # raises if not HH:MM
             if key == "lt_day" and new[:3].title() not in DAYS:
                 raise ValueError("use Mon, Tue, Wed, Thu or Fri")
@@ -1446,6 +1495,10 @@ def main():
             except Exception as e:  # never let the T88 paper book stop the other books
                 traceback.print_exc()
                 print("t88 tick failed:", e)
+            try:
+                MAN.tick(cfg, kite, tg, now())
+            except Exception as e:  # never let the manual paper panel stop the bot
+                print("manual panel tick failed:", e)
             try:
                 FAV.tick(cfg, kite, tg, now())
             except Exception as e:  # never let the favtrade paper book stop the bot

@@ -157,5 +157,10 @@
   "lt_day": "Fri",
   "lt_time": "16:30",
   "lt_alerts": true,
-  "lt_screen_top": 10
+  "lt_screen_top": 10,
+  "man_lots": 1,
+  "man_target": 0,
+  "man_stop": 0,
+  "man_refresh": 5,
+  "man_flat": "15:20"
 }
