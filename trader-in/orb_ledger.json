@@ -40,6 +40,19 @@
    "gross": -594.75,
    "charges": 68.32,
    "net": -663.07
+  },
+  "2026-12-18": {
+   "symbol": "NIFTY26D2225750CE",
+   "side": "CE",
+   "entry_minute": "10:49",
+   "entry": 130.85,
+   "exit_minute": "15:00",
+   "exit": 143.15,
+   "reason": "15:00 exit",
+   "nifty_points": 42.8,
+   "gross": 799.5,
+   "charges": 64.14,
+   "net": 735.36
   }
  }
 }
