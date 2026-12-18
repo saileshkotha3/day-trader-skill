@@ -32,7 +32,7 @@ DATA = os.path.join(HERE, "data")
 BOOK = os.path.join(DATA, "fav_paper.json")
 NIFTY_TOKEN = 256265
 
-DEFAULTS = dict(fav_on=True, fav_lots=10, fav_thr=80, fav_window=5, fav_target=1000, fav_stop=4000,
+DEFAULTS = dict(fav_on=False, fav_lots=10, fav_thr=80, fav_window=5, fav_target=1000, fav_stop=4000,
                 fav_first="10:30", fav_last="13:00", fav_flat="13:15", fav_vix="13-15", fav_hold=1)
 
 

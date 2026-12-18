@@ -27,7 +27,7 @@ Telegram commands (only from chat ids listed in config.json):
   /whatsapptest     send a test WhatsApp message (setup: top of notify.py)
   /m17              M17 paper book (NIFTY options, live): minute-17 rule, improved version, 10 lots; /m17 on | off | reset
   /m17test [days]   NIFTY 30-min minute-17 options backtest: current (+5%/-3%) vs improved (trailing stop, move >= 10 pts); no trade before 10:15, on expiry day or when VIX is 16-18; default 365 days
-  /trade            PAPER Buy CE / Buy PE / Sell buttons (NIFTY ATM, nearest weekly), filled at the live price, P&L updated live every 5 s; /trade lots 10 | target 1000 | stop 1000 | refresh 5 | history | reset (all out at 15:20)
+  /trade            PAPER Buy CE / Buy PE / Sell buttons (NIFTY ATM, nearest weekly; the auto Greeks alerts at min 1,2,3 also carry Buy buttons for their best CE / PE), filled at the live price, P&L updated live every 5 s; /trade lots 10 (default 10) | target 1000 | stop 1000 | refresh 5 | history | reset (all out at 15:20)
   /favtrade         your 5-min flow rule, PAPER: 10:30-13:00 when VIX is 13-15, at min 3 of every 5 min, last 5 min > 80% up -> best CE, > 80% down -> best PE, 10 lots, exit +Rs 1000 / -Rs 4000 net or end of the entry minute; /favtrade on | off | reset | lots | target | stop | thr
   good              (just type it) one line: 'NIFTY 22 Dec | CE 25700 | PE 25750'; 'good ce' / 'good pe' for one side
   /greeks           live NIFTY option Greeks (next-week expiry): best CE and best PE to buy now - delta, gamma, theta, vega, IV, spread, cost per lot
@@ -439,6 +439,8 @@ def handle(m, cfg, kite, tg, live):
                 tg.send("Kite is not logged in - send /login first.", chat)
             elif act[0] == "buy":
                 MAN.show(cfg, kite, tg, chat, now(), MAN.buy(cfg, kite, act[1], now()))
+            elif act[0] == "sym":   # Buy button under a Greeks ("good") alert: that exact contract
+                MAN.show(cfg, kite, tg, chat, now(), MAN.buy(cfg, kite, act[1][-2:], now(), symbol=act[1]))
             elif act[0] == "sell":
                 MAN.show(cfg, kite, tg, chat, now(), MAN.sell(kite, None if act[1] == "all" else int(act[1]), now()))
             else:
@@ -1431,6 +1433,14 @@ def main():
         print("TradeBot is already running. Exiting this copy.")
         return
     cfg = load_cfg()
+    stop_flag = os.path.join(DATA, "fav_stopped_once.flag")
+    if not os.path.exists(stop_flag):   # you asked to stop favtrade (18 Dec 2026): turn it off once; /favtrade on brings it back
+        try:
+            set_config(cfg, ["fav_on", "false"])
+            os.makedirs(DATA, exist_ok=True)
+            open(stop_flag, "w").write("fav_on set to false once\n")
+        except Exception as e:
+            print("favtrade stop failed:", e)
     tg = Telegram(cfg["telegram_bot_token"], cfg["telegram_chat_ids"])
     kite = Kite(cfg)
     live = make_live(cfg, kite, tg)

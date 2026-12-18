@@ -251,6 +251,17 @@ def build_text(kite, now, cfg, side=None):
     return "\n\n".join(out)
 
 
+LAST_BEST = {}   # side -> {"sym", "strike", "px"} of the last compact line (for its Buy buttons)
+
+
+def buy_buttons():
+    """Inline Buy buttons for the contracts in the last compact line (paper trades via manual.py)."""
+    dot = {"CE": "\U0001f7e2", "PE": "\U0001f534"}
+    row = [{"text": dot.get(sd, "") + f" Buy {sd} {b['strike']}" + (f" @ {b['px']:.1f}" if b.get("px") else ""),
+            "callback_data": "tb:man:sym:" + b["sym"]} for sd, b in LAST_BEST.items()]
+    return [row, [{"text": "\U0001f4cb Trade panel", "callback_data": "tb:man:panel"}]] if row else None
+
+
 def compact(kite, now, cfg=None, side=None, manual=False):
     """One short line: index, week (expiry) and the best CE / PE strike.
     Auto alerts (manual=False) return None when the market is not live; a typed 'good' always answers."""
@@ -263,10 +274,12 @@ def compact(kite, now, cfg=None, side=None, manual=False):
     sides = [sd for sd in (side and [side] or ["CE", "PE"]) if sd in best]
     show_amt = bool((cfg or {}).get("greeks_amount", True))
     px = {sd: (best[sd]["ask"] or best[sd]["ltp"]) for sd in sides}
+    LAST_BEST.clear()
+    LAST_BEST.update({sd: dict(sym=best[sd]["sym"], strike=best[sd]["strike"], px=px[sd]) for sd in sides})
     parts = [f"{sd} {best[sd]['strike']}" + (f" Rs {px[sd]:.1f}" if show_amt and px[sd] else "") for sd in sides]
     line = f"NIFTY {s['exp']:%d %b} | " + " | ".join(parts)
     if show_amt:
-        lots = int((cfg or {}).get("fav_lots", 10) or 10)
+        lots = int((cfg or {}).get("man_lots") or (cfg or {}).get("fav_lots", 10) or 10)
         amts = [f"{sd} Rs {inr(px[sd] * best[sd]['lot'] * lots)}" for sd in sides if px[sd]]
         if amts:
             line += f"\n{lots} lots: " + " | ".join(amts)
@@ -344,4 +357,4 @@ class Auto:
         self.sent = slot                        # one try per slot, even if it fails
         line = compact(kite, now, cfg)
         if line:
-            tg.send(line)
+            tg.send(line, inline=buy_buttons())   # tap Buy -> paper trade with a live P&L panel (manual.py)

@@ -20,7 +20,7 @@ import strategy as S
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(HERE, "data")
 BOOK = os.path.join(DATA, "manual_paper.json")
-DEFAULTS = dict(man_lots=1, man_target=0, man_stop=0, man_refresh=5, man_flat="15:20")
+DEFAULTS = dict(man_lots=10, man_target=0, man_stop=0, man_refresh=5, man_flat="15:20")
 
 
 def g(cfg, k):
@@ -69,17 +69,26 @@ class Engine:
         self.last_edit = 0.0
 
     # ---------- actions ----------
-    def buy(self, cfg, kite, side, now):
+    def buy(self, cfg, kite, side, now, symbol=None):
+        """Paper-buy the NIFTY ATM CE/PE, or the exact contract `symbol` (from a Greeks alert's Buy button)."""
         if not kite.logged_in():
             return "Kite is not logged in - send /login first."
         if now.weekday() >= 5 or not (dt.time(9, 15) <= now.time() < S.hhmm(g(cfg, "man_flat"))):
             return f"Market closed for this panel (paper buys 09:15-{g(cfg, 'man_flat')} on weekdays)."
         spot = float(kite.kc.ltp(["NSE:NIFTY 50"])["NSE:NIFTY 50"]["last_price"])
-        strike = S.atm_strike(spot)
-        o = kite.option(strike, side, now.date())
-        if not o:
-            return f"No NIFTY {strike} {side} contract found."
         inst = kite.instruments()
+        if symbol:
+            r = inst[inst["tradingsymbol"] == symbol]
+            if r.empty:
+                return f"{symbol} is not in today's NIFTY option list."
+            r = r.iloc[0]
+            o = {"token": int(r["instrument_token"]), "symbol": symbol}
+            side, strike = symbol[-2:], int(r["strike"])
+        else:
+            strike = S.atm_strike(spot)
+            o = kite.option(strike, side, now.date())
+            if not o:
+                return f"No NIFTY {strike} {side} contract found."
         row = inst[inst["instrument_token"] == o["token"]]
         lot = int(row["lot_size"].iloc[0]) if not row.empty and "lot_size" in row else int(cfg.get("lot_size", S.LOT))
         ltp, bid, ask = _quote(kite, o["symbol"])
@@ -117,7 +126,7 @@ class Engine:
     # ---------- panel ----------
     def panel(self, cfg, kite, now):
         B = load()
-        lines = [f"PAPER TRADE PANEL - NIFTY ATM, {g(cfg, 'man_lots')} lot(s) per buy  ({now:%H:%M:%S})"]
+        lines = [f"PAPER TRADE PANEL - NIFTY options, {g(cfg, 'man_lots')} lot(s) per buy  ({now:%H:%M:%S})"]
         tgt, stp = g(cfg, "man_target"), g(cfg, "man_stop")
         lines.append(f"Auto exit: target {('+Rs ' + str(tgt)) if tgt else 'off'}, stop {('-Rs ' + str(stp)) if stp else 'off'}, "
                      f"all out at {g(cfg, 'man_flat')}")
