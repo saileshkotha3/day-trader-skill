@@ -415,4 +415,5 @@ Paper trading only - no orders are ever placed.
   screenshots) = your chart's panel height. Bars are built from
   5-minute closes of the last 7 days, so the exact bar edges can differ a little from Kite's if Kite started counting earlier.
 - It is a map, not a buy signal: range-bar breaks alone lost money in the 1-year test.
-- Off switches: `/set rangebar_alert false`, `/set rangebar_chart false`.
+- The RANGE BARS text block in the good message is OFF by default (good message as before): `/set rangebar_alert true` adds it.
+  `/set rangebar_chart false` = no range boxes/lines in the SK Live candle picture.

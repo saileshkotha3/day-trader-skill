@@ -15,7 +15,7 @@ CPR (Central Pivot Range, the pink box on Kite): from yesterday's high (H), low 
 
 Honest note (1-year backtest, Dec 2025-Dec 2026): buying CE/PE only because a range bar finished LOST money; the CPR
 breakout after 10:15 with a trailing stop was positive but fragile. So this is a map of where NIFTY is - not a buy signal.
-Settings: rangebar_alert (text in the good alerts, default on), rangebar_chart (lines on the NIFTY 1m/5m/15m charts), rangebar_pts.
+Settings: rangebar_alert (text in the good alerts, default OFF), rangebar_chart (lines on the NIFTY 1m/5m/15m charts), rangebar_pts.
 """
 import datetime as dt
 import time
@@ -122,7 +122,7 @@ def levels(kite, now, cfg=None):
 
 def line(kite, now, cfg=None):
     """The plain-words block for the good alert ('' when off or no data)."""
-    if not (cfg or {}).get("rangebar_alert", True):
+    if not (cfg or {}).get("rangebar_alert", False):   # off by default: good message as before
         return ""
     try:
         v = levels(kite, now, cfg)
