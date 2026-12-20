@@ -309,7 +309,8 @@ def direction_split(closes, first_open=None):
 
 
 def direction_lines(kite, now):
-    """'Last 15 min: 68% up / 32% down (+12 pts)' and the same for 5 min, from NIFTY 1-min candles."""
+    """'Running 15 min (10:15-10:22)': the current 15-min candle so far, from its 10:15 open to now; then
+    'Last 15 min' / 'Last 5 min' = the last 15 / 5 one-minute candles. All from NIFTY 1-min candles."""
     try:
         from kite_io import NIFTY_TOKEN
         c = kite.candles(NIFTY_TOKEN, now - dt.timedelta(minutes=40), now)
@@ -317,6 +318,11 @@ def direction_lines(kite, now):
         if len(c) < 2:
             return ""
         out = []
+        start = now.replace(minute=now.minute - now.minute % 15, second=0, microsecond=0)   # 10:22 -> 10:15
+        r = c[c.index >= start]
+        if len(r):
+            u, d, net = direction_split(list(r["close"]), r.iloc[0]["open"])
+            out.append(f"Running 15 min ({start:%H:%M}-{r.index[-1]:%H:%M}): {u}% up / {d}% down ({net:+.0f} pts)")
         for n in (15, 5):
             w = c.iloc[-n:]
             before = c.iloc[-n - 1]["close"] if len(c) > n else w.iloc[0]["open"]
