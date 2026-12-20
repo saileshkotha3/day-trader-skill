@@ -3,6 +3,7 @@
 Panels: candles + Bollinger bands (20, 2) + EMA 9 (red) / EMA 21 (teal) + first-15-min zone box + running 15-min block
         | volume (NIFTY current-month future - the index itself has no volume) | MACD (12, 26, 9) | ADX (14) with +DI / -DI
         | RSI (14, zones 80/20) | Stochastics (5, 5, 5 slow, zones 70/30) - the settings of your Kite chart.
+NIFTY price panels also get the range-bar UP/DOWN lines and the pink CPR box (rangebar.py, setting rangebar_chart).
 Used by: every auto "good" alert (setting greeks_chart, default on; tf greeks_chart_tf, default 1m) and /chart 1m|5m|15m|1d.
 matplotlib is installed automatically the first time if it is missing (alerts go out as text until it is ready).
 """
@@ -355,6 +356,16 @@ def _render(kite, now, cfg=None, tf="1m", title="", path=OUT, sym="NIFTY 50", ca
                     a0.text(0.30, 0.97 if lvl > hi_ else 0.03, f"{lab} ({'above' if lvl > hi_ else 'below'})", color="#1565c0",
                             fontsize=8, fontweight="bold", va="top" if lvl > hi_ else "bottom", transform=a0.transAxes)
                 a0.set_ylim(lo_, hi_)
+    if (cfg or {}).get("rangebar_chart", True) and any(d[2] == "NIFTY 50" for d in data):
+        try:   # range-bar UP/DOWN lines + pink CPR box on the NIFTY price panels (rangebar.py)
+            import rangebar
+            rv = rangebar.levels(kite, now, cfg)
+            if rv:
+                for j, (t, c, name, vsrc) in enumerate(data):
+                    if name == "NIFTY 50" and t in ("1m", "3m", "5m", "10m", "15m", "30m"):
+                        rangebar.draw(cols[j][0], rv, t)
+        except Exception as e:
+            print("range bar chart lines failed:", e)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     fig.savefig(path, bbox_inches="tight")
     plt.close(fig)

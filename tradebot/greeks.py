@@ -293,7 +293,13 @@ def compact(kite, now, cfg=None, side=None, manual=False):
     except Exception as e:
         print("dip line failed:", e)
         dl = ""
-    return line + ("\n" + flow if flow else "") + ("\n" + dl if dl else "")
+    try:
+        import rangebar   # range bars + CPR in plain words (setting rangebar_alert)
+        rb = rangebar.line(kite, now, cfg)
+    except Exception as e:
+        print("range bar line failed:", e)
+        rb = ""
+    return line + ("\n" + flow if flow else "") + ("\n" + dl if dl else "") + ("\n" + rb if rb else "")
 
 
 def direction_split(closes, first_open=None):
