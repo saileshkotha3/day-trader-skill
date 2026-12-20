@@ -163,14 +163,18 @@ def draw(ax, v, tf):
         tc, p, bc = v["cpr"]
         if bc <= hi_ and tc >= lo_:
             ax.axhspan(bc, tc, color="#f8bbd0", alpha=0.45, zorder=0)
-            ax.text(0.01, max(min(tc, hi_), lo_), f"CPR {bc:,.0f}-{tc:,.0f}", transform=tr, fontsize=7, color="#ad1457",
-                    va="bottom", ha="left")
+            if lo_ <= p <= hi_:
+                ax.axhline(p, color="#1e40ff", lw=1.3, zorder=1.5)   # pivot (blue line, like Kite)
+            ax.text(0.01, max(min(tc, hi_), lo_), f"CPR {bc:,.0f} / P {p:,.0f} / {tc:,.0f}", transform=tr, fontsize=7,
+                    color="#ad1457", va="bottom", ha="left", fontweight="bold",
+                    bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.8))
     if tf in ("1m", "5m", "15m", "30m"):
         for lvl, col, lab in ((v["up_at"], "#2e7d32", "UP bar at"), (v["dn_at"], "#c62828", "DOWN bar at")):
             if lo_ <= lvl <= hi_:
                 ax.axhline(lvl, color=col, ls="--", lw=1.1)
                 ax.text(0.55, lvl, f"{lab} {lvl:,.0f}", transform=tr, fontsize=7, color=col, fontweight="bold",
-                        va="bottom" if col == "#2e7d32" else "top")
+                        va="bottom" if col == "#2e7d32" else "top",
+                        bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.8))
             else:
                 ax.text(0.55, 0.97 if lvl > hi_ else 0.03, f"{lab} {lvl:,.0f} ({'above' if lvl > hi_ else 'below'})",
                         transform=ax.transAxes, fontsize=7, color=col, fontweight="bold", va="top" if lvl > hi_ else "bottom")
