@@ -166,6 +166,7 @@
   "greeks_chart": true,
   "greeks_chart_tf": "1m,5m,15m,30m",
   "greeks_chart_candles": 15,
+  "greeks_hold": true,
   "chart_tf": "1m,5m,15m,30m",
   "chart_zoom": "1m:20,5m:20",
   "chart_live": 5,

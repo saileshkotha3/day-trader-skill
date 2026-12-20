@@ -362,6 +362,13 @@ class Auto:
         if slot == self.sent:
             return
         self.sent = slot                        # one try per slot, even if it fails
+        if cfg.get("greeks_hold", True):         # a paper trade is open (Live chart): hold alerts until it is sold
+            try:
+                import manual
+                if manual.load().get("open"):
+                    return
+            except Exception:
+                pass
         line = compact(kite, now, cfg)
         if line:
             pic = None
