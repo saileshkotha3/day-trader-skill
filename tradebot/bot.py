@@ -27,6 +27,7 @@ Telegram commands (only from chat ids listed in config.json):
   /whatsapptest     send a test WhatsApp message (setup: top of notify.py)
   /m17              M17 paper book (NIFTY options, live): minute-17 rule, improved version, 10 lots; /m17 on | off | reset
   /m17test [days]   NIFTY 30-min minute-17 options backtest: current (+5%/-3%) vs improved (trailing stop, move >= 10 pts); no trade before 10:15, on expiry day or when VIX is 16-18; default 365 days
+  /chart            NIFTY chart picture like your Kite chart (candles, Bollinger, EMA 9/21, volume from the future, MACD, ADX, RSI, Stochastics): /chart 1m | 5m | 15m | 1d. The auto good alerts come as this chart too (/set greeks_chart false = text only)
   /trade            PAPER Buy CE / Buy PE / Sell buttons (NIFTY ATM, nearest weekly; the auto Greeks alerts at min 1,2,3 also carry Buy buttons for their best CE / PE), filled at the live price, P&L updated live every 5 s; /trade lots 10 (default 10) | target 1000 | stop 1000 | refresh 5 | history | reset (all out at 15:20)
   /favtrade         your 5-min flow rule, PAPER: 10:30-13:00 when VIX is 13-15, at min 3 of every 5 min, last 5 min > 80% up -> best CE, > 80% down -> best PE, 10 lots, exit +Rs 1000 / -Rs 4000 net or end of the entry minute; /favtrade on | off | reset | lots | target | stop | thr
   good              (just type it) one line: 'NIFTY 22 Dec | CE 25700 | PE 25750'; 'good ce' / 'good pe' for one side
@@ -106,6 +107,7 @@ import t88paper
 import greeks
 import favtrade
 import manual
+import chart
 import quick
 import regime
 from backtest import backtest, load_cfg, summarize
@@ -136,7 +138,7 @@ class Telegram:
                              ["\U0001f6d2 Trade", "\u23f0 Hours", "\U0001f9ea Backtest", "\u2753 Help"]],
                 "resize_keyboard": True, "is_persistent": True}
     COMMANDS = [  # Telegram's blue Menu button (max 100); order = most used first
-        ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
+        ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("chart", "NIFTY chart: /chart 1m | 5m | 15m | 1d"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
         ("plan", "Buy / wait / don't buy: /plan RBLBANK (add a date or 'full')"), ("swing", "Stock swing scan now"),
         ("swingpaper", "Swing paper books (trail, run, big move)"), ("bigmove", "Big-move candidates (3-4 month holds)"),
         ("sectors", "Sector status: today / 1W / 1M / 3M"), ("movers", "Intraday movers now + levels"),
@@ -182,6 +184,21 @@ class Telegram:
         except (requests.RequestException, ValueError) as e:
             print("telegram send failed:", e)
             return None
+
+    def send_photo(self, path, caption="", chat=None, inline=None):
+        """Send a picture (chart) with a caption and optional inline buttons; returns True if Telegram took it."""
+        ok = False
+        for c in ([chat] if chat else self.chats):
+            data = {"chat_id": c, "caption": caption[:1024]}
+            if inline:
+                data["reply_markup"] = json.dumps({"inline_keyboard": inline})
+            try:
+                with open(path, "rb") as f:
+                    r = requests.post(self.base + "/sendPhoto", data=data, files={"photo": f}, timeout=60)
+                ok = ok or r.ok
+            except (requests.RequestException, OSError) as e:
+                print("telegram photo failed:", e)
+        return ok
 
     def edit(self, chat, msg_id, text, inline=None):
         data = {"chat_id": chat, "message_id": msg_id, "text": text[:4000], "disable_web_page_preview": True}
@@ -741,6 +758,20 @@ def handle(m, cfg, kite, tg, live):
                 os.replace(m17paper.BOOK, m17paper.BOOK + f".{now():%Y%m%d%H%M}.bak")
             msg = "M17 paper book reset (old one kept as a .bak file)."
         tg.send((msg + "\n\n" if msg else "") + m17paper.report(cfg), chat)
+    elif cmd == "/chart":
+        tf = (args[0].lower() if args else str(cfg.get("greeks_chart_tf", "1m")))
+        tf = {"1": "1m", "5": "5m", "15": "15m", "d": "1d", "day": "1d", "daily": "1d"}.get(tf, tf)
+        if tf not in chart.SHOW:
+            tg.send("Use /chart 1m, /chart 5m, /chart 15m or /chart 1d", chat)
+        elif not kite.logged_in():
+            tg.send("Kite is not logged in - send /login first.", chat)
+        elif not chart.ready():
+            tg.send("Installing the chart library (matplotlib) on this PC - try /chart again in a minute.", chat)
+        else:
+            try:
+                tg.send_photo(chart.render(kite, now(), cfg, tf), f"NIFTY {tf} chart {now():%H:%M}", chat)
+            except Exception as e:
+                tg.send(f"Chart failed: {type(e).__name__}: {e}", chat)
     elif cmd == "/trade":
         sub = (args[0].lower() if args else "")
         keys = {"lots": "man_lots", "target": "man_target", "stop": "man_stop", "refresh": "man_refresh", "flat": "man_flat"}
@@ -1012,7 +1043,7 @@ def handle(m, cfg, kite, tg, live):
         tg.send("Unknown command. Send /help.", chat)
 
 
-BUTTONS = {"trade": "/trade", "buy": "/trade", "sell": "/trade", "today": "/today", "start": "/resume", "stop": "/pause", "status": "/status", "settings": "/config",
+BUTTONS = {"chart": "/chart", "trade": "/trade", "buy": "/trade", "sell": "/trade", "today": "/today", "start": "/resume", "stop": "/pause", "status": "/status", "settings": "/config",
            "login": "/login", "levels": "/levels", "signal": "/signal", "backtest": "/backtest",
            "help": "/help", "menu": "/help", "hours": "/hours", "ok": "/ok", "paper": "/status",
            "swing": "/swing", "swingtest": "/swingtest",

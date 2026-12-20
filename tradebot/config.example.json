@@ -162,5 +162,7 @@
   "man_target": 0,
   "man_stop": 0,
   "man_refresh": 5,
-  "man_flat": "15:20"
+  "man_flat": "15:20",
+  "greeks_chart": true,
+  "greeks_chart_tf": "1m"
 }

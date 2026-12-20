@@ -3,5 +3,6 @@ kiteconnect>=5.0
 pandas>=1.5
 numpy>=1.23
 openpyxl>=3.0
+matplotlib>=3.5
 tzdata; platform_system == "Windows"
 yfinance>=0.2

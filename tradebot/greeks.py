@@ -363,4 +363,12 @@ class Auto:
         self.sent = slot                        # one try per slot, even if it fails
         line = compact(kite, now, cfg)
         if line:
+            if cfg.get("greeks_chart", True):   # the alert as a chart picture with the text + Buy buttons under it
+                try:
+                    import chart
+                    if chart.ready() and tg.send_photo(chart.render(kite, now, cfg, str(cfg.get("greeks_chart_tf", "1m"))),
+                                                        line, inline=buy_buttons()):
+                        return
+                except Exception as e:
+                    print("alert chart failed, sending text:", e)
             tg.send(line, inline=buy_buttons())   # tap Buy -> paper trade with a live P&L panel (manual.py)

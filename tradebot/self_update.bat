@@ -16,6 +16,7 @@ if errorlevel 1 (
 git -C "%SRC%" log -1 --format="%%h %%s" > "%DST%\data\update_info.txt"
 robocopy "%SRC%\tradebot" "%DST%" /E /XF config.json /XD data __pycache__ /NFL /NDL /NJH /NJS >> "%LOG%" 2>&1
 rmdir /s /q "%SRC%"
+"%PY%" -m pip install -q -r "%DST%\requirements.txt" >> "%LOG%" 2>&1
 "%PY%" "%DST%\check_e.py" > "%DST%\data\update_check.txt" 2>&1
 :start
 schtasks /Run /TN "TradeBot" >nul 2>&1

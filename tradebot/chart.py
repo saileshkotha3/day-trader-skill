@@ -1,0 +1,207 @@
+"""NIFTY chart pictures for Telegram, styled like your Kite chart.
+
+Panels: candles + Bollinger bands (20, 2) + EMA 9 (red) / EMA 21 (teal) + first-15-min zone box + running 15-min block
+        | volume (NIFTY current-month future - the index itself has no volume) | MACD (12, 26, 9) | ADX (14) with +DI / -DI
+        | RSI (14) | Stochastics (5, 3, 3).
+Used by: every auto "good" alert (setting greeks_chart, default on; tf greeks_chart_tf, default 1m) and /chart 1m|5m|15m|1d.
+matplotlib is installed automatically the first time if it is missing (alerts go out as text until it is ready).
+"""
+import datetime as dt
+import os
+import subprocess
+import sys
+import threading
+
+import numpy as np
+import pandas as pd
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DATA = os.path.join(HERE, "data")
+OUT = os.path.join(DATA, "chart.png")
+_install = {"started": False}
+_fut = {"day": None, "token": None, "sym": None}
+SHOW = {"1m": 120, "5m": 75, "15m": 60, "1d": 120}
+
+
+def ready():
+    """True if matplotlib can be used; otherwise start a one-time background pip install and return False."""
+    try:
+        import matplotlib  # noqa: F401
+        return True
+    except ImportError:
+        if not _install["started"]:
+            _install["started"] = True
+            threading.Thread(target=lambda: subprocess.run([sys.executable, "-m", "pip", "install", "-q", "matplotlib"],
+                                                           capture_output=True), daemon=True).start()
+        return False
+
+
+# ---------- indicators ----------
+def ema(s, n):
+    return s.ewm(span=n, adjust=False).mean()
+
+
+def rsi(c, n=14):
+    d = c.diff()
+    up = d.clip(lower=0).ewm(alpha=1 / n, adjust=False).mean()
+    dn = (-d.clip(upper=0)).ewm(alpha=1 / n, adjust=False).mean()
+    return 100 - 100 / (1 + up / dn.replace(0, np.nan))
+
+
+def adx(h, l, c, n=14):
+    up, dn = h.diff(), -l.diff()
+    pdm = np.where((up > dn) & (up > 0), up, 0.0)
+    mdm = np.where((dn > up) & (dn > 0), dn, 0.0)
+    tr = pd.concat([h - l, (h - c.shift()).abs(), (l - c.shift()).abs()], axis=1).max(axis=1)
+    atr = tr.ewm(alpha=1 / n, adjust=False).mean()
+    pdi = 100 * pd.Series(pdm, index=c.index).ewm(alpha=1 / n, adjust=False).mean() / atr
+    mdi = 100 * pd.Series(mdm, index=c.index).ewm(alpha=1 / n, adjust=False).mean() / atr
+    dx = 100 * (pdi - mdi).abs() / (pdi + mdi).replace(0, np.nan)
+    return dx.ewm(alpha=1 / n, adjust=False).mean(), pdi, mdi
+
+
+def stoch(h, l, c, k=5, ks=3, ds=3):
+    lo, hi = l.rolling(k).min(), h.rolling(k).max()
+    fast = 100 * (c - lo) / (hi - lo).replace(0, np.nan)
+    kk = fast.rolling(ks).mean()
+    return kk, kk.rolling(ds).mean()
+
+
+# ---------- data ----------
+def _future(kite, day):
+    if _fut["day"] != day:
+        try:
+            df = pd.DataFrame(kite.kc.instruments("NFO"))
+            df = df[(df["name"] == "NIFTY") & (df["instrument_type"] == "FUT")].copy()
+            df["expiry"] = pd.to_datetime(df["expiry"]).dt.date
+            r = df[df["expiry"] >= day].sort_values("expiry").iloc[0]
+            _fut.update(day=day, token=int(r["instrument_token"]), sym=r["tradingsymbol"])
+        except Exception:
+            _fut.update(day=day, token=None, sym=None)
+    return _fut["token"], _fut["sym"]
+
+
+def _volume(kite, start, end, interval):
+    tok, sym = _future(kite, end.date())
+    if not tok:
+        return None, None
+    try:
+        out = kite.kc.historical_data(tok, start, end, interval)
+        v = pd.DataFrame(out)
+        v["date"] = pd.to_datetime(v["date"]).dt.tz_localize(None)
+        return v.set_index("date")["volume"], sym
+    except Exception:
+        return None, sym
+
+
+def frames(kite, now, tf="1m"):
+    from kite_io import NIFTY_TOKEN
+    if tf == "1d":
+        c = kite.candles(NIFTY_TOKEN, now - dt.timedelta(days=400), now, "day")
+        vol, sym = _volume(kite, now - dt.timedelta(days=400), now, "day")
+    else:
+        c = kite.candles(NIFTY_TOKEN, now - dt.timedelta(days=5 if tf == "1m" else 12), now)
+        vol, sym = _volume(kite, now - dt.timedelta(days=5 if tf == "1m" else 12), now, "minute")
+        if tf in ("5m", "15m"):
+            rule = tf.replace("m", "min")
+            agg = {"open": "first", "high": "max", "low": "min", "close": "last"}
+            c = c.groupby(c.index.date, group_keys=False).apply(
+                lambda x: x.resample(rule, origin="start_day", offset="15min").agg(agg)).dropna()
+            if vol is not None:
+                vol = vol.groupby(vol.index.date, group_keys=False).apply(
+                    lambda x: x.resample(rule, origin="start_day", offset="15min").sum())
+    if vol is not None:
+        c["volume"] = vol.reindex(c.index)
+    return c, sym
+
+
+# ---------- drawing ----------
+def render(kite, now, cfg=None, tf="1m", title="", path=OUT):
+    """Draw the chart and return the PNG path (raises on failure; callers fall back to text)."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.patches import Rectangle
+
+    c, fsym = frames(kite, now, tf)
+    if len(c) < 30:
+        raise ValueError("not enough candles yet")
+    cl, hi, lo = c["close"], c["high"], c["low"]
+    mid = cl.rolling(20).mean(); sd = cl.rolling(20).std()
+    e9, e21 = ema(cl, 9), ema(cl, 21)
+    macd = ema(cl, 12) - ema(cl, 26); sig = ema(macd, 9)
+    ax_adx, pdi, mdi = adx(hi, lo, cl)
+    r = rsi(cl); sk, sdd = stoch(hi, lo, cl)
+    n = SHOW.get(tf, 120)
+    v = c.iloc[-n:]
+    x = np.arange(len(v)); sl = slice(len(c) - len(v), len(c))
+
+    plt.rcParams.update({"font.size": 9})
+    fig, ax = plt.subplots(6, 1, figsize=(7.2, 11.5), dpi=110, sharex=True,
+                           gridspec_kw={"height_ratios": [5, 1.2, 1.4, 1.4, 1.2, 1.2], "hspace": 0.06})
+    p = ax[0]
+    p.fill_between(x, (mid + 2 * sd).values[sl], (mid - 2 * sd).values[sl], color="#9e9e9e", alpha=0.22, lw=0)
+    p.plot(x, (mid + 2 * sd).values[sl], color="#333", lw=0.8); p.plot(x, (mid - 2 * sd).values[sl], color="#333", lw=0.8)
+    p.plot(x, mid.values[sl], color="#666", lw=0.6, ls=":")
+    p.plot(x, e9.values[sl], color="#e57373", lw=1.2, label="EMA 9")
+    p.plot(x, e21.values[sl], color="#4db6ac", lw=1.2, label="EMA 21")
+    up = v["close"] >= v["open"]
+    w = 0.6
+    for i, (o, h_, l_, c_) in enumerate(zip(v["open"], v["high"], v["low"], v["close"])):
+        col = "#26a69a" if c_ >= o else "#ef5350"
+        p.vlines(i, l_, h_, color=col, lw=0.8)
+        p.add_patch(Rectangle((i - w / 2, min(o, c_)), w, max(abs(c_ - o), 0.05), color=col))
+    if tf in ("1m", "5m", "15m"):
+        today = v[v.index.date == now.date()]
+        f15 = today[today.index.time < dt.time(9, 30)]
+        if len(f15):   # first-15-min zone box, like the zone in the channel chart
+            i0 = int(np.where(v.index == f15.index[0])[0][0])
+            p.add_patch(Rectangle((i0 - 0.5, f15["low"].min()), len(v) - i0, f15["high"].max() - f15["low"].min(),
+                                  facecolor="#fff3e0", edgecolor="#333", lw=0.8, alpha=0.55, zorder=0))
+        if tf == "1m":   # running 15-min block
+            start = now.replace(minute=now.minute - now.minute % 15, second=0, microsecond=0)
+            blk = v[v.index >= start]
+            if len(blk):
+                i0 = len(v) - len(blk)
+                col = "#c8e6c9" if blk["close"].iloc[-1] >= blk["open"].iloc[0] else "#ffcdd2"
+                p.axvspan(i0 - 0.5, len(v) - 0.5, color=col, alpha=0.5, zorder=0)
+    last = float(cl.iloc[-1])
+    p.axhline(last, color="#43a047", ls="--", lw=0.8)
+    p.text(0.985, last, f"{last:,.2f}", va="bottom", ha="right", fontsize=9, color="white", transform=p.get_yaxis_transform(),
+           bbox=dict(boxstyle="round,pad=0.2", fc="#43a047", ec="none"))
+    p.set_title(f"NIFTY 50  {tf}  {now:%d %b %H:%M}" + (f"   {title}" if title else ""), loc="left", fontsize=11, fontweight="bold")
+    p.legend(loc="upper left", fontsize=7, frameon=False)
+    vb = ax[1]
+    if "volume" in v and v["volume"].notna().any():
+        vb.bar(x, v["volume"].fillna(0), color=np.where(up, "#80cbc4", "#ef9a9a"), width=0.8)
+        vb.text(0.01, 0.8, f"volume ({fsym} future)", transform=vb.transAxes, fontsize=7)
+    else:
+        vb.text(0.5, 0.5, "Volume not available", ha="center", va="center", transform=vb.transAxes, color="#999")
+    m = ax[2]
+    hist = (macd - sig).values[sl]
+    m.bar(x, hist, color=np.where(hist >= 0, "#80cbc4", "#ef9a9a"), width=0.8)
+    m.plot(x, macd.values[sl], color="#222", lw=0.9); m.plot(x, sig.values[sl], color="#e53935", lw=0.9)
+    m.text(0.01, 0.8, f"MACD (12,26,9)  {macd.iloc[-1]:.2f} / {sig.iloc[-1]:.2f}", transform=m.transAxes, fontsize=7)
+    a = ax[3]
+    a.plot(x, ax_adx.values[sl], color="#222", lw=0.9); a.plot(x, pdi.values[sl], color="#43a047", lw=0.9)
+    a.plot(x, mdi.values[sl], color="#e53935", lw=0.9)
+    a.text(0.01, 0.8, f"ADX (14) {ax_adx.iloc[-1]:.1f} | +DI {pdi.iloc[-1]:.1f} | -DI {mdi.iloc[-1]:.1f}", transform=a.transAxes, fontsize=7)
+    rr = ax[4]
+    rr.plot(x, r.values[sl], color="#222", lw=0.9)
+    for y in (30, 70):
+        rr.axhline(y, color="#bbb", lw=0.6)
+    rr.set_ylim(0, 100); rr.text(0.01, 0.78, f"RSI (14) {r.iloc[-1]:.1f}", transform=rr.transAxes, fontsize=7)
+    s = ax[5]
+    s.plot(x, sk.values[sl], color="#222", lw=0.9); s.plot(x, sdd.values[sl], color="#e53935", lw=0.9)
+    for y in (20, 80):
+        s.axhline(y, color="#bbb", lw=0.6)
+    s.set_ylim(0, 100); s.text(0.01, 0.78, f"Stochastics (5,3,3) {sk.iloc[-1]:.1f} / {sdd.iloc[-1]:.1f}", transform=s.transAxes, fontsize=7)
+    for k_ in ax:
+        k_.yaxis.tick_right(); k_.grid(color="#eee", lw=0.6); k_.set_xlim(-1, len(v) + 1)
+    step = max(1, len(v) // 6)
+    fmt = "%d %b" if tf == "1d" else "%H:%M"
+    s.set_xticks(x[::step]); s.set_xticklabels([t.strftime(fmt) for t in v.index[::step]])
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fig.savefig(path, bbox_inches="tight")
+    plt.close(fig)
+    return path
