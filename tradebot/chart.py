@@ -1,4 +1,4 @@
-"""NIFTY chart pictures for Telegram, styled like your Kite chart.
+"""Chart pictures for Telegram (NIFTY, indices or any NSE share), styled like your Kite chart.
 
 Panels: candles + Bollinger bands (20, 2) + EMA 9 (red) / EMA 21 (teal) + first-15-min zone box + running 15-min block
         | volume (NIFTY current-month future - the index itself has no volume) | MACD (12, 26, 9) | ADX (14) with +DI / -DI
@@ -20,7 +20,7 @@ DATA = os.path.join(HERE, "data")
 OUT = os.path.join(DATA, "chart.png")
 _install = {"started": False}
 _fut = {"day": None, "token": None, "sym": None}
-SHOW = {"1m": 120, "5m": 75, "15m": 60, "1d": 120}
+SHOW = {"1m": 120, "3m": 100, "5m": 75, "10m": 75, "15m": 60, "30m": 60, "1h": 60, "1d": 120}
 
 
 def ready():
@@ -81,7 +81,7 @@ def _future(kite, day):
     return _fut["token"], _fut["sym"]
 
 
-def _volume(kite, start, end, interval):
+def _volume_unused(kite, start, end, interval):
     tok, sym = _future(kite, end.date())
     if not tok:
         return None, None
@@ -94,36 +94,77 @@ def _volume(kite, start, end, interval):
         return None, sym
 
 
-def frames(kite, now, tf="1m"):
-    from kite_io import NIFTY_TOKEN
-    if tf == "1d":
-        c = kite.candles(NIFTY_TOKEN, now - dt.timedelta(days=400), now, "day")
-        vol, sym = _volume(kite, now - dt.timedelta(days=400), now, "day")
-    else:
-        c = kite.candles(NIFTY_TOKEN, now - dt.timedelta(days=5 if tf == "1m" else 12), now)
-        vol, sym = _volume(kite, now - dt.timedelta(days=5 if tf == "1m" else 12), now, "minute")
-        if tf in ("5m", "15m"):
-            rule = tf.replace("m", "min")
-            agg = {"open": "first", "high": "max", "low": "min", "close": "last"}
-            c = c.groupby(c.index.date, group_keys=False).apply(
-                lambda x: x.resample(rule, origin="start_day", offset="15min").agg(agg)).dropna()
-            if vol is not None:
-                vol = vol.groupby(vol.index.date, group_keys=False).apply(
-                    lambda x: x.resample(rule, origin="start_day", offset="15min").sum())
-    if vol is not None:
-        c["volume"] = vol.reindex(c.index)
-    return c, sym
+IV = {"1m": "minute", "3m": "3minute", "5m": "5minute", "10m": "10minute", "15m": "15minute",
+      "30m": "30minute", "1h": "60minute", "1d": "day"}
+BACK = {"1m": 4, "3m": 8, "5m": 12, "10m": 20, "15m": 25, "30m": 50, "1h": 90, "1d": 420}   # days fetched (indicator warm-up)
+TF_ALIAS = {"1": "1m", "1min": "1m", "3": "3m", "5": "5m", "5min": "5m", "10": "10m", "15": "15m", "15min": "15m",
+            "30": "30m", "30min": "30m", "60": "1h", "60m": "1h", "1hr": "1h", "h": "1h", "d": "1d", "day": "1d",
+            "daily": "1d", "1day": "1d"}
+SYM_ALIAS = {"NIFTY": "NIFTY 50", "NIFTY50": "NIFTY 50", "BANKNIFTY": "NIFTY BANK", "BANK NIFTY": "NIFTY BANK",
+             "FINNIFTY": "NIFTY FIN SERVICE", "MIDCPNIFTY": "NIFTY MID SELECT", "VIX": "INDIA VIX"}
+_nse = {"day": None, "df": None}
+
+
+def tf_of(word):
+    w = word.lower()
+    w = TF_ALIAS.get(w, w)
+    return w if w in IV else None
+
+
+def resolve(kite, sym, day):
+    """NSE share / index name -> (token, display name, is_index). Raises ValueError with suggestions if unknown."""
+    if _nse["day"] != day:
+        _nse.update(day=day, df=pd.DataFrame(kite.kc.instruments("NSE")))
+    df = _nse["df"]
+    s = SYM_ALIAS.get(sym.upper().strip(), sym.upper().strip())
+    r = df[df["tradingsymbol"].str.upper() == s]
+    if r.empty:
+        r = df[(df["segment"] == "INDICES") & (df["name"].astype(str).str.upper() == s)]
+    if r.empty:
+        like = df[df["tradingsymbol"].str.upper().str.startswith(s[:4]) & (df["instrument_type"] == "EQ")]["tradingsymbol"].head(6)
+        raise ValueError(f"'{sym}' not found on NSE." + (" Did you mean: " + ", ".join(like) + "?" if len(like) else ""))
+    r = r.iloc[0]
+    return int(r["instrument_token"]), r["tradingsymbol"], r["segment"] == "INDICES"
+
+
+def _hist(kite, token, start, end, interval):
+    out = kite.kc.historical_data(token, start, end, interval)
+    df = pd.DataFrame(out)
+    if df.empty:
+        return pd.DataFrame(columns=["open", "high", "low", "close", "volume"])
+    df["date"] = pd.to_datetime(df["date"]).dt.tz_localize(None)
+    return df.set_index("date").sort_index()
+
+
+def frames(kite, now, tf="1m", sym="NIFTY 50"):
+    """Candles (+ volume) for a share or index at Kite's native interval. Index volume: NIFTY uses its future."""
+    token, name, is_index = resolve(kite, sym, now.date())
+    start = now - dt.timedelta(days=BACK[tf])
+    c = _hist(kite, token, start, now, IV[tf])
+    vsrc = name
+    if is_index:
+        c = c.drop(columns=["volume"], errors="ignore")
+        vsrc = None
+        if name == "NIFTY 50":
+            ftok, fsym = _future(kite, now.date())
+            if ftok:
+                try:
+                    c["volume"] = _hist(kite, ftok, start, now, IV[tf])["volume"].reindex(c.index)
+                    vsrc = fsym + " future"
+                except Exception:
+                    pass
+    return c, name, vsrc
 
 
 # ---------- drawing ----------
-def render(kite, now, cfg=None, tf="1m", title="", path=OUT):
+def render(kite, now, cfg=None, tf="1m", title="", path=OUT, sym="NIFTY 50"):
     """Draw the chart and return the PNG path (raises on failure; callers fall back to text)."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     from matplotlib.patches import Rectangle
 
-    c, fsym = frames(kite, now, tf)
+    c, name, vsrc = frames(kite, now, tf, sym)
     if len(c) < 30:
         raise ValueError("not enough candles yet")
     cl, hi, lo = c["close"], c["high"], c["low"]
@@ -151,7 +192,7 @@ def render(kite, now, cfg=None, tf="1m", title="", path=OUT):
         col = "#26a69a" if c_ >= o else "#ef5350"
         p.vlines(i, l_, h_, color=col, lw=0.8)
         p.add_patch(Rectangle((i - w / 2, min(o, c_)), w, max(abs(c_ - o), 0.05), color=col))
-    if tf in ("1m", "5m", "15m"):
+    if tf in ("1m", "3m", "5m", "10m", "15m"):
         today = v[v.index.date == now.date()]
         f15 = today[today.index.time < dt.time(9, 30)]
         if len(f15):   # first-15-min zone box, like the zone in the channel chart
@@ -169,12 +210,12 @@ def render(kite, now, cfg=None, tf="1m", title="", path=OUT):
     p.axhline(last, color="#43a047", ls="--", lw=0.8)
     p.text(0.985, last, f"{last:,.2f}", va="bottom", ha="right", fontsize=9, color="white", transform=p.get_yaxis_transform(),
            bbox=dict(boxstyle="round,pad=0.2", fc="#43a047", ec="none"))
-    p.set_title(f"NIFTY 50  {tf}  {now:%d %b %H:%M}" + (f"   {title}" if title else ""), loc="left", fontsize=11, fontweight="bold")
+    p.set_title(f"{name}  {tf}  {now:%d %b %H:%M}" + (f"   {title}" if title else ""), loc="left", fontsize=11, fontweight="bold")
     p.legend(loc="upper left", fontsize=7, frameon=False)
     vb = ax[1]
     if "volume" in v and v["volume"].notna().any():
         vb.bar(x, v["volume"].fillna(0), color=np.where(up, "#80cbc4", "#ef9a9a"), width=0.8)
-        vb.text(0.01, 0.8, f"volume ({fsym} future)", transform=vb.transAxes, fontsize=7)
+        vb.text(0.01, 0.8, f"volume ({vsrc})", transform=vb.transAxes, fontsize=7)
     else:
         vb.text(0.5, 0.5, "Volume not available", ha="center", va="center", transform=vb.transAxes, color="#999")
     m = ax[2]
@@ -199,7 +240,7 @@ def render(kite, now, cfg=None, tf="1m", title="", path=OUT):
     for k_ in ax:
         k_.yaxis.tick_right(); k_.grid(color="#eee", lw=0.6); k_.set_xlim(-1, len(v) + 1)
     step = max(1, len(v) // 6)
-    fmt = "%d %b" if tf == "1d" else "%H:%M"
+    fmt = "%d %b" if tf == "1d" else ("%d %b %H:%M" if tf in ("30m", "1h") else "%H:%M")
     s.set_xticks(x[::step]); s.set_xticklabels([t.strftime(fmt) for t in v.index[::step]])
     os.makedirs(os.path.dirname(path), exist_ok=True)
     fig.savefig(path, bbox_inches="tight")
