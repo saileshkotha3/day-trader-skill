@@ -27,7 +27,7 @@ Telegram commands (only from chat ids listed in config.json):
   /whatsapptest     send a test WhatsApp message (setup: top of notify.py)
   /m17              M17 paper book (NIFTY options, live): minute-17 rule, improved version, 10 lots; /m17 on | off | reset
   /m17test [days]   NIFTY 30-min minute-17 options backtest: current (+5%/-3%) vs improved (trailing stop, move >= 10 pts); no trade before 10:15, on expiry day or when VIX is 16-18; default 365 days
-  /chart            chart picture like your Kite chart (candles, Bollinger, EMA 9/21, volume, MACD, ADX, RSI, Stochastics) for NIFTY, BANKNIFTY or any NSE share, one or many timeframes side by side in ONE picture: /chart = NIFTY 1m+5m+15m, /chart RELIANCE 1m 5m 15m, /chart BANKNIFTY 15m (1m 3m 5m 10m 15m 30m 1h 1d 1w 1M = month, up to 4; /chart RELIANCE monthly); tap the buttons under a chart to switch. The auto good alerts come as the 1m+5m+15m picture with the last 15 candles each (/set greeks_chart_candles 10; /set greeks_chart_tf 1m = only 1m; /set greeks_chart false = text only)
+  /chart            chart picture like your Kite chart (candles, Bollinger, EMA 9/21, volume, MACD, ADX, RSI, Stochastics) for NIFTY, BANKNIFTY or any NSE share, one or many timeframes side by side in ONE picture: /chart = NIFTY 1m+5m+15m+30m (2x2 grid), /chart RELIANCE 1m 5m 15m, /chart BANKNIFTY 15m (1m 3m 5m 10m 15m 30m 1h 1d 1w 1M = month, up to 4; /chart RELIANCE monthly); tap the buttons under a chart to switch. The auto good alerts come as the 1m+5m+15m+30m 2x2 picture with the last 15 candles each (/set greeks_chart_candles 10; /set greeks_chart_tf 1m = only 1m; /set greeks_chart false = text only)
   /trade            PAPER Buy CE / Buy PE / Sell buttons (NIFTY ATM, nearest weekly; the auto Greeks alerts at min 1,2,3 also carry Buy buttons for their best CE / PE), filled at the live price, P&L updated live every 5 s; /trade lots 10 (default 10) | target 1000 | stop 1000 | refresh 5 | history | reset (all out at 15:20)
   /favtrade         your 5-min flow rule, PAPER: 10:30-13:00 when VIX is 13-15, at min 3 of every 5 min, last 5 min > 80% up -> best CE, > 80% down -> best PE, 10 lots, exit +Rs 1000 / -Rs 4000 net or end of the entry minute; /favtrade on | off | reset | lots | target | stop | thr
   good              (just type it) one line: 'NIFTY 22 Dec | CE 25700 | PE 25750'; 'good ce' / 'good pe' for one side
@@ -138,7 +138,7 @@ class Telegram:
                              ["\U0001f6d2 Trade", "\u23f0 Hours", "\U0001f9ea Backtest", "\u2753 Help"]],
                 "resize_keyboard": True, "is_persistent": True}
     COMMANDS = [  # Telegram's blue Menu button (max 100); order = most used first
-        ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("chart", "Chart: /chart RELIANCE 1m 5m 15m (one picture)"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
+        ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("chart", "NIFTY 1m 5m 15m 30m chart (or /chart RELIANCE 5m 1d)"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
         ("plan", "Buy / wait / don't buy: /plan RBLBANK (add a date or 'full')"), ("swing", "Stock swing scan now"),
         ("swingpaper", "Swing paper books (trail, run, big move)"), ("bigmove", "Big-move candidates (3-4 month holds)"),
         ("sectors", "Sector status: today / 1W / 1M / 3M"), ("movers", "Intraday movers now + levels"),
@@ -1036,12 +1036,12 @@ def handle(m, cfg, kite, tg, live):
 
 def send_charts(cfg, kite, tg, chat, args):
     """/chart [SHARE] [TF ...]  e.g. /chart RELIANCE 1m 5m 15m - several timeframes come side by side in ONE picture.
-    No timeframe = your default greeks_chart_tf (1m,5m,15m). Buttons under the picture switch timeframe."""
+    No timeframe = NIFTY 50 1m,5m,15m,30m (setting chart_tf). Buttons under the picture switch timeframe."""
     words = [w for a in args for w in a.replace(",", " ").split()]
     tfs = list(dict.fromkeys(chart.tf_of(w) for w in words if chart.tf_of(w)))[:4]
     sym = " ".join(w for w in words if not chart.tf_of(w)).strip() or "NIFTY 50"
     if not tfs:
-        tfs = [t for t in (chart.tf_of(x) for x in str(cfg.get("greeks_chart_tf", "1m,5m,15m")).split(",")) if t] or ["1m", "5m", "15m"]
+        tfs = [t for t in (chart.tf_of(x) for x in str(cfg.get("chart_tf", "1m,5m,15m,30m")).split(",")) if t] or ["1m", "5m", "15m", "30m"]
     if not kite.logged_in():
         tg.send("Kite is not logged in - send /login first.", chat)
         return
@@ -1058,8 +1058,8 @@ def send_charts(cfg, kite, tg, chat, args):
         tg.send(f"Chart {sym} failed: {type(e).__name__}: {e}", chat)
         return
     key, cur = name.replace(":", "")[:36], ",".join(tfs)
-    opts = [["1m,5m,15m", "1d,1w,1mo"], ["1m", "3m", "5m", "15m"], ["30m", "1h", "1d", "1w", "1mo"]]
-    show = {"1m,5m,15m": "1m + 5m + 15m", "1d,1w,1mo": "D + W + M", "1d": "1D", "1w": "1W", "1mo": "1M"}
+    opts = [["1m,5m,15m,30m", "1d,1w,1mo"], ["1m", "3m", "5m", "15m"], ["30m", "1h", "1d", "1w", "1mo"]]
+    show = {"1m,5m,15m,30m": "1m 5m 15m 30m", "1d,1w,1mo": "D + W + M", "1d": "1D", "1w": "1W", "1mo": "1M"}
     btns = [[{"text": ("\u2705 " if t == cur else "") + show.get(t, t), "callback_data": f"tb:ch:{key}:{t}"}
              for t in row] for row in opts]
     tg.send_photo(path, f"{name} {' + '.join(chart.LABEL.get(t, t) for t in tfs)} chart {now():%d %b %H:%M}", chat, inline=btns)

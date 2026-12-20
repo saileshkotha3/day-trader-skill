@@ -366,7 +366,7 @@ class Auto:
             if cfg.get("greeks_chart", True):   # the alert as a chart picture with the text + Buy buttons under it
                 try:
                     import chart
-                    if chart.ready() and tg.send_photo(chart.render(kite, now, cfg, str(cfg.get("greeks_chart_tf", "1m,5m,15m")),
+                    if chart.ready() and tg.send_photo(chart.render(kite, now, cfg, str(cfg.get("greeks_chart_tf", "1m,5m,15m,30m")),
                                                                      candles=int(cfg.get("greeks_chart_candles", 15) or 15)),
                                                         line, inline=buy_buttons()):
                         return

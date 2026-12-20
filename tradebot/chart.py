@@ -270,10 +270,23 @@ def render(kite, now, cfg=None, tf="1m", title="", path=OUT, sym="NIFTY 50", can
         data.append((t, c, name, vsrc))
     k = len(tfs)
     plt.rcParams.update({"font.size": 9 if k == 1 else 8})
-    fig, ax = plt.subplots(6, k, figsize=(7.2 if k == 1 else 5.6 * k, 11.5), dpi=110, sharex="col", squeeze=False,
-                           gridspec_kw={"height_ratios": [5, 1.2, 1.4, 1.4, 1.2, 1.2], "hspace": 0.06, "wspace": 0.16})
+    hr = [5, 1.2, 1.4, 1.4, 1.2, 1.2]
+    if k == 4:   # 2 x 2 grid (1m 5m / 15m 30m): tall picture that fits a phone held upright
+        fig = plt.figure(figsize=(11.2, 19.5), dpi=110)
+        outer = fig.add_gridspec(2, 2, hspace=0.12, wspace=0.16)
+        cols = []
+        for j in range(4):
+            inner = outer[j // 2, j % 2].subgridspec(6, 1, height_ratios=hr, hspace=0.06)
+            first = fig.add_subplot(inner[0])
+            cols.append([first] + [fig.add_subplot(inner[i], sharex=first) for i in range(1, 6)])
+            for a_ in cols[-1][:-1]:
+                a_.tick_params(labelbottom=False)
+    else:
+        fig, ax = plt.subplots(6, k, figsize=(7.2 if k == 1 else 5.6 * k, 11.5), dpi=110, sharex="col", squeeze=False,
+                               gridspec_kw={"height_ratios": hr, "hspace": 0.06, "wspace": 0.16})
+        cols = [list(ax[:, j]) for j in range(k)]
     for j, (t, c, name, vsrc) in enumerate(data):
-        _draw(list(ax[:, j]), c, name, vsrc, t, now, title if j == 0 else "",
+        _draw(cols[j], c, name, vsrc, t, now, title if j == 0 else "",
               candles or (SHOW.get(t, 120) if k == 1 else COMBO_SHOW.get(t, 60)), big=k == 1)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     fig.savefig(path, bbox_inches="tight")
