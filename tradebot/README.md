@@ -396,7 +396,10 @@ Paper trading only - no orders are ever placed.
 - `/chart ranges` (button **📊 Range bars 1m 5m 15m 30m** under the Chart picture) = Kite's 1m, 5m, 15m, 30m range charts in
   one 2x2 picture. Kite changes its auto bar size with the timeframe: about 18 / 78 / 100 / 134 pts (settings
   `rangebar1_pts`, `rangebar_pts`, `rangebar15_pts`, `rangebar30_pts`; 0 = auto). `/chart range1|range|range15|range30` = one.
-- Range size: `rangebar_pts` (0 = auto, 0.3% of NIFTY = about 77 pts, matching Kite's 5m range chart in Dec 2026). Bars are built from
+- Auto range size = Kite's own rule (from ChartIQ, the chart library inside Kite): **30 x (highest high - lowest low of the
+  last 300 candles of that interval) / height of the price panel in pixels**, so each bar is about 30 px tall on screen.
+  That is why 1m, 5m, 15m and 30m differ and change with volatility. `rangebar_panel_px` (default 230, matched your
+  screenshots) = your chart's panel height. Bars are built from
   5-minute closes of the last 7 days, so the exact bar edges can differ a little from Kite's if Kite started counting earlier.
 - It is a map, not a buy signal: range-bar breaks alone lost money in the 1-year test.
 - Off switches: `/set rangebar_alert false`, `/set rangebar_chart false`.

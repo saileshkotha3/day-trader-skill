@@ -3,7 +3,8 @@
 Range bars (as on your Kite chart when you pick "Range bars" instead of candles):
   - a bar has no fixed time; it is finished only when NIFTY has moved a fixed number of points (the "range size")
   - built here from 5-minute closes, like Kite's 5m range-bar chart (about 77 pts in Dec 2026; MACD/RSI/Stoch matched it).
-    Default = 0.3% of NIFTY; /set rangebar_pts 77 (or any size your Kite chart shows) to fix it (0 = auto)
+    Auto size = Kite's own rule: 30 x (high - low of the last 300 candles of that interval) / chart height in pixels
+    (rangebar_panel_px, default 230). /set rangebar_pts 77 (or any size your Kite chart shows) fixes it (0 = auto)
   - /chart ranges = Kite's 1m, 5m, 15m and 30m range charts in ONE picture (sizes ~18 / 78 / 100 / 134 pts;
     rangebar1_pts / rangebar_pts / rangebar15_pts / rangebar30_pts); /chart range1|range|range15|range30 = one of them
   - /chart range = the range-bar chart itself (bars, Bollinger, EMA 9/21, per-day pink CPR boxes, MACD/ADX/RSI/Stoch on the bars)
@@ -20,8 +21,6 @@ import datetime as dt
 import time
 
 TOKEN = 256265          # NIFTY 50 index
-AUTO_PCT = 0.003        # Kite 5m range-bar chart: about 77 pts at NIFTY ~25,800 (Dec 2026)
-AUTO_PCT30 = 0.0053     # Kite 30m range-bar chart: about 136 pts (MACD/RSI/Stoch matched with bars from 5-min closes)
 _cache = {"t": 0.0, "key": None, "v": None}
 
 
@@ -29,31 +28,38 @@ def _n(x):
     return f"{x:,.0f}"
 
 
-PCT = {"range1": 0.00072, "range": 0.003, "range15": 0.0039, "range30": 0.0052}   # Kite auto sizes, Dec 2026:
 KEY = {"range1": "rangebar1_pts", "range": "rangebar_pts", "range15": "rangebar15_pts", "range30": "rangebar30_pts"}
-# 1m ~18.5 pts (from 1-min closes), 5m ~78, 15m ~100, 30m ~134 (from 5-min closes) - matched on MACD/RSI/Stoch/ADX
+RULE = {"range1": None, "range": "5min", "range15": "15min", "range30": "30min"}   # the chart interval of each range chart
+PANEL_PX = 230          # height (pixels) of the price panel on your Kite chart; 230 matched all four of your screenshots
 
 
-def size(cfg, px, tf="range"):
-    """Range size in points for range chart tf: its setting (rangebar1_pts / rangebar_pts / rangebar15_pts /
-    rangebar30_pts) or, when 0, the auto % of NIFTY that matched Kite."""
+def span300(c, tf="range"):
+    """Highest high - lowest low of the LAST 300 candles of that chart's interval (1m / 5m / 15m / 30m)."""
+    x = c[["high", "low", "close"]].dropna()
+    rule = RULE.get(tf)
+    if rule:
+        x = x.resample(rule, label="left", origin="start_day", offset="15min").agg(
+            {"high": "max", "low": "min", "close": "last"}).dropna()
+    x = x.tail(300)
+    return float(max(x["high"].max(), x["close"].max()) - min(x["low"].min(), x["close"].min()))
+
+
+def size(cfg, c, tf="range"):
+    """Range size in points for range chart tf -> (points, auto?).
+    Its setting (rangebar1_pts / rangebar_pts / rangebar15_pts / rangebar30_pts) when > 0, else Kite's own auto rule
+    (ChartIQ, the chart library inside Kite):  size = 30 x (high - low of the last 300 candles) / price-panel height px
+    i.e. Kite makes each range bar about 30 pixels tall on your screen. c = candles (1-min for range1, else 5-min)."""
     try:
         r = float((cfg or {}).get(KEY.get(tf, "rangebar_pts"), 0) or 0)
     except (TypeError, ValueError):
         r = 0
-    return (round(r, 2), False) if r > 0 else (round(px * PCT.get(tf, AUTO_PCT), 1), True)
-
-
-def base_px(df):
-    """Price the auto size is worked out from: the PREVIOUS day's last close, so the size stays fixed all day
-    (it changes only from one day to the next as NIFTY moves). Falls back to the latest close."""
+    if r > 0:
+        return round(r, 2), False
     try:
-        col = df["close"] if hasattr(df, "columns") else df
-        d = col.index[-1].date()
-        prev = col[col.index.date < d]
-        return float((prev if len(prev) else col).iloc[-1])
-    except Exception:
-        return float(df["close"].iloc[-1]) if hasattr(df, "columns") else float(df.iloc[-1])
+        px = float((cfg or {}).get("rangebar_panel_px", 0) or 0) or PANEL_PX
+    except (TypeError, ValueError):
+        px = PANEL_PX
+    return round(max(30 * span300(c, tf) / px, 1.0), 1), True
 
 
 def build(closes, R):
@@ -98,7 +104,7 @@ def levels(kite, now, cfg=None):
     done = df[df.index < blk]["close"]          # only finished 5-min candles build range bars (like Kite)
     if len(done) < 10:
         return None
-    R, auto = size(cfg, base_px(done))
+    R, auto = size(cfg, df[df.index < blk])
     bars, lo, hi = build(done, R)
     streak = 0
     if bars:

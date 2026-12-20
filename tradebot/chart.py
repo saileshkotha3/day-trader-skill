@@ -187,7 +187,7 @@ def frames(kite, now, tf="1m", sym="NIFTY 50", live=False, cfg=None):
         c = c[["open", "high", "low", "close"]].dropna()
         if len(c) < 10:
             return c, name, None
-        return rangebar.ohlc(c, rangebar.size(cfg, rangebar.base_px(c), tf)[0]), name, None
+        return rangebar.ohlc(c, rangebar.size(cfg, c, tf)[0]), name, None
     if tf in ("1w", "1mo") and len(c):
         agg = {"open": "first", "high": "max", "low": "min", "close": "last"}
         if "volume" in c:
