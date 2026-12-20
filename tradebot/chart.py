@@ -269,6 +269,10 @@ def render(kite, now, cfg=None, tf="1m", title="", path=OUT, sym="NIFTY 50", can
             raise ValueError(f"not enough {t} candles yet")
         data.append((t, c, name, vsrc))
     k = len(tfs)
+    zoom = {}   # setting chart_zoom "1m:20,5m:20" = in combined pictures show only the last 20 candles of 1m and 5m
+    for part in str((cfg or {}).get("chart_zoom", "1m:20,5m:20") or "").split(","):
+        if ":" in part and tf_of(part.split(":")[0].strip()) and part.split(":")[1].strip().isdigit():
+            zoom[tf_of(part.split(":")[0].strip())] = max(10, int(part.split(":")[1]))
     plt.rcParams.update({"font.size": 9 if k == 1 else 8})
     hr = [5, 1.2, 1.4, 1.4, 1.2, 1.2]
     if k == 4:   # 2 x 2 grid (1m 5m / 15m 30m): tall picture that fits a phone held upright
@@ -287,7 +291,7 @@ def render(kite, now, cfg=None, tf="1m", title="", path=OUT, sym="NIFTY 50", can
         cols = [list(ax[:, j]) for j in range(k)]
     for j, (t, c, name, vsrc) in enumerate(data):
         _draw(cols[j], c, name, vsrc, t, now, title if j == 0 else "",
-              candles or (SHOW.get(t, 120) if k == 1 else COMBO_SHOW.get(t, 60)), big=k == 1)
+              candles or (SHOW.get(t, 120) if k == 1 else zoom.get(t) or COMBO_SHOW.get(t, 60)), big=k == 1)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     fig.savefig(path, bbox_inches="tight")
     plt.close(fig)
