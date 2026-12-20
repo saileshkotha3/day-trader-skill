@@ -138,7 +138,7 @@ class Telegram:
                              ["\u2699\ufe0f Settings", "\U0001f9ea Backtest", "\U0001f504 Update"]],
                 "resize_keyboard": True, "is_persistent": True}
     COMMANDS = [  # Telegram's blue Menu button (max 100); order = most used first
-        ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("chart", "NIFTY 1m 5m 15m 30m chart (or /chart RELIANCE 5m 1d)"), ("live", "LIVE NIFTY chart every 5 sec + paper Buy/Sell under it"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
+        ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("chart", "NIFTY 1m 5m 15m 30m chart (or /chart RELIANCE 5m 1d)"), ("live", "LIVE NIFTY chart every 5 sec + paper Buy/Sell under it"), ("view", "View-only live chart group: /view on | off"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
         ("plan", "Buy / wait / don't buy: /plan RBLBANK (add a date or 'full')"), ("swing", "Stock swing scan now"),
         ("swingpaper", "Swing paper books (trail, run, big move)"), ("bigmove", "Big-move candidates (3-4 month holds)"),
         ("sectors", "Sector status: today / 1W / 1M / 3M"), ("movers", "Intraday movers now + levels"),
@@ -483,7 +483,11 @@ def handle(m, cfg, kite, tg, live):
     chat = (m.get("chat") or {}).get("id")
     if chat not in tg.chats:
         if m.get("text", "").startswith("/start"):
-            tg.send(f"Not authorised. Your chat id is {chat}. Put it in config.json -> telegram_chat_ids.", chat)
+            if str(chat).startswith("-"):   # a group: offer it as the view-only live chart group
+                tg.send(f"This group's chat id is {chat}.\nTo show the live 4-chart view here, send this in your main TradeBot chat:\n"
+                        f"/set live_view_chat {chat}", chat)
+            else:
+                tg.send(f"Not authorised. Your chat id is {chat}. Put it in config.json -> telegram_chat_ids.", chat)
         return
     if m.get("_cb"):
         cq = m["_cb"]
@@ -808,6 +812,13 @@ def handle(m, cfg, kite, tg, live):
                 os.replace(m17paper.BOOK, m17paper.BOOK + f".{now():%Y%m%d%H%M}.bak")
             msg = "M17 paper book reset (old one kept as a .bak file)."
         tg.send((msg + "\n\n" if msg else "") + m17paper.report(cfg), chat)
+    elif cmd == "/view":
+        sub = (args[0].lower() if args else "")
+        if sub in ("on", "start"):
+            VIEW.off = False
+        elif sub in ("off", "stop"):
+            VIEW.off = True
+        tg.send(VIEW.status(cfg), chat)
     elif cmd == "/live":
         LIVE.start(cfg, kite, tg, chat, now())
     elif cmd == "/chart":
@@ -1249,6 +1260,7 @@ GREEKS_AUTO = greeks.Auto()
 FAV = favtrade.Engine()
 MAN = manual.Engine()
 LIVE = livechart.Live(MAN)   # live chart with paper Buy / Sell under the picture
+VIEW = livechart.View()      # view-only live chart in a separate group (live_view_chat)
 
 
 def intraday_auto(cfg, kite, state):
@@ -1621,6 +1633,10 @@ def main():
             except Exception as e:  # never let the T88 paper book stop the other books
                 traceback.print_exc()
                 print("t88 tick failed:", e)
+            try:
+                VIEW.tick(cfg, kite, tg, now())
+            except Exception as e:  # never let the view-only chart stop the bot
+                print("live view tick failed:", e)
             try:
                 LIVE.tick(cfg, kite, tg, now())
             except Exception as e:  # never let the live chart stop the bot

@@ -252,3 +252,79 @@ class Live:
             self.busy = False
             if s.get("fails", 0) >= 3 and s.get("on"):
                 self.stop(tg, "Live chart stopped (3 errors in a row).")
+
+
+class View:
+    """View-only live chart in a separate Telegram group (setting live_view_chat = the group's chat id).
+    Weekdays 09:15-15:30: one NIFTY 1m/5m/15m/30m picture in that group, redrawn every live_view_every seconds
+    (default 5), no buttons. A new picture each day. /view on | off | status from the main chat.
+    Telegram allows about 20 messages a minute in a group - every 5 sec = 12 a minute."""
+    PIC = os.path.join(HERE, "data", "chart_view.png")
+
+    def __init__(self):
+        self.msg = None
+        self.day = None
+        self.closed = True
+        self.off = False
+        self.busy = False
+        self.last = 0.0
+        self.fails = 0
+
+    @staticmethod
+    def chat(cfg):
+        return str((cfg or {}).get("live_view_chat") or "").strip()
+
+    def status(self, cfg):
+        c = self.chat(cfg)
+        if not c:
+            return ("View-only live chart group is not set.\n1) Make a Telegram group (e.g. 'SK Live Charts') and add this bot.\n"
+                    "2) Type /start in that group - the bot replies with the group's chat id.\n3) Here, send: /set live_view_chat <that id>")
+        return (f"View-only live chart group: {c}\nState: " + ("OFF (send /view on)" if self.off else "ON - runs 09:15-15:30 on weekdays") +
+                f"\nRedraw every {max(5, int((cfg or {}).get('live_view_every', 5) or 5))} sec.")
+
+    def tick(self, cfg, kite, tg, now):
+        c = self.chat(cfg)
+        if not c or self.off or self.busy:
+            return
+        if not market_open(now) or not kite.logged_in():
+            if self.msg and not self.closed:
+                tg.edit_caption(c, self.msg, f"NIFTY 1m 5m 15m 30m - live view stopped {now:%H:%M}"
+                                + (" (market closed)" if kite.logged_in() else " (Kite logged out - send /login in the main chat)"))
+                self.closed = True
+            return
+        if self.day != now.date():
+            self.msg, self.day = None, now.date()
+        self.closed = False
+        if time.time() - self.last < max(5, int(cfg.get("live_view_every", 5) or 5)):
+            return
+        self.last = time.time()
+        self.busy = True
+        threading.Thread(target=self._refresh, args=(cfg, kite, tg, now, c), daemon=True).start()
+
+    def _refresh(self, cfg, kite, tg, now, c):
+        try:
+            spot = float(kite.kc.ltp(["NSE:NIFTY 50"])["NSE:NIFTY 50"]["last_price"])
+            path = chart.render(kite, now, cfg, TFS, path=self.PIC, live_px=spot)
+            cap = f"\U0001f7e2 LIVE NIFTY {spot:,.2f} | 1m 5m 15m 30m | {now:%H:%M:%S} - redraws every {max(5, int(cfg.get('live_view_every', 5) or 5))} sec"
+            if not self.msg:
+                self.msg = tg.send_photo_get_id(path, cap, c)
+                self.fails = 0 if self.msg else self.fails + 1
+                return
+            r = tg.edit_photo(c, self.msg, path, cap)
+            if r.get("ok") or "not modified" in str(r.get("description", "")):
+                self.fails = 0
+            elif r.get("error_code") == 429:
+                self.last = time.time() + int((r.get("parameters") or {}).get("retry_after", 10))
+            elif "not found" in str(r.get("description", "")):   # picture deleted: send a new one next time
+                self.msg = None
+            else:
+                self.fails += 1
+                print("live view edit:", r)
+        except Exception as e:
+            self.fails += 1
+            print("live view failed:", type(e).__name__, e)
+        finally:
+            if self.fails >= 5:
+                self.last = time.time() + 60   # back off a minute after repeated errors
+                self.fails = 0
+            self.busy = False
