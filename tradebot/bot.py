@@ -107,6 +107,7 @@ import t88paper
 import greeks
 import favtrade
 import manual
+import live as livechart
 import chart
 import quick
 import regime
@@ -132,12 +133,12 @@ class Telegram:
         self.chats = [int(c) for c in chat_ids if int(c)]
         self.offset = 0
 
-    KEYBOARD = {"keyboard": [["\U0001f4c8 Chart", "\U0001f6d2 Trade"],   # Start/Stop/Status/Signal/Hours/Help: type them or use Menu
+    KEYBOARD = {"keyboard": [["\U0001f4c8 Chart", "\U0001f534 Live", "\U0001f6d2 Trade"],   # Start/Stop/Status/Signal/Hours/Help: type them or use Menu
                              ["\U0001f4c5 Today", "\U0001f4d0 Levels", "\U0001f511 Login"],
                              ["\u2699\ufe0f Settings", "\U0001f9ea Backtest", "\U0001f504 Update"]],
                 "resize_keyboard": True, "is_persistent": True}
     COMMANDS = [  # Telegram's blue Menu button (max 100); order = most used first
-        ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("chart", "NIFTY 1m 5m 15m 30m chart (or /chart RELIANCE 5m 1d)"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
+        ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("chart", "NIFTY 1m 5m 15m 30m chart (or /chart RELIANCE 5m 1d)"), ("live", "LIVE NIFTY chart every 5 sec + paper Buy/Sell under it"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
         ("plan", "Buy / wait / don't buy: /plan RBLBANK (add a date or 'full')"), ("swing", "Stock swing scan now"),
         ("swingpaper", "Swing paper books (trail, run, big move)"), ("bigmove", "Big-move candidates (3-4 month holds)"),
         ("sectors", "Sector status: today / 1W / 1M / 3M"), ("movers", "Intraday movers now + levels"),
@@ -198,6 +199,42 @@ class Telegram:
             except (requests.RequestException, OSError) as e:
                 print("telegram photo failed:", e)
         return ok
+
+    def send_photo_get_id(self, path, caption, chat, inline=None):
+        """Send a picture to one chat and return its message id (the live chart edits it in place)."""
+        data = {"chat_id": chat, "caption": caption[:1024]}
+        if inline:
+            data["reply_markup"] = json.dumps({"inline_keyboard": inline})
+        try:
+            with open(path, "rb") as f:
+                r = requests.post(self.base + "/sendPhoto", data=data, files={"photo": f}, timeout=60)
+            return r.json().get("result", {}).get("message_id")
+        except (requests.RequestException, OSError, ValueError) as e:
+            print("telegram photo failed:", e)
+            return None
+
+    def edit_photo(self, chat, msg_id, path, caption, inline=None):
+        """Swap the picture + caption + buttons of a sent photo (live chart). Returns Telegram's JSON reply."""
+        data = {"chat_id": chat, "message_id": msg_id,
+                "media": json.dumps({"type": "photo", "media": "attach://pic", "caption": caption[:1024]})}
+        if inline:
+            data["reply_markup"] = json.dumps({"inline_keyboard": inline})
+        try:
+            with open(path, "rb") as f:
+                return requests.post(self.base + "/editMessageMedia", data=data, files={"pic": f}, timeout=60).json()
+        except (requests.RequestException, OSError, ValueError) as e:
+            print("telegram photo edit failed:", e)
+            return {}
+
+    def edit_caption(self, chat, msg_id, caption, inline=None):
+        data = {"chat_id": chat, "message_id": msg_id, "caption": caption[:1024]}
+        if inline:
+            data["reply_markup"] = json.dumps({"inline_keyboard": inline})
+        try:
+            return requests.post(self.base + "/editMessageCaption", timeout=15, data=data).json()
+        except (requests.RequestException, ValueError) as e:
+            print("telegram caption edit failed:", e)
+            return {}
 
     def edit(self, chat, msg_id, text, inline=None):
         data = {"chat_id": chat, "message_id": msg_id, "text": text[:4000], "disable_web_page_preview": True}
@@ -452,6 +489,8 @@ def handle(m, cfg, kite, tg, live):
         if data.startswith("ch:"):   # timeframe buttons under a chart: tb:ch:<symbol>:<tf>
             _, sym, tf = data.split(":", 2)
             send_charts(cfg, kite, tg, chat, [sym, tf])
+        elif data.startswith("lv:"):   # buttons under the live chart: tb:lv:buy:CE / sell:3 / stop / again
+            LIVE.on_button(cfg, kite, tg, chat, (cq.get("message") or {}).get("message_id"), data.split(":")[1:], now())
         elif data.startswith("man:"):
             act = data.split(":")[1:]
             msg = cq.get("message") or {}
@@ -762,6 +801,8 @@ def handle(m, cfg, kite, tg, live):
                 os.replace(m17paper.BOOK, m17paper.BOOK + f".{now():%Y%m%d%H%M}.bak")
             msg = "M17 paper book reset (old one kept as a .bak file)."
         tg.send((msg + "\n\n" if msg else "") + m17paper.report(cfg), chat)
+    elif cmd == "/live":
+        LIVE.start(cfg, kite, tg, chat, now())
     elif cmd == "/chart":
         send_charts(cfg, kite, tg, chat, args)
     elif cmd == "/trade":
@@ -1079,7 +1120,7 @@ def send_charts(cfg, kite, tg, chat, args):
     return tg.send_photo(path, cap, chat, inline=btns)
 
 
-BUTTONS = {"chart": "/chart", "trade": "/trade", "buy": "/trade", "sell": "/trade", "today": "/today", "start": "/resume", "stop": "/pause", "status": "/status", "settings": "/config",
+BUTTONS = {"chart": "/chart", "live": "/live", "chart live": "/live", "live chart": "/live", "trade": "/trade", "buy": "/trade", "sell": "/trade", "today": "/today", "start": "/resume", "stop": "/pause", "status": "/status", "settings": "/config",
            "login": "/login", "levels": "/levels", "signal": "/signal", "backtest": "/backtest",
            "help": "/help", "menu": "/help", "hours": "/hours", "ok": "/ok", "paper": "/status",
            "swing": "/swing", "swingtest": "/swingtest",
@@ -1200,6 +1241,7 @@ T88 = t88paper.Engine()
 GREEKS_AUTO = greeks.Auto()
 FAV = favtrade.Engine()
 MAN = manual.Engine()
+LIVE = livechart.Live(MAN)   # live chart with paper Buy / Sell under the picture
 
 
 def intraday_auto(cfg, kite, state):
@@ -1572,6 +1614,10 @@ def main():
             except Exception as e:  # never let the T88 paper book stop the other books
                 traceback.print_exc()
                 print("t88 tick failed:", e)
+            try:
+                LIVE.tick(cfg, kite, tg, now())
+            except Exception as e:  # never let the live chart stop the bot
+                print("live chart tick failed:", e)
             try:
                 MAN.tick(cfg, kite, tg, now())
             except Exception as e:  # never let the manual paper panel stop the bot

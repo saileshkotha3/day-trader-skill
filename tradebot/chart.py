@@ -131,7 +131,21 @@ def resolve(kite, sym, day):
     return int(r["instrument_token"]), r["tradingsymbol"], r["segment"] == "INDICES"
 
 
-def _hist(kite, token, start, end, interval):
+_CACHE = {}               # live chart: (token, interval) -> (fetched at, candles)
+_LOCK = threading.Lock()  # one picture at a time (matplotlib is not thread-safe)
+
+
+def _hist(kite, token, start, end, interval, ttl=0):
+    """Kite candles. ttl > 0 (live chart) = reuse the copy fetched less than ttl seconds ago."""
+    import time as _t
+    if ttl:
+        hit = _CACHE.get((token, interval))
+        if hit and _t.time() - hit[0] < ttl:
+            return hit[1].copy()
+        _t.sleep(0.35)   # stay under Kite's 3 history requests per second
+        df = _hist(kite, token, start, end, interval)
+        _CACHE[(token, interval)] = (_t.time(), df)
+        return df.copy()
     out = kite.kc.historical_data(token, start, end, interval)
     df = pd.DataFrame(out)
     if df.empty:
@@ -140,11 +154,17 @@ def _hist(kite, token, start, end, interval):
     return df.set_index("date").sort_index()
 
 
-def frames(kite, now, tf="1m", sym="NIFTY 50"):
-    """Candles (+ volume) for a share or index at Kite's native interval. Index volume: NIFTY uses its future."""
+LIVE_TTL = {"1m": 30, "3m": 60, "5m": 60, "10m": 90, "15m": 120, "30m": 180, "1h": 300}
+TF_MIN = {"1m": 1, "3m": 3, "5m": 5, "10m": 10, "15m": 15, "30m": 30, "1h": 60}
+
+
+def frames(kite, now, tf="1m", sym="NIFTY 50", live=False):
+    """Candles (+ volume) for a share or index at Kite's native interval. Index volume: NIFTY uses its future.
+    live=True: history is re-fetched only every LIVE_TTL seconds (the live price moves the last candle in between)."""
     token, name, is_index = resolve(kite, sym, now.date())
     start = now - dt.timedelta(days=BACK[tf])
-    c = _hist(kite, token, start, now, IV[tf])
+    ttl = LIVE_TTL.get(tf, 300) if live else 0
+    c = _hist(kite, token, start, now, IV[tf], ttl)
     if tf in ("1w", "1mo") and len(c):
         agg = {"open": "first", "high": "max", "low": "min", "close": "last"}
         if "volume" in c:
@@ -158,11 +178,35 @@ def frames(kite, now, tf="1m", sym="NIFTY 50"):
             ftok, fsym = _future(kite, now.date())
             if ftok:
                 try:
-                    c["volume"] = _hist(kite, ftok, start, now, IV[tf])["volume"].reindex(c.index)
+                    c["volume"] = _hist(kite, ftok, start, now, IV[tf], ttl)["volume"].reindex(c.index)
                     vsrc = fsym + " future"
                 except Exception:
                     pass
     return c, name, vsrc
+
+
+def live_candle(c, tf, now, px):
+    """Move the last candle to the live price px; start a new candle if a new tf block has begun (09:15-based)."""
+    if px is None or tf not in TF_MIN or not len(c):
+        return c
+    m = TF_MIN[tf]
+    mins = (now.hour * 60 + now.minute) - (9 * 60 + 15)
+    if mins < 0:
+        return c
+    blk = now.replace(hour=9, minute=15, second=0, microsecond=0) + dt.timedelta(minutes=mins // m * m)
+    c = c.copy()
+    if c.index[-1] < blk:   # the cached history does not have the current block yet
+        row = {k: np.nan for k in c.columns}
+        row.update(open=float(c["close"].iloc[-1]) if c.index[-1].date() == blk.date() else px, high=px, low=px, close=px)
+        if "volume" in c:
+            row["volume"] = 0
+        c.loc[blk] = row
+    else:
+        i = c.index[-1]
+        c.loc[i, "close"] = px
+        c.loc[i, "high"] = max(float(c.loc[i, "high"]), px)
+        c.loc[i, "low"] = min(float(c.loc[i, "low"]), px)
+    return c
 
 
 # ---------- drawing ----------
@@ -252,7 +296,13 @@ def _draw(ax, c, name, vsrc, tf, now, title="", n=120, big=True):
     s.set_xticks(x[::step]); s.set_xticklabels(labels)
 
 
-def render(kite, now, cfg=None, tf="1m", title="", path=OUT, sym="NIFTY 50", candles=None):
+def render(kite, now, cfg=None, tf="1m", title="", path=OUT, sym="NIFTY 50", candles=None, live_px=None, marks=None):
+    """See _render. live_px = live price for the last candle (live chart); marks = [(level, label)] lines on 1m/5m."""
+    with _LOCK:
+        return _render(kite, now, cfg, tf, title, path, sym, candles, live_px, marks)
+
+
+def _render(kite, now, cfg=None, tf="1m", title="", path=OUT, sym="NIFTY 50", candles=None, live_px=None, marks=None):
     """Draw the chart and return the PNG path (raises on failure; callers fall back to text).
     tf can be one timeframe ("5m") or several ("1m,5m,15m" / list): several = side-by-side columns in ONE picture.
     candles = how many recent candles each column shows (alerts: greeks_chart_candles, default 15); indicators still use full history."""
@@ -264,7 +314,8 @@ def render(kite, now, cfg=None, tf="1m", title="", path=OUT, sym="NIFTY 50", can
     tfs = [tf_of(t) for t in tfs if tf_of(t)][:4] or ["1m"]
     data = []
     for t in tfs:
-        c, name, vsrc = frames(kite, now, t, sym)
+        c, name, vsrc = frames(kite, now, t, sym, live=live_px is not None)
+        c = live_candle(c, t, now, live_px)
         if len(c) < 30:
             raise ValueError(f"not enough {t} candles yet")
         data.append((t, c, name, vsrc))
@@ -292,6 +343,18 @@ def render(kite, now, cfg=None, tf="1m", title="", path=OUT, sym="NIFTY 50", can
     for j, (t, c, name, vsrc) in enumerate(data):
         _draw(cols[j], c, name, vsrc, t, now, title if j == 0 else "",
               candles or (SHOW.get(t, 120) if k == 1 else zoom.get(t) or COMBO_SHOW.get(t, 60)), big=k == 1)
+        if marks and t in ("1m", "5m"):   # your paper entries: dotted line at the NIFTY level you bought
+            a0 = cols[j][0]
+            lo_, hi_ = a0.get_ylim()
+            for lvl, lab in marks:
+                if lo_ <= lvl <= hi_:
+                    a0.axhline(lvl, color="#1565c0", ls=":", lw=1.4)
+                    a0.text(0.30, lvl, lab, color="#1565c0", fontsize=8, fontweight="bold", va="bottom",
+                            transform=a0.get_yaxis_transform())
+                else:
+                    a0.text(0.30, 0.97 if lvl > hi_ else 0.03, f"{lab} ({'above' if lvl > hi_ else 'below'})", color="#1565c0",
+                            fontsize=8, fontweight="bold", va="top" if lvl > hi_ else "bottom", transform=a0.transAxes)
+                a0.set_ylim(lo_, hi_)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     fig.savefig(path, bbox_inches="tight")
     plt.close(fig)
