@@ -134,7 +134,7 @@ class Telegram:
 
     KEYBOARD = {"keyboard": [["\U0001f4c8 Chart", "\U0001f6d2 Trade"],   # Start/Stop/Status/Signal/Hours/Help: type them or use Menu
                              ["\U0001f4c5 Today", "\U0001f4d0 Levels", "\U0001f511 Login"],
-                             ["\u2699\ufe0f Settings", "\U0001f9ea Backtest"]],
+                             ["\u2699\ufe0f Settings", "\U0001f9ea Backtest", "\U0001f504 Update"]],
                 "resize_keyboard": True, "is_persistent": True}
     COMMANDS = [  # Telegram's blue Menu button (max 100); order = most used first
         ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("chart", "NIFTY 1m 5m 15m 30m chart (or /chart RELIANCE 5m 1d)"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
