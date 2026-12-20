@@ -366,7 +366,7 @@ class Auto:
             if cfg.get("greeks_chart", True):   # the alert as a chart picture with the text + Buy buttons under it
                 try:
                     import chart
-                    if chart.ready() and tg.send_photo(chart.render(kite, now, cfg, chart.tf_of(str(cfg.get("greeks_chart_tf", "1m"))) or "1m"),
+                    if chart.ready() and tg.send_photo(chart.render(kite, now, cfg, str(cfg.get("greeks_chart_tf", "1m,5m,15m"))),
                                                         line, inline=buy_buttons()):
                         return
                 except Exception as e:

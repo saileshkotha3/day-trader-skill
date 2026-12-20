@@ -157,29 +157,20 @@ def frames(kite, now, tf="1m", sym="NIFTY 50"):
 
 
 # ---------- drawing ----------
-def render(kite, now, cfg=None, tf="1m", title="", path=OUT, sym="NIFTY 50"):
-    """Draw the chart and return the PNG path (raises on failure; callers fall back to text)."""
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    from matplotlib.patches import Rectangle
+COMBO_SHOW = {"1m": 90, "3m": 80, "5m": 66, "10m": 60, "15m": 50, "30m": 50, "1h": 50, "1d": 90}   # candles per column when combined
 
-    c, name, vsrc = frames(kite, now, tf, sym)
-    if len(c) < 30:
-        raise ValueError("not enough candles yet")
+
+def _draw(ax, c, name, vsrc, tf, now, title="", n=120, big=True):
+    from matplotlib.patches import Rectangle
     cl, hi, lo = c["close"], c["high"], c["low"]
     mid = cl.rolling(20).mean(); sd = cl.rolling(20).std()
     e9, e21 = ema(cl, 9), ema(cl, 21)
     macd = ema(cl, 12) - ema(cl, 26); sig = ema(macd, 9)
     ax_adx, pdi, mdi = adx(hi, lo, cl)
     r = rsi(cl); sk, sdd = stoch(hi, lo, cl)
-    n = SHOW.get(tf, 120)
     v = c.iloc[-n:]
     x = np.arange(len(v)); sl = slice(len(c) - len(v), len(c))
 
-    plt.rcParams.update({"font.size": 9})
-    fig, ax = plt.subplots(6, 1, figsize=(7.2, 11.5), dpi=110, sharex=True,
-                           gridspec_kw={"height_ratios": [5, 1.2, 1.4, 1.4, 1.2, 1.2], "hspace": 0.06})
     p = ax[0]
     p.fill_between(x, (mid + 2 * sd).values[sl], (mid - 2 * sd).values[sl], color="#9e9e9e", alpha=0.22, lw=0)
     p.plot(x, (mid + 2 * sd).values[sl], color="black", lw=0.8); p.plot(x, (mid - 2 * sd).values[sl], color="black", lw=0.8)
@@ -210,7 +201,7 @@ def render(kite, now, cfg=None, tf="1m", title="", path=OUT, sym="NIFTY 50"):
     p.axhline(last, color="#43a047", ls="--", lw=0.8)
     p.text(0.985, last, f"{last:,.2f}", va="bottom", ha="right", fontsize=9, color="white", transform=p.get_yaxis_transform(),
            bbox=dict(boxstyle="round,pad=0.2", fc="#43a047", ec="none"))
-    p.set_title(f"{name}  {tf}  {now:%d %b %H:%M}" + (f"   {title}" if title else ""), loc="left", fontsize=11, fontweight="bold")
+    p.set_title(f"{name}  {tf}  {now:%d %b %H:%M}" + (f"   {title}" if title else ""), loc="left", fontsize=11 if big else 10, fontweight="bold")
     p.legend(loc="upper left", fontsize=7, frameon=False)
     vb = ax[1]
     if "volume" in v and v["volume"].notna().any():
@@ -241,9 +232,33 @@ def render(kite, now, cfg=None, tf="1m", title="", path=OUT, sym="NIFTY 50"):
     s.set_ylim(0, 100); s.text(0.01, 0.78, f"Stochastics (5,5,5) {sk.iloc[-1]:.1f} / {sdd.iloc[-1]:.1f}", transform=s.transAxes, fontsize=7)
     for k_ in ax:
         k_.yaxis.tick_right(); k_.grid(color="#eee", lw=0.6); k_.set_xlim(-1, len(v) + 1)
-    step = max(1, len(v) // 6)
-    fmt = "%d %b" if tf == "1d" else ("%d %b %H:%M" if tf in ("30m", "1h") else "%H:%M")
+    step = max(1, len(v) // (6 if big else 4))
+    fmt = "%d %b" if tf == "1d" else ("%d %b %H:%M" if tf in ("15m", "30m", "1h") else "%H:%M")
     s.set_xticks(x[::step]); s.set_xticklabels([t.strftime(fmt) for t in v.index[::step]])
+
+
+def render(kite, now, cfg=None, tf="1m", title="", path=OUT, sym="NIFTY 50"):
+    """Draw the chart and return the PNG path (raises on failure; callers fall back to text).
+    tf can be one timeframe ("5m") or several ("1m,5m,15m" / list): several = side-by-side columns in ONE picture."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    tfs = [t for t in (tf.replace(" ", ",").split(",") if isinstance(tf, str) else tf) if t]
+    tfs = [tf_of(t) for t in tfs if tf_of(t)][:4] or ["1m"]
+    data = []
+    for t in tfs:
+        c, name, vsrc = frames(kite, now, t, sym)
+        if len(c) < 30:
+            raise ValueError(f"not enough {t} candles yet")
+        data.append((t, c, name, vsrc))
+    k = len(tfs)
+    plt.rcParams.update({"font.size": 9 if k == 1 else 8})
+    fig, ax = plt.subplots(6, k, figsize=(7.2 if k == 1 else 5.6 * k, 11.5), dpi=110, sharex="col", squeeze=False,
+                           gridspec_kw={"height_ratios": [5, 1.2, 1.4, 1.4, 1.2, 1.2], "hspace": 0.06, "wspace": 0.16})
+    for j, (t, c, name, vsrc) in enumerate(data):
+        _draw(list(ax[:, j]), c, name, vsrc, t, now, title if j == 0 else "",
+              SHOW.get(t, 120) if k == 1 else COMBO_SHOW.get(t, 60), big=k == 1)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     fig.savefig(path, bbox_inches="tight")
     plt.close(fig)
