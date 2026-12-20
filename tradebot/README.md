@@ -393,6 +393,8 @@ Paper trading only - no orders are ever placed.
 - `/chart range` (or the **Range** button under a chart) = the range-bar chart itself, like Kite's: range-bar candles
   (the one still forming is faint), Bollinger, EMA 9/21, pink CPR box per day with the pivot in blue, and MACD/ADX/RSI/Stoch
   computed on the bars.
+- `/chart range30` (button **Range 30m**) = the same with the size of Kite's 30m range chart (about 136 pts,
+  `rangebar30_pts`). Kite changes its auto size with the timeframe you pick.
 - Range size: `rangebar_pts` (0 = auto, 0.3% of NIFTY = about 77 pts, matching Kite's 5m range chart in Dec 2026). Bars are built from
   5-minute closes of the last 7 days, so the exact bar edges can differ a little from Kite's if Kite started counting earlier.
 - It is a map, not a buy signal: range-bar breaks alone lost money in the 1-year test.

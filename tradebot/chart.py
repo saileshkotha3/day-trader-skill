@@ -21,7 +21,7 @@ DATA = os.path.join(HERE, "data")
 OUT = os.path.join(DATA, "chart.png")
 _install = {"started": False}
 _fut = {"day": None, "token": None, "sym": None}
-SHOW = {"range": 45, "1m": 120, "3m": 100, "5m": 75, "10m": 75, "15m": 60, "30m": 60, "1h": 60, "1d": 120, "1w": 104, "1mo": 66}
+SHOW = {"range": 45, "range30": 45, "1m": 120, "3m": 100, "5m": 75, "10m": 75, "15m": 60, "30m": 60, "1h": 60, "1d": 120, "1w": 104, "1mo": 66}
 
 
 def ready():
@@ -97,17 +97,18 @@ def _volume_unused(kite, start, end, interval):
 
 IV = {"1m": "minute", "3m": "3minute", "5m": "5minute", "10m": "10minute", "15m": "15minute",
       "30m": "30minute", "1h": "60minute", "1d": "day", "1w": "day", "1mo": "day",
-      "range": "5minute"}   # range = Kite-style range bars built from 5-min closes (rangebar.py)   # 1w / 1mo are built from daily candles
-BACK = {"1m": 4, "3m": 8, "5m": 12, "10m": 20, "15m": 25, "30m": 50, "1h": 90, "1d": 420, "1w": 1500, "1mo": 1990, "range": 30}   # days fetched (indicator warm-up)
+      "range": "5minute", "range30": "5minute"}   # range / range30 = Kite-style range bars from 5-min closes (rangebar.py): sizes of Kite's 5m / 30m range charts   # 1w / 1mo are built from daily candles
+BACK = {"1m": 4, "3m": 8, "5m": 12, "10m": 20, "15m": 25, "30m": 50, "1h": 90, "1d": 420, "1w": 1500, "1mo": 1990, "range": 30, "range30": 45}   # days fetched (indicator warm-up)
 TF_ALIAS = {"1": "1m", "1min": "1m", "3": "3m", "5": "5m", "5min": "5m", "10": "10m", "15": "15m", "15min": "15m",
             "30": "30m", "30min": "30m", "60": "1h", "60m": "1h", "1hr": "1h", "h": "1h", "d": "1d", "day": "1d",
             "daily": "1d", "1day": "1d", "w": "1w", "1wk": "1w", "week": "1w", "weekly": "1w",
             "mo": "1mo", "1month": "1mo", "month": "1mo", "monthly": "1mo",
-            "r": "range", "rb": "range", "rangebar": "range", "rangebars": "range", "ranges": "range"}
+            "r": "range", "rb": "range", "rangebar": "range", "rangebars": "range", "ranges": "range",
+            "r30": "range30", "rb30": "range30", "range30m": "range30", "rangebar30": "range30"}
 SYM_ALIAS = {"NIFTY": "NIFTY 50", "NIFTY50": "NIFTY 50", "BANKNIFTY": "NIFTY BANK", "BANK NIFTY": "NIFTY BANK",
              "FINNIFTY": "NIFTY FIN SERVICE", "MIDCPNIFTY": "NIFTY MID SELECT", "VIX": "INDIA VIX"}
 _nse = {"day": None, "df": None}
-LABEL = {"1d": "Daily", "1w": "Weekly", "1mo": "Monthly", "range": "Range bars"}
+LABEL = {"1d": "Daily", "1w": "Weekly", "1mo": "Monthly", "range": "Range bars", "range30": "Range bars (Kite 30m size)"}
 
 
 def tf_of(word):
@@ -168,12 +169,12 @@ def frames(kite, now, tf="1m", sym="NIFTY 50", live=False, cfg=None):
     start = now - dt.timedelta(days=BACK[tf])
     ttl = LIVE_TTL.get(tf, 300) if live else 0
     c = _hist(kite, token, start, now, IV[tf], ttl)
-    if tf == "range":   # Kite-style range bars from 5-min candles; size = setting rangebar_pts (0 = auto)
+    if tf.startswith("range"):   # Kite-style range bars from 5-min candles; size = rangebar_pts / rangebar30_pts (0 = auto)
         import rangebar
         c = c[["open", "high", "low", "close"]].dropna()
         if len(c) < 10:
             return c, name, None
-        return rangebar.ohlc(c, rangebar.size(cfg, float(c["close"].iloc[-1]))[0]), name, None
+        return rangebar.ohlc(c, rangebar.size(cfg, float(c["close"].iloc[-1]), tf)[0]), name, None
     if tf in ("1w", "1mo") and len(c):
         agg = {"open": "first", "high": "max", "low": "min", "close": "last"}
         if "volume" in c:
@@ -219,7 +220,7 @@ def live_candle(c, tf, now, px):
 
 
 # ---------- drawing ----------
-COMBO_SHOW = {"range": 40, "1m": 90, "3m": 80, "5m": 66, "10m": 60, "15m": 50, "30m": 50, "1h": 50, "1d": 90, "1w": 60, "1mo": 60}   # candles per column when combined
+COMBO_SHOW = {"range": 40, "range30": 40, "1m": 90, "3m": 80, "5m": 66, "10m": 60, "15m": 50, "30m": 50, "1h": 50, "1d": 90, "1w": 60, "1mo": 60}   # candles per column when combined
 
 
 def _draw(ax, c, name, vsrc, tf, now, title="", n=120, big=True):
@@ -241,13 +242,13 @@ def _draw(ax, c, name, vsrc, tf, now, title="", n=120, big=True):
     p.plot(x, e21.values[sl], color="#4db6ac", lw=1.2, label="EMA 21")
     up = v["close"] >= v["open"]
     w = 0.6
-    forming = tf == "range" and c.attrs.get("forming")
+    forming = tf.startswith("range") and c.attrs.get("forming")
     for i, (o, h_, l_, c_) in enumerate(zip(v["open"], v["high"], v["low"], v["close"])):
         col = "#26a69a" if c_ >= o else "#ef5350"
         al = 0.45 if forming and i == len(v) - 1 else 1   # range chart: the bar still forming is drawn faint
         p.vlines(i, l_, h_, color=col, lw=0.8, alpha=al)
         p.add_patch(Rectangle((i - w / 2, min(o, c_)), w, max(abs(c_ - o), 0.05), color=col, alpha=al))
-    if tf == "range":   # per-day CPR boxes (pink, pivot line blue) over that day's bars, like Kite's range chart
+    if tf.startswith("range"):   # per-day CPR boxes (pink, pivot line blue) over that day's bars, like Kite's range chart
         days = np.array(v.index.date)
         for d_, lv in (c.attrs.get("cpr") or {}).items():
             idx = np.where(days == d_)[0]
@@ -256,6 +257,11 @@ def _draw(ax, c, name, vsrc, tf, now, title="", n=120, big=True):
                 p.add_patch(Rectangle((idx[0] - 0.5, bc), idx[-1] - idx[0] + 1, tc - bc, facecolor="#f8bbd0",
                                       edgecolor="#c2185b", lw=0.6, alpha=0.5, zorder=0))
                 p.hlines(pv, idx[0] - 0.5, idx[-1] + 0.5, color="#1e40ff", lw=1.0, zorder=1)
+        if c.attrs.get("up_at"):   # green / red: where this chart's next UP / DOWN bar finishes (5-min close)
+            for lvl, col, lab in ((c.attrs["up_at"], "#2e7d32", "UP bar at"), (c.attrs["dn_at"], "#c62828", "DOWN bar at")):
+                p.axhline(lvl, color=col, ls="--", lw=1.1)
+                p.text(0.80, lvl, f"{lab} {lvl:,.0f}", transform=p.get_yaxis_transform(), fontsize=7, color=col,
+                       fontweight="bold", ha="right", va="bottom" if col == "#2e7d32" else "top")
     if tf in ("1m", "3m", "5m", "10m", "15m"):
         today = v[v.index.date == now.date()]
         f15 = today[today.index.time < dt.time(9, 30)]
@@ -274,7 +280,7 @@ def _draw(ax, c, name, vsrc, tf, now, title="", n=120, big=True):
     p.axhline(last, color="#43a047", ls="--", lw=0.8)
     p.text(0.985, last, f"{last:,.2f}", va="bottom", ha="right", fontsize=9, color="white", transform=p.get_yaxis_transform(),
            bbox=dict(boxstyle="round,pad=0.2", fc="#43a047", ec="none"))
-    p.set_title(f"{name}  {LABEL.get(tf, tf)}" + (f" {c.attrs.get('R', 0):g} pts" if tf == "range" else "") + f"  {now:%d %b %H:%M}" + (f"   {title}" if title else ""), loc="left", fontsize=11 if big else 10, fontweight="bold")
+    p.set_title(f"{name}  {LABEL.get(tf, tf)}" + (f" {c.attrs.get('R', 0):g} pts" if tf.startswith("range") else "") + f"  {now:%d %b %H:%M}" + (f"   {title}" if title else ""), loc="left", fontsize=11 if big else 10, fontweight="bold")
     p.legend(loc="upper left", fontsize=7, frameon=False)
     vb = ax[1]
     if "volume" in v and v["volume"].notna().any():
@@ -335,10 +341,10 @@ def _render(kite, now, cfg=None, tf="1m", title="", path=OUT, sym="NIFTY 50", ca
     data = []
     for t in tfs:
         c, name, vsrc = frames(kite, now, t, sym, live=live_px is not None, cfg=cfg)
-        if t != "range":
+        if not t.startswith("range"):
             c = live_candle(c, t, now, live_px)
-        if len(c) < (12 if t == "range" else 30):
-            raise ValueError(f"not enough {t} candles yet" + (" - try a smaller /set rangebar_pts" if t == "range" else ""))
+        if len(c) < (12 if t.startswith("range") else 30):
+            raise ValueError(f"not enough {t} candles yet" + (" - try a smaller /set rangebar_pts" if t.startswith("range") else ""))
         data.append((t, c, name, vsrc))
     k = len(tfs)
     zoom = {}   # setting chart_zoom "1m:20,5m:20" = in combined pictures show only the last 20 candles of 1m and 5m
@@ -382,7 +388,7 @@ def _render(kite, now, cfg=None, tf="1m", title="", path=OUT, sym="NIFTY 50", ca
             rv = rangebar.levels(kite, now, cfg)
             if rv:
                 for j, (t, c, name, vsrc) in enumerate(data):
-                    if name == "NIFTY 50" and t in ("1m", "3m", "5m", "10m", "15m", "30m", "range"):
+                    if name == "NIFTY 50" and t in ("1m", "3m", "5m", "10m", "15m", "30m"):
                         rangebar.draw(cols[j][0], rv, t)
         except Exception as e:
             print("range bar chart lines failed:", e)

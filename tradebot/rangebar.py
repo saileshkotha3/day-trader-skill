@@ -4,6 +4,7 @@ Range bars (as on your Kite chart when you pick "Range bars" instead of candles)
   - a bar has no fixed time; it is finished only when NIFTY has moved a fixed number of points (the "range size")
   - built here from 5-minute closes, like Kite's 5m range-bar chart (about 77 pts in Dec 2026; MACD/RSI/Stoch matched it).
     Default = 0.3% of NIFTY; /set rangebar_pts 77 (or any size your Kite chart shows) to fix it (0 = auto)
+  - /chart range30 = the same with Kite's 30m-chart size (about 136 pts; rangebar30_pts)
   - /chart range = the range-bar chart itself (bars, Bollinger, EMA 9/21, per-day pink CPR boxes, MACD/ADX/RSI/Stoch on the bars)
   - the bar now forming lies between its low and high; it finishes as an UP bar when a 5-min close reaches low + size,
     or as a DOWN bar when a 5-min close reaches high - size. Those two prices are shown as "UP bar at" / "DOWN bar at".
@@ -19,6 +20,7 @@ import time
 
 TOKEN = 256265          # NIFTY 50 index
 AUTO_PCT = 0.003        # Kite 5m range-bar chart: about 77 pts at NIFTY ~25,800 (Dec 2026)
+AUTO_PCT30 = 0.0053     # Kite 30m range-bar chart: about 136 pts (MACD/RSI/Stoch matched with bars from 5-min closes)
 _cache = {"t": 0.0, "key": None, "v": None}
 
 
@@ -26,12 +28,14 @@ def _n(x):
     return f"{x:,.0f}"
 
 
-def size(cfg, px):
+def size(cfg, px, tf="range"):
+    """Range size in points: setting rangebar_pts (5m chart size) / rangebar30_pts (tf 'range30'); 0 = auto."""
+    k30 = tf == "range30"
     try:
-        r = float((cfg or {}).get("rangebar_pts", 0) or 0)
+        r = float((cfg or {}).get("rangebar30_pts" if k30 else "rangebar_pts", 0) or 0)
     except (TypeError, ValueError):
         r = 0
-    return (round(r, 2), False) if r > 0 else (round(px * AUTO_PCT, 1), True)
+    return (round(r, 2), False) if r > 0 else (round(px * (AUTO_PCT30 if k30 else AUTO_PCT), 1), True)
 
 
 def build(closes, R):
@@ -131,13 +135,13 @@ def draw(ax, v, tf):
     """Chart lines on one price panel: pink CPR box, green UP-bar line, red DOWN-bar line."""
     lo_, hi_ = ax.get_ylim()
     tr = ax.get_yaxis_transform()
-    if v.get("cpr") and tf != "range":   # the range chart draws its own per-day CPR boxes
+    if v.get("cpr"):   # the range chart draws its own per-day CPR boxes
         tc, p, bc = v["cpr"]
         if bc <= hi_ and tc >= lo_:
             ax.axhspan(bc, tc, color="#f8bbd0", alpha=0.45, zorder=0)
             ax.text(0.01, max(min(tc, hi_), lo_), f"CPR {bc:,.0f}-{tc:,.0f}", transform=tr, fontsize=7, color="#ad1457",
                     va="bottom", ha="left")
-    if tf in ("1m", "5m", "15m", "range"):
+    if tf in ("1m", "5m", "15m"):
         for lvl, col, lab in ((v["up_at"], "#2e7d32", "UP bar at"), (v["dn_at"], "#c62828", "DOWN bar at")):
             if lo_ <= lvl <= hi_:
                 ax.axhline(lvl, color=col, ls="--", lw=1.1)
@@ -177,5 +181,5 @@ def ohlc(c5, R):
     rows.append(dict(date=last, open=start, high=max(wh, start, cl), low=min(wl, start, cl), close=cl))
     df = pd.DataFrame(rows).set_index("date")
     day = c5.resample("1D").agg({"open": "first", "high": "max", "low": "min", "close": "last"}).dropna()
-    df.attrs.update(R=R, forming=True, cpr={d: cpr(day, d) for d in sorted(set(df.index.date))})
+    df.attrs.update(R=R, forming=True, up_at=lo + R, dn_at=hi - R, cpr={d: cpr(day, d) for d in sorted(set(df.index.date))})
     return df
