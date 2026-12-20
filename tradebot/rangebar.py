@@ -44,6 +44,18 @@ def size(cfg, px, tf="range"):
     return (round(r, 2), False) if r > 0 else (round(px * PCT.get(tf, AUTO_PCT), 1), True)
 
 
+def base_px(df):
+    """Price the auto size is worked out from: the PREVIOUS day's last close, so the size stays fixed all day
+    (it changes only from one day to the next as NIFTY moves). Falls back to the latest close."""
+    try:
+        col = df["close"] if hasattr(df, "columns") else df
+        d = col.index[-1].date()
+        prev = col[col.index.date < d]
+        return float((prev if len(prev) else col).iloc[-1])
+    except Exception:
+        return float(df["close"].iloc[-1]) if hasattr(df, "columns") else float(df.iloc[-1])
+
+
 def build(closes, R):
     """closes = pandas Series of 5-min closes. Returns (finished bars [(time, kind, low, high)], forming low, forming high)."""
     bars = []
@@ -86,7 +98,7 @@ def levels(kite, now, cfg=None):
     done = df[df.index < blk]["close"]          # only finished 5-min candles build range bars (like Kite)
     if len(done) < 10:
         return None
-    R, auto = size(cfg, float(done.iloc[-1]))
+    R, auto = size(cfg, base_px(done))
     bars, lo, hi = build(done, R)
     streak = 0
     if bars:
