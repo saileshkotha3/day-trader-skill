@@ -1039,7 +1039,8 @@ def handle(m, cfg, kite, tg, live):
 
 def send_charts(cfg, kite, tg, chat, args):
     """/chart [SHARE] [TF ...]  e.g. /chart RELIANCE 1m 5m 15m - several timeframes come side by side in ONE picture.
-    No timeframe = NIFTY 50 1m,5m,15m,30m (setting chart_tf). Buttons under the picture switch timeframe."""
+    No timeframe = NIFTY 50 1m,5m,15m,30m (setting chart_tf). Buttons under the picture switch timeframe,
+    except on the plain Chart / good picture (no words typed), which comes without them."""
     words = [w for a in args for w in a.replace(",", " ").split()]
     tfs = list(dict.fromkeys(chart.tf_of(w) for w in words if chart.tf_of(w)))[:4]
     sym = " ".join(w for w in words if not chart.tf_of(w)).strip() or "NIFTY 50"
@@ -1066,6 +1067,8 @@ def send_charts(cfg, kite, tg, chat, args):
     btns = [[{"text": ("\u2705 " if t == cur else "") + show.get(t, t), "callback_data": f"tb:ch:{key}:{t}"}
              for t in row] for row in opts]
     cap = f"{name} {' + '.join(chart.LABEL.get(t, t) for t in tfs)} chart {now():%d %b %H:%M}"
+    if not words:   # plain 📈 Chart / good = the NIFTY 4-chart picture only, no timeframe buttons
+        btns = None     # (/chart SHARE or /chart 5m, and taps on those buttons, keep them)
     if name == "NIFTY 50":   # NIFTY: first the full good-alert message with Buy buttons, then the picture (lands last, at the bottom)
         try:
             good = greeks.compact(kite, now(), cfg, manual=True)
