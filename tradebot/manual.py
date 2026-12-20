@@ -169,11 +169,16 @@ class Engine:
         rows.append(last)
         return rows
 
-    def show(self, cfg, kite, tg, chat, now, note=""):
-        """Send a fresh panel and remember it so the tick can keep it live."""
+    def show(self, cfg, kite, tg, chat, now, note="", msg_id=None):
+        """Show the panel and remember it so the tick keeps it live. msg_id = the panel message that was tapped:
+        it is updated in place (no new message); otherwise a fresh panel is sent."""
         self._refresh_prices(kite)
         text = (note + "\n\n" if note else "") + self.panel(cfg, kite, now)
-        mid = tg.send_get_id(text, chat, inline=self.buttons())
+        if msg_id:
+            tg.edit(chat, msg_id, text, inline=self.buttons())
+            mid = msg_id
+        else:
+            mid = tg.send_get_id(text, chat, inline=self.buttons())
         B = load()
         B["panel"] = dict(chat=chat, msg=mid) if mid else None
         save(B)

@@ -455,16 +455,18 @@ def handle(m, cfg, kite, tg, live):
             send_charts(cfg, kite, tg, chat, [sym, tf])
         elif data.startswith("man:"):
             act = data.split(":")[1:]
+            msg = cq.get("message") or {}
+            here = msg.get("message_id") if "text" in msg else None   # tapped on the panel itself -> update it in place
             if not kite.logged_in():
                 tg.send("Kite is not logged in - send /login first.", chat)
             elif act[0] == "buy":
-                MAN.show(cfg, kite, tg, chat, now(), MAN.buy(cfg, kite, act[1], now()))
+                MAN.show(cfg, kite, tg, chat, now(), MAN.buy(cfg, kite, act[1], now()), msg_id=here)
             elif act[0] == "sym":   # Buy button under a Greeks ("good") alert: that exact contract
                 MAN.show(cfg, kite, tg, chat, now(), MAN.buy(cfg, kite, act[1][-2:], now(), symbol=act[1]))
             elif act[0] == "sell":
-                MAN.show(cfg, kite, tg, chat, now(), MAN.sell(kite, None if act[1] == "all" else int(act[1]), now()))
+                MAN.show(cfg, kite, tg, chat, now(), MAN.sell(kite, None if act[1] == "all" else int(act[1]), now()), msg_id=here)
             else:
-                MAN.show(cfg, kite, tg, chat, now())
+                MAN.show(cfg, kite, tg, chat, now(), msg_id=here)
         elif data.startswith("day:"):
             if hasattr(live, "set_choice"):
                 tg.send(live.set_choice(data.split(":", 1)[1]) + "\n" + live.day_text(), chat)
