@@ -287,7 +287,13 @@ def compact(kite, now, cfg=None, side=None, manual=False):
     if manual and (not dt.time(9, 15) <= now.time() <= fo_close(cfg) or now.weekday() >= 5):
         line += " (market closed)"
     flow = direction_lines(kite, now)
-    return line + ("\n" + flow if flow else "")
+    try:
+        import dip   # dip-reversal CE setup (5-min, 10:30-13:00, up-days) - paper-tracked
+        dl = dip.line(kite, now, LAST_BEST.get("CE"), cfg)
+    except Exception as e:
+        print("dip line failed:", e)
+        dl = ""
+    return line + ("\n" + flow if flow else "") + ("\n" + dl if dl else "")
 
 
 def direction_split(closes, first_open=None):

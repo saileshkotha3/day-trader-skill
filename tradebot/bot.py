@@ -108,6 +108,7 @@ import greeks
 import favtrade
 import manual
 import live as livechart
+import dip
 import chart
 import quick
 import regime
@@ -138,7 +139,7 @@ class Telegram:
                              ["\u2699\ufe0f Settings", "\U0001f9ea Backtest", "\U0001f504 Update"]],
                 "resize_keyboard": True, "is_persistent": True}
     COMMANDS = [  # Telegram's blue Menu button (max 100); order = most used first
-        ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("chart", "NIFTY 1m 5m 15m 30m chart (or /chart RELIANCE 5m 1d)"), ("live", "LIVE NIFTY chart every 5 sec + paper Buy/Sell under it"), ("view", "View-only live chart group: /view on | off"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
+        ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("chart", "NIFTY 1m 5m 15m 30m chart (or /chart RELIANCE 5m 1d)"), ("live", "LIVE NIFTY chart every 5 sec + paper Buy/Sell under it"), ("view", "View-only live chart group: /view on | off"), ("dip", "Dip-reversal CE signal: paper log and record"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
         ("plan", "Buy / wait / don't buy: /plan RBLBANK (add a date or 'full')"), ("swing", "Stock swing scan now"),
         ("swingpaper", "Swing paper books (trail, run, big move)"), ("bigmove", "Big-move candidates (3-4 month holds)"),
         ("sectors", "Sector status: today / 1W / 1M / 3M"), ("movers", "Intraday movers now + levels"),
@@ -830,6 +831,8 @@ def handle(m, cfg, kite, tg, live):
                 os.replace(m17paper.BOOK, m17paper.BOOK + f".{now():%Y%m%d%H%M}.bak")
             msg = "M17 paper book reset (old one kept as a .bak file)."
         tg.send((msg + "\n\n" if msg else "") + m17paper.report(cfg), chat)
+    elif cmd == "/dip":
+        tg.send(dip.report(), chat)
     elif cmd == "/view":
         sub = (args[0].lower() if args else "")
         if sub in ("on", "start"):
@@ -1294,6 +1297,7 @@ GREEKS_AUTO = greeks.Auto()
 FAV = favtrade.Engine()
 MAN = manual.Engine()
 LIVE = livechart.Live(MAN)   # live chart with paper Buy / Sell under the picture
+DIP = dip.Tracker()          # dip-reversal CE paper log (signal shown in the good alerts)
 VIEW = livechart.View()      # view-only live chart in a separate group (live_view_chat)
 VIEW.save = lambda cfg, key, val: set_config(cfg, [key, val])   # follows a group -> supergroup upgrade (new chat id)
 
@@ -1668,6 +1672,10 @@ def main():
             except Exception as e:  # never let the T88 paper book stop the other books
                 traceback.print_exc()
                 print("t88 tick failed:", e)
+            try:
+                DIP.tick(cfg, kite, tg, now())
+            except Exception as e:  # never let the dip tracker stop the bot
+                print("dip tick failed:", e)
             try:
                 VIEW.tick(cfg, kite, tg, now())
             except Exception as e:  # never let the view-only chart stop the bot
