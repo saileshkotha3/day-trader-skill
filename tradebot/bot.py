@@ -241,12 +241,12 @@ class Telegram:
             return {}
 
     def invite_link(self, chat):
-        """Invite link of a group (works when the bot is an admin there); None otherwise."""
+        """Invite link of a group (works when the bot is an admin there). Returns (link, Telegram's reply)."""
         try:
             j = requests.post(self.base + "/exportChatInviteLink", timeout=15, data={"chat_id": chat}).json()
-            return j.get("result") if j.get("ok") else None
-        except (requests.RequestException, ValueError):
-            return None
+            return (j.get("result") if j.get("ok") else None), j
+        except (requests.RequestException, ValueError) as e:
+            return None, {"description": str(e)}
 
     def edit(self, chat, msg_id, text, inline=None):
         data = {"chat_id": chat, "message_id": msg_id, "text": text[:4000], "disable_web_page_preview": True}
@@ -827,14 +827,22 @@ def handle(m, cfg, kite, tg, live):
             VIEW.off = False
         elif sub in ("off", "stop"):
             VIEW.off = True
-        link = str(cfg.get("live_view_link") or "").strip() or (VIEW.chat(cfg) and (VIEW.link or tg.invite_link(VIEW.chat(cfg))))
-        if link and not cfg.get("live_view_link"):
+        link, why, note = str(cfg.get("live_view_link") or "").strip() or VIEW.link, "", ""
+        if not link and VIEW.chat(cfg):
+            link, j = tg.invite_link(VIEW.chat(cfg))
+            new = (j.get("parameters") or {}).get("migrate_to_chat_id")
+            if new:   # Telegram upgraded the group (e.g. after adding an admin): new chat id
+                set_config(cfg, ["live_view_chat", str(new)])
+                note = f"\n(The group got a new id from Telegram: {new} - saved.)"
+                link, j = tg.invite_link(str(new))
+            why = "" if link else str(j.get("description", ""))
             VIEW.link = link
         btn = [[{"text": "\U0001f4fa Open SK Live Charts", "url": link}]] if link else None
-        txt = VIEW.status(cfg)
+        txt = VIEW.status(cfg) + note
         if VIEW.chat(cfg) and not link:
-            txt += ("\n\nFor a one-tap 'Open' button: in the group, make the bot an admin (Group info > Edit > Administrators > "
-                    "Add admin), or send here: /set live_view_link <the group's invite link>")
+            txt += ("\n\nNo 'Open' button yet" + (f" - Telegram says: {why}" if why else "") +
+                    "\nFix: in the group, make the bot an admin (Group info > Edit > Administrators > Add admin), "
+                    "or send here: /set live_view_link <the group's invite link>")
         tg.send(txt, chat, inline=btn)
     elif cmd == "/live":
         LIVE.start(cfg, kite, tg, chat, now())
