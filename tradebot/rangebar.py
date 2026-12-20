@@ -2,8 +2,9 @@
 
 Range bars (as on your Kite chart when you pick "Range bars" instead of candles):
   - a bar has no fixed time; it is finished only when NIFTY has moved a fixed number of points (the "range size")
-  - built here from 5-minute closes; Kite's auto size was 136.6 pts in Dec 2026. Default = 0.53% of NIFTY (about the same);
-    /set rangebar_pts 137 to use exactly the size your Kite chart shows (0 = auto)
+  - built here from 5-minute closes, like Kite's 5m range-bar chart (about 77 pts in Dec 2026; MACD/RSI/Stoch matched it).
+    Default = 0.3% of NIFTY; /set rangebar_pts 77 (or any size your Kite chart shows) to fix it (0 = auto)
+  - /chart range = the range-bar chart itself (bars, Bollinger, EMA 9/21, per-day pink CPR boxes, MACD/ADX/RSI/Stoch on the bars)
   - the bar now forming lies between its low and high; it finishes as an UP bar when a 5-min close reaches low + size,
     or as a DOWN bar when a 5-min close reaches high - size. Those two prices are shown as "UP bar at" / "DOWN bar at".
 CPR (Central Pivot Range, the pink box on Kite): from yesterday's high (H), low (L), close (C):
@@ -17,7 +18,7 @@ import datetime as dt
 import time
 
 TOKEN = 256265          # NIFTY 50 index
-AUTO_PCT = 0.0053       # Kite auto size 136.6 pts at NIFTY ~25,800
+AUTO_PCT = 0.003        # Kite 5m range-bar chart: about 77 pts at NIFTY ~25,800 (Dec 2026)
 _cache = {"t": 0.0, "key": None, "v": None}
 
 
@@ -130,13 +131,13 @@ def draw(ax, v, tf):
     """Chart lines on one price panel: pink CPR box, green UP-bar line, red DOWN-bar line."""
     lo_, hi_ = ax.get_ylim()
     tr = ax.get_yaxis_transform()
-    if v.get("cpr"):
+    if v.get("cpr") and tf != "range":   # the range chart draws its own per-day CPR boxes
         tc, p, bc = v["cpr"]
         if bc <= hi_ and tc >= lo_:
             ax.axhspan(bc, tc, color="#f8bbd0", alpha=0.45, zorder=0)
             ax.text(0.01, max(min(tc, hi_), lo_), f"CPR {bc:,.0f}-{tc:,.0f}", transform=tr, fontsize=7, color="#ad1457",
                     va="bottom", ha="left")
-    if tf in ("1m", "5m", "15m"):
+    if tf in ("1m", "5m", "15m", "range"):
         for lvl, col, lab in ((v["up_at"], "#2e7d32", "UP bar at"), (v["dn_at"], "#c62828", "DOWN bar at")):
             if lo_ <= lvl <= hi_:
                 ax.axhline(lvl, color=col, ls="--", lw=1.1)
@@ -146,3 +147,35 @@ def draw(ax, v, tf):
                 ax.text(0.55, 0.97 if lvl > hi_ else 0.03, f"{lab} {lvl:,.0f} ({'above' if lvl > hi_ else 'below'})",
                         transform=ax.transAxes, fontsize=7, color=col, fontweight="bold", va="top" if lvl > hi_ else "bottom")
     ax.set_ylim(lo_, hi_)
+
+
+def ohlc(c5, R):
+    """5-min candles -> range-bar candles for the 'range' chart (like Kite's Range bars chart).
+    A bar finishes when the 5-min CLOSES have moved R points; its body runs edge to edge (UP: low -> low + R,
+    DOWN: high -> high - R) and its wicks are the 5-min highs / lows seen while it was forming.
+    The last row is the bar still forming (attrs['forming'] = True). attrs: R, cpr = {date: (TC, P, BC)}."""
+    import pandas as pd
+    rows = []
+    first = c5.iloc[0]
+    hi = lo = start = float(first["close"])
+    wh, wl, t0 = float(first["high"]), float(first["low"]), c5.index[0]
+    for t, r in c5.iterrows():
+        c = float(r["close"])
+        hi, lo = max(hi, c), min(lo, c)
+        wh, wl = max(wh, float(r["high"])), min(wl, float(r["low"]))
+        while hi - lo >= R:
+            if c >= hi:
+                o, cl = lo, lo + R
+            else:
+                o, cl = hi, hi - R
+            rows.append(dict(date=t, open=o, high=max(wh, o, cl), low=min(wl, o, cl), close=cl))
+            start = cl
+            hi, lo = max(start, c), min(start, c)
+            wh, wl = max(start, c), min(start, c)
+    last = c5.index[-1]
+    cl = float(c5["close"].iloc[-1])
+    rows.append(dict(date=last, open=start, high=max(wh, start, cl), low=min(wl, start, cl), close=cl))
+    df = pd.DataFrame(rows).set_index("date")
+    day = c5.resample("1D").agg({"open": "first", "high": "max", "low": "min", "close": "last"}).dropna()
+    df.attrs.update(R=R, forming=True, cpr={d: cpr(day, d) for d in sorted(set(df.index.date))})
+    return df

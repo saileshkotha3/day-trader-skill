@@ -390,7 +390,10 @@ Paper trading only - no orders are ever placed.
 - Good alert / `/chart` text gets a **RANGE BARS** block: the bar now forming, the price where an UP bar finishes
   (green) and where a DOWN bar finishes (red), the last finished bar, and where NIFTY is against today's CPR box.
 - NIFTY 1m/5m/15m price panels get the same green/red lines and the pink CPR box (30m: CPR box only).
-- Range size: `rangebar_pts` (0 = auto, 0.53% of NIFTY, close to Kite's auto 136.6 in Dec 2026). Bars are built from
+- `/chart range` (or the **Range** button under a chart) = the range-bar chart itself, like Kite's: range-bar candles
+  (the one still forming is faint), Bollinger, EMA 9/21, pink CPR box per day with the pivot in blue, and MACD/ADX/RSI/Stoch
+  computed on the bars.
+- Range size: `rangebar_pts` (0 = auto, 0.3% of NIFTY = about 77 pts, matching Kite's 5m range chart in Dec 2026). Bars are built from
   5-minute closes of the last 7 days, so the exact bar edges can differ a little from Kite's if Kite started counting earlier.
 - It is a map, not a buy signal: range-bar breaks alone lost money in the 1-year test.
 - Off switches: `/set rangebar_alert false`, `/set rangebar_chart false`.
