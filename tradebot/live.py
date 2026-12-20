@@ -40,7 +40,19 @@ class Live:
         self.busy = False
 
     # ---------- start / stop ----------
-    def start(self, cfg, kite, tg, chat, now):
+    def buy_now(self, cfg, kite, tg, chat, sym, now):
+        """Buy button under a good message / alert: paper-buy that contract, then open the Live chart (Sell is under it)."""
+        if not kite.logged_in():
+            tg.send("Kite is not logged in - send /login first.", chat)
+            return
+        note = self.man.buy(cfg, kite, sym[-2:], now, symbol=sym)
+        B = manual.load()
+        if B.get("panel"):   # no separate Trade panel message any more - the live chart shows the trade
+            B["panel"] = None
+            manual.save(B)
+        self.start(cfg, kite, tg, chat, now, good=False, note=note, force={sym[-2:]: dict(sym=sym, strike=int(sym[-7:-2]))})
+
+    def start(self, cfg, kite, tg, chat, now, good=True, note="", force=None):
         if not kite.logged_in():
             tg.send("Kite is not logged in - send /login first.", chat)
             return
@@ -49,16 +61,18 @@ class Live:
             return
         if self.s and self.s.get("on"):
             self.stop(tg, "Live moved to the new chart below.")
-        try:
-            good = greeks.compact(kite, now, cfg, manual=True)
-            if good:
-                tg.send(good, chat)
-        except Exception as e:
-            print("live: good text failed:", e)
+        if good:
+            try:
+                txt = greeks.compact(kite, now, cfg, manual=True)
+                if txt:
+                    tg.send(txt, chat)
+            except Exception as e:
+                print("live: good text failed:", e)
         best = {sd: dict(v) for sd, v in greeks.LAST_BEST.items()}
+        best.update(force or {})
         on = market_open(now)
         self.s = dict(chat=chat, msg=None, on=on, until=time.time() + _mins(cfg) * 60, best=best, last=time.time(),
-                      note="", fails=0)
+                      note=note, note_t=time.time(), fails=0)
         try:
             path, cap = self._draw(cfg, kite, now)
         except Exception as e:

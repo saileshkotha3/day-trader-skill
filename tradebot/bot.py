@@ -493,7 +493,11 @@ def handle(m, cfg, kite, tg, live):
             _, sym, tf = data.split(":", 2)
             send_charts(cfg, kite, tg, chat, [sym, tf])
         elif data.startswith("lv:"):   # buttons under the live chart: tb:lv:buy:CE / sell:3 / stop / again
-            LIVE.on_button(cfg, kite, tg, chat, (cq.get("message") or {}).get("message_id"), data.split(":")[1:], now())
+            act = data.split(":")[1:]
+            if act[0] == "go":   # Buy under a good message / alert: paper buy + Live chart opens
+                LIVE.buy_now(cfg, kite, tg, chat, act[1], now())
+            else:
+                LIVE.on_button(cfg, kite, tg, chat, (cq.get("message") or {}).get("message_id"), act, now())
         elif data.startswith("man:"):
             act = data.split(":")[1:]
             msg = cq.get("message") or {}

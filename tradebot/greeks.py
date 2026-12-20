@@ -255,11 +255,12 @@ LAST_BEST = {}   # side -> {"sym", "strike", "px"} of the last compact line (for
 
 
 def buy_buttons():
-    """Inline Buy buttons for the contracts in the last compact line (paper trades via manual.py)."""
+    """Inline Buy buttons for the contracts in the last compact line: one tap = paper buy (manual.py's book) and the
+    Live chart opens with the Sell button under the picture (live.py)."""
     dot = {"CE": "\U0001f7e2", "PE": "\U0001f534"}
     row = [{"text": dot.get(sd, "") + f" Buy {sd} {b['strike']}" + (f" @ {b['px']:.1f}" if b.get("px") else ""),
-            "callback_data": "tb:man:sym:" + b["sym"]} for sd, b in LAST_BEST.items()]
-    return [row, [{"text": "\U0001f4cb Trade panel", "callback_data": "tb:man:panel"}]] if row else None
+            "callback_data": "tb:lv:go:" + b["sym"]} for sd, b in LAST_BEST.items()]   # paper buy + opens the Live chart
+    return [row] if row else None
 
 
 def compact(kite, now, cfg=None, side=None, manual=False):
