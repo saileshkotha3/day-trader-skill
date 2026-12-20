@@ -157,7 +157,7 @@ class Live:
                 p["last"], p["bid"] = ltp, bid
         if B["open"]:
             manual.save(B)
-        top = (f"\U0001f534 LIVE {now:%H:%M:%S} - redraws every {_every(cfg)} sec" +
+        top = (f"\U0001f7e2 LIVE {now:%H:%M:%S} - redraws every {_every(cfg)} sec" +
                (" (while your trade is open)" if B["open"] else f" (till {now + dt.timedelta(seconds=max(0, s['until'] - time.time())):%H:%M})")
                if s["on"] else f"Chart {now:%d %b %H:%M:%S}")
         parts = [f"NIFTY {spot:,.1f}" if spot else "NIFTY"]

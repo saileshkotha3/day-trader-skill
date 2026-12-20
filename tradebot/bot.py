@@ -133,7 +133,7 @@ class Telegram:
         self.chats = [int(c) for c in chat_ids if int(c)]
         self.offset = 0
 
-    KEYBOARD = {"keyboard": [["\U0001f4c8 Chart", "\U0001f534 Live", "\U0001f6d2 Trade"],   # Start/Stop/Status/Signal/Hours/Help: type them or use Menu
+    KEYBOARD = {"keyboard": [["\U0001f4c8 Chart", "\U0001f7e2 Live", "\U0001f6d2 Trade"],   # Start/Stop/Status/Signal/Hours/Help: type them or use Menu
                              ["\U0001f4c5 Today", "\U0001f4d0 Levels", "\U0001f511 Login"],
                              ["\u2699\ufe0f Settings", "\U0001f9ea Backtest", "\U0001f504 Update"]],
                 "resize_keyboard": True, "is_persistent": True}
