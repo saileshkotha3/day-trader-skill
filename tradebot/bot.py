@@ -133,7 +133,7 @@ class Telegram:
         self.offset = 0
 
     KEYBOARD = {"keyboard": [["\u25b6\ufe0f Start", "\u23f9 Stop", "\U0001f4c5 Today"],
-                             ["\U0001f4ca Status", "\u2699\ufe0f Settings"],
+                             ["\U0001f4ca Status", "\U0001f4c8 Chart", "\u2699\ufe0f Settings"],
                              ["\U0001f511 Login", "\U0001f4d0 Levels", "\U0001f4e1 Signal"],
                              ["\U0001f6d2 Trade", "\u23f0 Hours", "\U0001f9ea Backtest", "\u2753 Help"]],
                 "resize_keyboard": True, "is_persistent": True}
