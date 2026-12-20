@@ -363,13 +363,18 @@ class Auto:
         self.sent = slot                        # one try per slot, even if it fails
         line = compact(kite, now, cfg)
         if line:
-            if cfg.get("greeks_chart", True):   # the alert as a chart picture with the text + Buy buttons under it
+            pic = None
+            if cfg.get("greeks_chart", True):   # render first, so the picture follows the message straight away
                 try:
                     import chart
-                    if chart.ready() and tg.send_photo(chart.render(kite, now, cfg, str(cfg.get("greeks_chart_tf", "1m,5m,15m,30m")),
-                                                                     candles=int(cfg.get("greeks_chart_candles", 15) or 15)),
-                                                        line, inline=buy_buttons()):
-                        return
+                    if chart.ready():
+                        pic = chart.render(kite, now, cfg, str(cfg.get("greeks_chart_tf", "1m,5m,15m,30m")),
+                                           candles=int(cfg.get("greeks_chart_candles", 15) or 15))
                 except Exception as e:
-                    print("alert chart failed, sending text:", e)
-            tg.send(line, inline=buy_buttons())   # tap Buy -> paper trade with a live P&L panel (manual.py)
+                    print("alert chart failed, sending text only:", e)
+            tg.send(line, inline=buy_buttons())   # 1) full message + Buy buttons -> paper trade panel (manual.py)
+            if pic:                                # 2) then the chart picture, last = at the bottom of the chat
+                try:
+                    tg.send_photo(pic, f"NIFTY 1m 5m 15m 30m - last {int(cfg.get('greeks_chart_candles', 15) or 15)} candles {now:%H:%M}")
+                except Exception as e:
+                    print("alert chart send failed:", e)

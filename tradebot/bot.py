@@ -1066,14 +1066,11 @@ def send_charts(cfg, kite, tg, chat, args):
     btns = [[{"text": ("\u2705 " if t == cur else "") + show.get(t, t), "callback_data": f"tb:ch:{key}:{t}"}
              for t in row] for row in opts]
     cap = f"{name} {' + '.join(chart.LABEL.get(t, t) for t in tfs)} chart {now():%d %b %H:%M}"
-    if name == "NIFTY 50":   # NIFTY chart = chart + the good-alert text (best CE / PE, flow) + Buy buttons
+    if name == "NIFTY 50":   # NIFTY: first the full good-alert message with Buy buttons, then the picture (lands last, at the bottom)
         try:
             good = greeks.compact(kite, now(), cfg, manual=True)
             if good:
-                cap = good + "\n" + cap
-                buy = greeks.buy_buttons()
-                if buy:
-                    btns = buy + btns
+                tg.send(good, chat, inline=greeks.buy_buttons() or None)
         except Exception as e:
             print("good text for chart failed:", e)
     return tg.send_photo(path, cap, chat, inline=btns)
