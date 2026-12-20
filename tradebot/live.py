@@ -70,6 +70,7 @@ class Live:
         self.s["msg"] = tg.send_photo_get_id(path, cap, chat, inline=self.buttons())
         if not self.s["msg"]:
             self.s = None
+            tg.send("Live chart picture could not be sent to Telegram - tap Live again (details in the bot window).", chat)
 
     def stop(self, tg, why="Live stopped."):
         s = self.s

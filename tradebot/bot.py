@@ -208,7 +208,10 @@ class Telegram:
         try:
             with open(path, "rb") as f:
                 r = requests.post(self.base + "/sendPhoto", data=data, files={"photo": f}, timeout=60)
-            return r.json().get("result", {}).get("message_id")
+            j = r.json()
+            if not j.get("ok"):
+                print("telegram photo refused:", j)
+            return j.get("result", {}).get("message_id")
         except (requests.RequestException, OSError, ValueError) as e:
             print("telegram photo failed:", e)
             return None
