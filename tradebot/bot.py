@@ -133,12 +133,12 @@ class Telegram:
         self.chats = [int(c) for c in chat_ids if int(c)]
         self.offset = 0
 
-    KEYBOARD = {"keyboard": [["\U0001f4c8 Chart", "\U0001f7e2 Live", "\U0001f4fa View", "\U0001f6d2 Trade"],   # Start/Stop/Status/Signal/Hours/Help: type them or use Menu
+    KEYBOARD = {"keyboard": [["\U0001f4c8 Chart", "\U0001f7e2 Live", "\U0001f6d2 Trade"],   # Start/Stop/Status/Signal/Hours/Help: type them or use Menu
                              ["\U0001f4c5 Today", "\U0001f4d0 Levels", "\U0001f511 Login"],
                              ["\u2699\ufe0f Settings", "\U0001f9ea Backtest", "\U0001f504 Update"]],
                 "resize_keyboard": True, "is_persistent": True}
     COMMANDS = [  # Telegram's blue Menu button (max 100); order = most used first
-        ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("chart", "NIFTY 1m 5m 15m 30m chart (or /chart RELIANCE 5m 1d)"), ("live", "LIVE NIFTY chart every 5 sec + paper Buy/Sell under it"), ("view", "View-only live chart group: /view on | off"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
+        ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("chart", "NIFTY 1m 5m 15m 30m chart (or /chart RELIANCE 5m 1d)"), ("live", "Live chart + paper Buy/Sell in this chat (Buy under an alert opens it too)"), ("view", "Open the SK Live Charts group (/view on | off | status)"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
         ("plan", "Buy / wait / don't buy: /plan RBLBANK (add a date or 'full')"), ("swing", "Stock swing scan now"),
         ("swingpaper", "Swing paper books (trail, run, big move)"), ("bigmove", "Big-move candidates (3-4 month holds)"),
         ("sectors", "Sector status: today / 1W / 1M / 3M"), ("movers", "Intraday movers now + levels"),
@@ -838,7 +838,8 @@ def handle(m, cfg, kite, tg, live):
             why = "" if link else str(j.get("description", ""))
             VIEW.link = link
         btn = [[{"text": "\U0001f4fa Open SK Live Charts", "url": link}]] if link else None
-        txt = VIEW.status(cfg) + note
+        txt = (VIEW.status(cfg) if sub or not link else
+               "\U0001f7e2 SK Live Charts - NIFTY 1m 5m 15m 30m, redrawn every 5 sec (09:15-15:30). Tap to open:") + note
         if VIEW.chat(cfg) and not link:
             txt += ("\n\nNo 'Open' button yet" + (f" - Telegram says: {why}" if why else "") +
                     "\nFix: in the group, make the bot an admin (Group info > Edit > Administrators > Add admin), "
@@ -1163,7 +1164,7 @@ def send_charts(cfg, kite, tg, chat, args):
     return tg.send_photo(path, cap, chat, inline=btns)
 
 
-BUTTONS = {"chart": "/chart", "live": "/live", "view": "/view", "charts": "/view", "chart live": "/live", "live chart": "/live", "trade": "/trade", "buy": "/trade", "sell": "/trade", "today": "/today", "start": "/resume", "stop": "/pause", "status": "/status", "settings": "/config",
+BUTTONS = {"chart": "/chart", "live": "/view", "view": "/view", "charts": "/view", "chart live": "/view", "live chart": "/view", "trade": "/trade", "buy": "/trade", "sell": "/trade", "today": "/today", "start": "/resume", "stop": "/pause", "status": "/status", "settings": "/config",
            "login": "/login", "levels": "/levels", "signal": "/signal", "backtest": "/backtest",
            "help": "/help", "menu": "/help", "hours": "/hours", "ok": "/ok", "paper": "/status",
            "swing": "/swing", "swingtest": "/swingtest",
