@@ -291,8 +291,10 @@ def _draw(ax, c, name, vsrc, tf, now, title="", n=120, big=True, zone=True):
                 p.axvspan(i0 - 0.5, len(v) - 0.5, color=col, alpha=0.5, zorder=0)
     last = float(cl.iloc[-1])
     p.axhline(last, color="#43a047", ls="--", lw=0.8)
-    p.text(0.985, last, f"{last:,.2f}", va="bottom", ha="right", fontsize=9, color="white", transform=p.get_yaxis_transform(),
-           bbox=dict(boxstyle="round,pad=0.2", fc="#43a047", ec="none"))
+    # price tag ON the right price scale (like Kite), outside the plot, so the Bollinger band stays visible
+    p.text(1.005, last, f"{last:,.2f}", va="center", ha="left", fontsize=8 if big else 7, color="white", fontweight="bold",
+           transform=p.get_yaxis_transform(), clip_on=False, zorder=10,
+           bbox=dict(boxstyle="larrow,pad=0.25", fc="#43a047", ec="none"))
     p.set_title(f"{name}  {LABEL.get(tf, tf)}" + (f" {c.attrs.get('R', 0):g} pts" if tf.startswith("range") else "") + f"  {now:%d %b %H:%M}" + (f"   {title}" if title else ""), loc="left", fontsize=11 if big else 10, fontweight="bold")
     p.legend(loc="upper left", fontsize=7, frameon=False)
     vb = ax[1]
