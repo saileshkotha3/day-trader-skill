@@ -132,10 +132,9 @@ class Telegram:
         self.chats = [int(c) for c in chat_ids if int(c)]
         self.offset = 0
 
-    KEYBOARD = {"keyboard": [["\u25b6\ufe0f Start", "\u23f9 Stop", "\U0001f4c5 Today"],
-                             ["\U0001f4ca Status", "\U0001f4c8 Chart", "\u2699\ufe0f Settings"],
-                             ["\U0001f511 Login", "\U0001f4d0 Levels", "\U0001f4e1 Signal"],
-                             ["\U0001f6d2 Trade", "\u23f0 Hours", "\U0001f9ea Backtest", "\u2753 Help"]],
+    KEYBOARD = {"keyboard": [["\U0001f4c8 Chart", "\U0001f6d2 Trade"],   # Start/Stop/Status/Signal/Hours/Help: type them or use Menu
+                             ["\U0001f4c5 Today", "\U0001f4d0 Levels", "\U0001f511 Login"],
+                             ["\u2699\ufe0f Settings", "\U0001f9ea Backtest"]],
                 "resize_keyboard": True, "is_persistent": True}
     COMMANDS = [  # Telegram's blue Menu button (max 100); order = most used first
         ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("chart", "NIFTY 1m 5m 15m 30m chart (or /chart RELIANCE 5m 1d)"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
