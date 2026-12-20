@@ -240,6 +240,15 @@ class Telegram:
             print("telegram caption edit failed:", e)
             return {}
 
+    def username(self):
+        """The bot's @username (for a link back to the bot's chat), cached."""
+        if not getattr(self, "_user", None):
+            try:
+                self._user = requests.get(self.base + "/getMe", timeout=15).json().get("result", {}).get("username")
+            except (requests.RequestException, ValueError):
+                self._user = None
+        return self._user
+
     def invite_link(self, chat):
         """Invite link of a group (works when the bot is an admin there). Returns (link, Telegram's reply)."""
         try:

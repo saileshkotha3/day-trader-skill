@@ -270,6 +270,7 @@ class View:
         self.last = 0.0
         self.fails = 0
         self.link = None
+        self.back = None
         self.save = None   # bot sets this: save(cfg, key, value) -> writes config.json
 
     @staticmethod
@@ -304,7 +305,8 @@ class View:
         if not market_open(now) or not kite.logged_in():
             if self.msg and not self.closed:
                 tg.edit_caption(c, self.msg, f"NIFTY 1m 5m 15m 30m - live view stopped {now:%H:%M}"
-                                + (" (market closed)" if kite.logged_in() else " (Kite logged out - send /login in the main chat)"))
+                                + (" (market closed)" if kite.logged_in() else " (Kite logged out - send /login in the main chat)"),
+                                inline=self.back)
                 self.closed = True
             return
         if self.day != now.date():
@@ -321,13 +323,15 @@ class View:
             spot = float(kite.kc.ltp(["NSE:NIFTY 50"])["NSE:NIFTY 50"]["last_price"])
             path = chart.render(kite, now, cfg, TFS, path=self.PIC, live_px=spot)
             cap = f"\U0001f7e2 LIVE NIFTY {spot:,.2f} | 1m 5m 15m 30m | {now:%H:%M:%S} - redraws every {max(5, int(cfg.get('live_view_every', 5) or 5))} sec"
+            u = tg.username() if hasattr(tg, "username") else None
+            back = self.back = [[{"text": "\u2b05\ufe0f Back to TradeBot", "url": f"https://t.me/{u}"}]] if u else None   # link only
             if not self.msg:
-                self.msg = tg.send_photo_get_id(path, cap, c)
+                self.msg = tg.send_photo_get_id(path, cap, c, inline=back)
                 self.fails = 0 if self.msg else self.fails + 1
                 if not self.msg:
                     self._migrated(cfg, getattr(tg, "last_error", None))
                 return
-            r = tg.edit_photo(c, self.msg, path, cap)
+            r = tg.edit_photo(c, self.msg, path, cap, inline=back)
             if self._migrated(cfg, r):
                 return
             if r.get("ok") or "not modified" in str(r.get("description", "")):
