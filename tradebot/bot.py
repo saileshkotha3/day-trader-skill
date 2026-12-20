@@ -209,6 +209,7 @@ class Telegram:
             with open(path, "rb") as f:
                 r = requests.post(self.base + "/sendPhoto", data=data, files={"photo": f}, timeout=60)
             j = r.json()
+            self.last_error = None if j.get("ok") else j
             if not j.get("ok"):
                 print("telegram photo refused:", j)
             return j.get("result", {}).get("message_id")
@@ -1277,6 +1278,7 @@ FAV = favtrade.Engine()
 MAN = manual.Engine()
 LIVE = livechart.Live(MAN)   # live chart with paper Buy / Sell under the picture
 VIEW = livechart.View()      # view-only live chart in a separate group (live_view_chat)
+VIEW.save = lambda cfg, key, val: set_config(cfg, [key, val])   # follows a group -> supergroup upgrade (new chat id)
 
 
 def intraday_auto(cfg, kite, state):

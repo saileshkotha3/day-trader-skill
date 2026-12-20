@@ -270,6 +270,7 @@ class View:
         self.last = 0.0
         self.fails = 0
         self.link = None
+        self.save = None   # bot sets this: save(cfg, key, value) -> writes config.json
 
     @staticmethod
     def chat(cfg):
@@ -282,6 +283,19 @@ class View:
                     "2) Type /start in that group - the bot replies with the group's chat id.\n3) Here, send: /set live_view_chat <that id>")
         return (f"View-only live chart group: {c}\nState: " + ("OFF (send /view on)" if self.off else "ON - runs 09:15-15:30 on weekdays") +
                 f"\nRedraw every {max(5, int((cfg or {}).get('live_view_every', 5) or 5))} sec.")
+
+    def _migrated(self, cfg, r):
+        """Telegram upgraded the group to a supergroup: switch to the new chat id and save it."""
+        new = ((r or {}).get("parameters") or {}).get("migrate_to_chat_id")
+        if not new:
+            return False
+        print("live view group moved to", new)
+        if self.save:
+            self.save(cfg, "live_view_chat", str(new))
+        else:
+            cfg["live_view_chat"] = str(new)
+        self.msg, self.link = None, None
+        return True
 
     def tick(self, cfg, kite, tg, now):
         c = self.chat(cfg)
@@ -310,8 +324,12 @@ class View:
             if not self.msg:
                 self.msg = tg.send_photo_get_id(path, cap, c)
                 self.fails = 0 if self.msg else self.fails + 1
+                if not self.msg:
+                    self._migrated(cfg, getattr(tg, "last_error", None))
                 return
             r = tg.edit_photo(c, self.msg, path, cap)
+            if self._migrated(cfg, r):
+                return
             if r.get("ok") or "not modified" in str(r.get("description", "")):
                 self.fails = 0
             elif r.get("error_code") == 429:
