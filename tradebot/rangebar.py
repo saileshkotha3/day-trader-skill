@@ -165,7 +165,7 @@ def draw(ax, v, tf):
             ax.axhspan(bc, tc, color="#f8bbd0", alpha=0.45, zorder=0)
             ax.text(0.01, max(min(tc, hi_), lo_), f"CPR {bc:,.0f}-{tc:,.0f}", transform=tr, fontsize=7, color="#ad1457",
                     va="bottom", ha="left")
-    if tf in ("1m", "5m", "15m"):
+    if tf in ("1m", "5m", "15m", "30m"):
         for lvl, col, lab in ((v["up_at"], "#2e7d32", "UP bar at"), (v["dn_at"], "#c62828", "DOWN bar at")):
             if lo_ <= lvl <= hi_:
                 ax.axhline(lvl, color=col, ls="--", lw=1.1)
@@ -175,6 +175,44 @@ def draw(ax, v, tf):
                 ax.text(0.55, 0.97 if lvl > hi_ else 0.03, f"{lab} {lvl:,.0f} ({'above' if lvl > hi_ else 'below'})",
                         transform=ax.transAxes, fontsize=7, color=col, fontweight="bold", va="top" if lvl > hi_ else "bottom")
     ax.set_ylim(lo_, hi_)
+
+
+def boxes(ax, idx, rb, now=None):
+    """MERGED view: draw each range bar as a see-through box behind the normal time candles.
+    idx = times of the candles shown (x = 0..len-1); rb = range-bar frame from ohlc() (index = time each bar finished).
+    A box runs from the candle where the bar started to the candle where it finished, between its open and close edge:
+    green = UP bar, red = DOWN bar, dotted grey = the bar still forming."""
+    import numpy as np
+    from matplotlib.patches import Rectangle
+    if rb is None or len(rb) < 2 or not len(idx):
+        return 0
+    idx = np.asarray(idx, dtype="datetime64[ns]")
+    ends = np.asarray(rb.index, dtype="datetime64[ns]")
+    n, drawn = len(idx), 0
+    for i in range(1, len(rb)):
+        t0, t1 = ends[i - 1], ends[i]
+        if t1 < idx[0]:
+            continue
+        xs = max(int(np.searchsorted(idx, t0, side="right")) - 1, 0)
+        xe = min(int(np.searchsorted(idx, t1, side="right")) - 1, n - 1)
+        if i == len(rb) - 1 and rb.attrs.get("forming"):
+            xe = n - 1
+        if xe < 0:
+            continue
+        o, cl = float(rb["open"].iloc[i]), float(rb["close"].iloc[i])
+        last = i == len(rb) - 1 and rb.attrs.get("forming")
+        if last:
+            lo_, hi_ = min(o, cl), max(o, cl)
+            ax.add_patch(Rectangle((xs - 0.5, lo_), xe - xs + 1, max(hi_ - lo_, 0.01), facecolor="#9e9e9e", alpha=0.10,
+                                   edgecolor="#616161", ls=":", lw=1.0, zorder=0.5))
+        else:
+            col = "#2e7d32" if cl >= o else "#c62828"
+            ax.add_patch(Rectangle((xs - 0.5, min(o, cl)), xe - xs + 1, abs(cl - o), facecolor=col, alpha=0.13,
+                                   edgecolor=col, lw=1.1, zorder=0.5))
+        drawn += 1
+    ax.text(0.01, 0.01, f"Boxes = range bars {rb.attrs.get('R', 0):g} pts (green UP / red DOWN / dotted = forming)",
+            transform=ax.transAxes, fontsize=6.5, color="#424242", va="bottom", ha="left")
+    return drawn
 
 
 def ohlc(c5, R):

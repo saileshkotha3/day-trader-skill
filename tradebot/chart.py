@@ -236,7 +236,7 @@ def live_candle(c, tf, now, px):
 COMBO_SHOW = {"range1": 40, "range": 40, "range15": 40, "range30": 40, "1m": 90, "3m": 80, "5m": 66, "10m": 60, "15m": 50, "30m": 50, "1h": 50, "1d": 90, "1w": 60, "1mo": 60}   # candles per column when combined
 
 
-def _draw(ax, c, name, vsrc, tf, now, title="", n=120, big=True):
+def _draw(ax, c, name, vsrc, tf, now, title="", n=120, big=True, zone=True):
     from matplotlib.patches import Rectangle
     cl, hi, lo = c["close"], c["high"], c["low"]
     mid = cl.rolling(20).mean(); sd = cl.rolling(20).std()
@@ -278,7 +278,7 @@ def _draw(ax, c, name, vsrc, tf, now, title="", n=120, big=True):
     if tf in ("1m", "3m", "5m", "10m", "15m"):
         today = v[v.index.date == now.date()]
         f15 = today[today.index.time < dt.time(9, 30)]
-        if len(f15):   # first-15-min zone box, like the zone in the channel chart
+        if len(f15) and zone:   # first-15-min zone box (hidden when the range-bar boxes are drawn), like the zone in the channel chart
             i0 = int(np.where(v.index == f15.index[0])[0][0])
             p.add_patch(Rectangle((i0 - 0.5, f15["low"].min()), len(v) - i0, f15["high"].max() - f15["low"].min(),
                                   facecolor="#fff3e0", edgecolor="#333", lw=0.8, alpha=0.55, zorder=0))
@@ -380,9 +380,12 @@ def _render(kite, now, cfg=None, tf="1m", title="", path=OUT, sym="NIFTY 50", ca
         fig, ax = plt.subplots(6, k, figsize=(7.2 if k == 1 else 5.6 * k, 11.5), dpi=110, sharex="col", squeeze=False,
                                gridspec_kw={"height_ratios": hr, "hspace": 0.06, "wspace": 0.16})
         cols = [list(ax[:, j]) for j in range(k)]
+    shown = []
+    boxes_on = (cfg or {}).get("rangebar_chart", True) and (cfg or {}).get("rangebar_boxes", True)
     for j, (t, c, name, vsrc) in enumerate(data):
-        _draw(cols[j], c, name, vsrc, t, now, title if j == 0 else "",
-              candles or (SHOW.get(t, 120) if k == 1 else zoom.get(t) or COMBO_SHOW.get(t, 60)), big=k == 1)
+        shown.append(min(len(c), candles or (SHOW.get(t, 120) if k == 1 else zoom.get(t) or COMBO_SHOW.get(t, 60))))
+        _draw(cols[j], c, name, vsrc, t, now, title if j == 0 else "", shown[j], big=k == 1,
+              zone=not (boxes_on and name == "NIFTY 50" and t in ("1m", "5m", "15m", "30m")))
         if marks and t in ("1m", "5m"):   # your paper entries: dotted line at the NIFTY level you bought
             a0 = cols[j][0]
             lo_, hi_ = a0.get_ylim()
@@ -400,9 +403,18 @@ def _render(kite, now, cfg=None, tf="1m", title="", path=OUT, sym="NIFTY 50", ca
             import rangebar
             rv = rangebar.levels(kite, now, cfg)
             if rv:
+                RMAP = {"1m": "range1", "5m": "range", "15m": "range15", "30m": "range30"}
                 for j, (t, c, name, vsrc) in enumerate(data):
                     if name == "NIFTY 50" and t in ("1m", "3m", "5m", "10m", "15m", "30m"):
-                        rangebar.draw(cols[j][0], rv, t)
+                        v = dict(rv)
+                        if t in RMAP and (cfg or {}).get("rangebar_boxes", True):
+                            try:   # MERGED: that timeframe's own Kite range bars as boxes behind the candles
+                                rb = frames(kite, now, RMAP[t], sym, cfg=cfg)[0]
+                                rangebar.boxes(cols[j][0], c.index[-shown[j]:], rb, now)
+                                v.update(up_at=rb.attrs["up_at"], dn_at=rb.attrs["dn_at"])
+                            except Exception as e:
+                                print("range boxes failed:", t, e)
+                        rangebar.draw(cols[j][0], v, t)
         except Exception as e:
             print("range bar chart lines failed:", e)
     os.makedirs(os.path.dirname(path), exist_ok=True)

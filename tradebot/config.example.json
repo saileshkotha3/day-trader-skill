@@ -173,6 +173,7 @@
   "rangebar15_pts": 0.0,
   "rangebar30_pts": 0.0,
   "rangebar_panel_px": 230,
+  "rangebar_boxes": true,
   "greeks_hold": true,
   "chart_tf": "1m,5m,15m,30m",
   "chart_zoom": "1m:20,5m:20",
