@@ -187,7 +187,7 @@ def frames(kite, now, tf="1m", sym="NIFTY 50", live=False, cfg=None):
         c = c[["open", "high", "low", "close"]].dropna()
         if len(c) < 10:
             return c, name, None
-        return rangebar.ohlc(c, rangebar.size(cfg, c, tf)[0]), name, None
+        return rangebar.ohlc(c, rangebar.size(cfg, c, tf)[0], tf if (cfg or {}).get("rangebar_kite_cpr", True) else None), name, None
     if tf in ("1w", "1mo") and len(c):
         agg = {"open": "first", "high": "max", "low": "min", "close": "last"}
         if "volume" in c:
@@ -270,6 +270,12 @@ def _draw(ax, c, name, vsrc, tf, now, title="", n=120, big=True, zone=True):
                 p.add_patch(Rectangle((idx[0] - 0.5, bc), idx[-1] - idx[0] + 1, tc - bc, facecolor="#f8bbd0",
                                       edgecolor="#c2185b", lw=0.6, alpha=0.5, zorder=0))
                 p.hlines(pv, idx[0] - 0.5, idx[-1] + 0.5, color="#1e40ff", lw=1.0, zorder=1)
+        lv = (c.attrs.get("cpr") or {}).get(now.date()) or (c.attrs.get("cpr") or {}).get(v.index[-1].date())
+        if lv:
+            p.text(0.01, 0.01, f"CPR {lv[2]:,.0f} / P {lv[1]:,.0f} / {lv[0]:,.0f}" +
+                   ("  (Kite range-chart way; alerts use the real CPR)" if c.attrs.get("kite_cpr") else ""),
+                   transform=p.transAxes, fontsize=6.5, color="#ad1457", fontweight="bold", va="bottom", ha="left",
+                   bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.8))
         if c.attrs.get("up_at"):   # green / red: where this chart's next UP / DOWN bar finishes (5-min close)
             for lvl, col, lab in ((c.attrs["up_at"], "#2e7d32", "UP bar at"), (c.attrs["dn_at"], "#c62828", "DOWN bar at")):
                 p.axhline(lvl, color=col, ls="--", lw=1.1)

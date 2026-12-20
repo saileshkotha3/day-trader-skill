@@ -397,6 +397,11 @@ Paper trading only - no orders are ever placed.
   see-through boxes behind the candles (green = UP bar, red = DOWN bar, dotted grey = the bar still forming), plus its own
   UP/DOWN-bar lines. Each box starts at the candle where the range bar began and ends where it finished. `rangebar_boxes`
   false = lines only. (The first-15-min zone box is hidden on those charts so they stay readable.)
+- **CPR on the range-bar charts = Kite's range-chart way** (`rangebar_kite_cpr`, default on): Kite dates each range bar by
+  the candle where it STARTED and takes the previous day's high / low / close from those bars, so a bar that began
+  yesterday and finished this morning shifts the CPR (18 Dec 5m: Kite 25,575 / 25,615 / 25,655 vs real 25,568 / 25,599 /
+  25,631). The bot copies that on range charts (5m within about 2 pts; 30m only roughly). Candle charts and all alerts keep the
+  REAL CPR (same as Kite's normal candle charts). `rangebar_kite_cpr` false = real CPR on range charts too.
 - `/chart ranges` (button **📊 Range bars 1m 5m 15m 30m** under the Chart picture) = Kite's 1m, 5m, 15m, 30m range charts in
   one 2x2 picture. Kite changes its auto bar size with the timeframe: about 18 / 78 / 100 / 134 pts (settings
   `rangebar1_pts`, `rangebar_pts`, `rangebar15_pts`, `rangebar30_pts`; 0 = auto). `/chart range1|range|range15|range30` = one.

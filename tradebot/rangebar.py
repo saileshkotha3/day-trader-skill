@@ -219,7 +219,66 @@ def boxes(ax, idx, rb, now=None):
     return drawn
 
 
-def ohlc(c5, R):
+def ciq_bars(c, R):
+    """Range bars built the way Kite's chart engine (ChartIQ calculateRangeBars) builds them, from candles c
+    (open -> nearer of high/low -> the other -> close). Each bar is dated by the candle where it STARTED.
+    UP bar: high = close, low = lowest price seen; DOWN bar: low = close, high = highest price seen.
+    Returns a list of (start_time, open, high, low, close); the bar still forming is left out."""
+    import math
+    st = {"e": None, "hi": None, "lo": None, "co": None, "L": None}
+    out = []
+
+    def reset():
+        st["hi"], st["lo"], st["co"] = st["e"] + R, st["e"] - R, st["e"]
+
+    def move(t, r):
+        while True:
+            if st["L"] is None:
+                st["L"] = t
+            if st["e"] < r:
+                st["e"] = min(r, st["hi"]); st["lo"] = max(st["lo"], st["e"] - R)
+                if r < st["hi"]:
+                    break
+            else:
+                st["e"] = max(r, st["lo"]); st["hi"] = min(st["hi"], st["e"] + R)
+                if r > st["lo"]:
+                    break
+            out.append((st["L"], st["co"], st["hi"], st["lo"], st["e"]))
+            st["L"] = None
+            reset()
+
+    rows = list(zip(c.index, c["open"].astype(float), c["high"].astype(float), c["low"].astype(float), c["close"].astype(float)))
+    for z in range(1, len(rows)):
+        t, o, h, l, cl = rows[z]
+        if st["e"] is None:
+            st["e"] = math.floor(o / R) * R
+            reset()
+            move(rows[z - 1][0], o)
+        move(t, o)
+        if h - o < o - l:
+            move(t, h); move(t, l)
+        else:
+            move(t, l); move(t, h)
+        move(t, cl)
+    return out
+
+
+def kite_cpr(bars, today):
+    """CPR the way Kite's RANGE chart shows it for `today`: (TC, P, BC) from the range bars that STARTED on the
+    previous bar-date (high = highest bar high, low = lowest bar low, close = that day's last bar close).
+    It differs from the real CPR when a bar that started yesterday only finished this morning."""
+    prev = sorted({b[0].date() for b in bars if b[0].date() < today})
+    if not prev:
+        return None
+    x = [b for b in bars if b[0].date() == prev[-1]]
+    h, l, c = max(b[2] for b in x), min(b[3] for b in x), x[-1][4]
+    p = (h + l + c) / 3
+    bc = (h + l) / 2
+    tc = 2 * p - bc
+    return max(tc, bc), p, min(tc, bc)
+
+
+def ohlc(c5, R, tf=None):
     """5-min candles -> range-bar candles for the 'range' chart (like Kite's Range bars chart).
     A bar finishes when the 5-min CLOSES have moved R points; its body runs edge to edge (UP: low -> low + R,
     DOWN: high -> high - R) and its wicks are the 5-min highs / lows seen while it was forming.
@@ -247,5 +306,23 @@ def ohlc(c5, R):
     rows.append(dict(date=last, open=start, high=max(wh, start, cl), low=min(wl, start, cl), close=cl))
     df = pd.DataFrame(rows).set_index("date")
     day = c5.resample("1D").agg({"open": "first", "high": "max", "low": "min", "close": "last"}).dropna()
-    df.attrs.update(R=R, forming=True, up_at=lo + R, dn_at=hi - R, cpr={d: cpr(day, d) for d in sorted(set(df.index.date))})
+    dates = sorted(set(df.index.date))
+    cp = {d: cpr(day, d) for d in dates}              # real CPR (fallback)
+    kite = False
+    if tf:                                           # copy Kite's RANGE-chart CPR (from ChartIQ-style range bars)
+        try:
+            src = c5[["open", "high", "low", "close"]].dropna()
+            rule = RULE.get(tf)
+            if rule:
+                src = src.resample(rule, label="left", origin="start_day", offset="15min").agg(
+                    {"open": "first", "high": "max", "low": "min", "close": "last"}).dropna()
+            kb = ciq_bars(src, R)
+            for d in dates:
+                v = kite_cpr(kb, d)
+                if v:
+                    cp[d] = v
+                    kite = True
+        except Exception as e:
+            print("kite range cpr failed:", e)
+    df.attrs.update(R=R, forming=True, up_at=lo + R, dn_at=hi - R, cpr=cp, kite_cpr=kite)
     return df
