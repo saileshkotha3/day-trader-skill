@@ -2,7 +2,7 @@
 
 Panels: candles + Bollinger bands (20, 2) + EMA 9 (red) / EMA 21 (teal) + first-15-min zone box + running 15-min block
         | volume (NIFTY current-month future - the index itself has no volume) | MACD (12, 26, 9) | ADX (14) with +DI / -DI
-        | RSI (14) | Stochastics (5, 3, 3).
+        | RSI (14, zones 80/20) | Stochastics (5, 5, 5 slow, zones 70/30) - the settings of your Kite chart.
 Used by: every auto "good" alert (setting greeks_chart, default on; tf greeks_chart_tf, default 1m) and /chart 1m|5m|15m|1d.
 matplotlib is installed automatically the first time if it is missing (alerts go out as text until it is ready).
 """
@@ -60,7 +60,7 @@ def adx(h, l, c, n=14):
     return dx.ewm(alpha=1 / n, adjust=False).mean(), pdi, mdi
 
 
-def stoch(h, l, c, k=5, ks=3, ds=3):
+def stoch(h, l, c, k=5, ks=5, ds=5):
     lo, hi = l.rolling(k).min(), h.rolling(k).max()
     fast = 100 * (c - lo) / (hi - lo).replace(0, np.nan)
     kk = fast.rolling(ks).mean()
@@ -182,8 +182,8 @@ def render(kite, now, cfg=None, tf="1m", title="", path=OUT, sym="NIFTY 50"):
                            gridspec_kw={"height_ratios": [5, 1.2, 1.4, 1.4, 1.2, 1.2], "hspace": 0.06})
     p = ax[0]
     p.fill_between(x, (mid + 2 * sd).values[sl], (mid - 2 * sd).values[sl], color="#9e9e9e", alpha=0.22, lw=0)
-    p.plot(x, (mid + 2 * sd).values[sl], color="#333", lw=0.8); p.plot(x, (mid - 2 * sd).values[sl], color="#333", lw=0.8)
-    p.plot(x, mid.values[sl], color="#666", lw=0.6, ls=":")
+    p.plot(x, (mid + 2 * sd).values[sl], color="black", lw=0.8); p.plot(x, (mid - 2 * sd).values[sl], color="black", lw=0.8)
+    p.plot(x, mid.values[sl], color="black", lw=0.7)   # your Kite: top / median / bottom all black
     p.plot(x, e9.values[sl], color="#e57373", lw=1.2, label="EMA 9")
     p.plot(x, e21.values[sl], color="#4db6ac", lw=1.2, label="EMA 21")
     up = v["close"] >= v["open"]
@@ -219,24 +219,26 @@ def render(kite, now, cfg=None, tf="1m", title="", path=OUT, sym="NIFTY 50"):
     else:
         vb.text(0.5, 0.5, "Volume not available", ha="center", va="center", transform=vb.transAxes, color="#999")
     m = ax[2]
-    hist = (macd - sig).values[sl]
-    m.bar(x, hist, color=np.where(hist >= 0, "#80cbc4", "#ef9a9a"), width=0.8)
+    hfull = (macd - sig)
+    hist = hfull.values[sl]
+    rising = (hfull.diff() >= 0).values[sl]   # your Kite: increasing bar green, decreasing bar red
+    m.bar(x, hist, color=np.where(rising, "#5cd65c", "#e53935"), width=0.8)
     m.plot(x, macd.values[sl], color="#222", lw=0.9); m.plot(x, sig.values[sl], color="#e53935", lw=0.9)
     m.text(0.01, 0.8, f"MACD (12,26,9)  {macd.iloc[-1]:.2f} / {sig.iloc[-1]:.2f}", transform=m.transAxes, fontsize=7)
     a = ax[3]
-    a.plot(x, ax_adx.values[sl], color="#222", lw=0.9); a.plot(x, pdi.values[sl], color="#43a047", lw=0.9)
+    a.plot(x, ax_adx.values[sl], color="#222", lw=0.9); a.plot(x, pdi.values[sl], color="#5cd65c", lw=0.9)
     a.plot(x, mdi.values[sl], color="#e53935", lw=0.9)
-    a.text(0.01, 0.8, f"ADX (14) {ax_adx.iloc[-1]:.1f} | +DI {pdi.iloc[-1]:.1f} | -DI {mdi.iloc[-1]:.1f}", transform=a.transAxes, fontsize=7)
+    a.text(0.01, 0.8, f"ADX (14,14) {ax_adx.iloc[-1]:.1f} | +DI {pdi.iloc[-1]:.1f} | -DI {mdi.iloc[-1]:.1f}", transform=a.transAxes, fontsize=7)
     rr = ax[4]
     rr.plot(x, r.values[sl], color="#222", lw=0.9)
-    for y in (30, 70):
-        rr.axhline(y, color="#bbb", lw=0.6)
+    for y in (20, 80):   # your Kite RSI zones
+        rr.axhline(y, color="#555", lw=0.6)
     rr.set_ylim(0, 100); rr.text(0.01, 0.78, f"RSI (14) {r.iloc[-1]:.1f}", transform=rr.transAxes, fontsize=7)
     s = ax[5]
     s.plot(x, sk.values[sl], color="#222", lw=0.9); s.plot(x, sdd.values[sl], color="#e53935", lw=0.9)
-    for y in (20, 80):
-        s.axhline(y, color="#bbb", lw=0.6)
-    s.set_ylim(0, 100); s.text(0.01, 0.78, f"Stochastics (5,3,3) {sk.iloc[-1]:.1f} / {sdd.iloc[-1]:.1f}", transform=s.transAxes, fontsize=7)
+    for y in (30, 70):   # your Kite Stochastics zones
+        s.axhline(y, color="#555", lw=0.6)
+    s.set_ylim(0, 100); s.text(0.01, 0.78, f"Stochastics (5,5,5) {sk.iloc[-1]:.1f} / {sdd.iloc[-1]:.1f}", transform=s.transAxes, fontsize=7)
     for k_ in ax:
         k_.yaxis.tick_right(); k_.grid(color="#eee", lw=0.6); k_.set_xlim(-1, len(v) + 1)
     step = max(1, len(v) // 6)
