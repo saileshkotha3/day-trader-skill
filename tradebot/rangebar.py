@@ -4,7 +4,8 @@ Range bars (as on your Kite chart when you pick "Range bars" instead of candles)
   - a bar has no fixed time; it is finished only when NIFTY has moved a fixed number of points (the "range size")
   - built here from 5-minute closes, like Kite's 5m range-bar chart (about 77 pts in Dec 2026; MACD/RSI/Stoch matched it).
     Default = 0.3% of NIFTY; /set rangebar_pts 77 (or any size your Kite chart shows) to fix it (0 = auto)
-  - /chart range30 = the same with Kite's 30m-chart size (about 136 pts; rangebar30_pts)
+  - /chart ranges = Kite's 1m, 5m, 15m and 30m range charts in ONE picture (sizes ~18 / 78 / 100 / 134 pts;
+    rangebar1_pts / rangebar_pts / rangebar15_pts / rangebar30_pts); /chart range1|range|range15|range30 = one of them
   - /chart range = the range-bar chart itself (bars, Bollinger, EMA 9/21, per-day pink CPR boxes, MACD/ADX/RSI/Stoch on the bars)
   - the bar now forming lies between its low and high; it finishes as an UP bar when a 5-min close reaches low + size,
     or as a DOWN bar when a 5-min close reaches high - size. Those two prices are shown as "UP bar at" / "DOWN bar at".
@@ -28,14 +29,19 @@ def _n(x):
     return f"{x:,.0f}"
 
 
+PCT = {"range1": 0.00072, "range": 0.003, "range15": 0.0039, "range30": 0.0052}   # Kite auto sizes, Dec 2026:
+KEY = {"range1": "rangebar1_pts", "range": "rangebar_pts", "range15": "rangebar15_pts", "range30": "rangebar30_pts"}
+# 1m ~18.5 pts (from 1-min closes), 5m ~78, 15m ~100, 30m ~134 (from 5-min closes) - matched on MACD/RSI/Stoch/ADX
+
+
 def size(cfg, px, tf="range"):
-    """Range size in points: setting rangebar_pts (5m chart size) / rangebar30_pts (tf 'range30'); 0 = auto."""
-    k30 = tf == "range30"
+    """Range size in points for range chart tf: its setting (rangebar1_pts / rangebar_pts / rangebar15_pts /
+    rangebar30_pts) or, when 0, the auto % of NIFTY that matched Kite."""
     try:
-        r = float((cfg or {}).get("rangebar30_pts" if k30 else "rangebar_pts", 0) or 0)
+        r = float((cfg or {}).get(KEY.get(tf, "rangebar_pts"), 0) or 0)
     except (TypeError, ValueError):
         r = 0
-    return (round(r, 2), False) if r > 0 else (round(px * (AUTO_PCT30 if k30 else AUTO_PCT), 1), True)
+    return (round(r, 2), False) if r > 0 else (round(px * PCT.get(tf, AUTO_PCT), 1), True)
 
 
 def build(closes, R):

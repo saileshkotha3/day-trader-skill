@@ -21,7 +21,7 @@ DATA = os.path.join(HERE, "data")
 OUT = os.path.join(DATA, "chart.png")
 _install = {"started": False}
 _fut = {"day": None, "token": None, "sym": None}
-SHOW = {"range": 45, "range30": 45, "1m": 120, "3m": 100, "5m": 75, "10m": 75, "15m": 60, "30m": 60, "1h": 60, "1d": 120, "1w": 104, "1mo": 66}
+SHOW = {"range1": 45, "range": 45, "range15": 45, "range30": 45, "1m": 120, "3m": 100, "5m": 75, "10m": 75, "15m": 60, "30m": 60, "1h": 60, "1d": 120, "1w": 104, "1mo": 66}
 
 
 def ready():
@@ -97,18 +97,31 @@ def _volume_unused(kite, start, end, interval):
 
 IV = {"1m": "minute", "3m": "3minute", "5m": "5minute", "10m": "10minute", "15m": "15minute",
       "30m": "30minute", "1h": "60minute", "1d": "day", "1w": "day", "1mo": "day",
-      "range": "5minute", "range30": "5minute"}   # range / range30 = Kite-style range bars from 5-min closes (rangebar.py): sizes of Kite's 5m / 30m range charts   # 1w / 1mo are built from daily candles
-BACK = {"1m": 4, "3m": 8, "5m": 12, "10m": 20, "15m": 25, "30m": 50, "1h": 90, "1d": 420, "1w": 1500, "1mo": 1990, "range": 30, "range30": 45}   # days fetched (indicator warm-up)
+      "range1": "minute", "range": "5minute", "range15": "5minute", "range30": "5minute"}   # range / range30 = Kite-style range bars from 5-min closes (rangebar.py): sizes of Kite's 5m / 30m range charts   # 1w / 1mo are built from daily candles
+BACK = {"1m": 4, "3m": 8, "5m": 12, "10m": 20, "15m": 25, "30m": 50, "1h": 90, "1d": 420, "1w": 1500, "1mo": 1990, "range1": 6, "range": 30, "range15": 40, "range30": 45}   # days fetched (indicator warm-up)
 TF_ALIAS = {"1": "1m", "1min": "1m", "3": "3m", "5": "5m", "5min": "5m", "10": "10m", "15": "15m", "15min": "15m",
             "30": "30m", "30min": "30m", "60": "1h", "60m": "1h", "1hr": "1h", "h": "1h", "d": "1d", "day": "1d",
             "daily": "1d", "1day": "1d", "w": "1w", "1wk": "1w", "week": "1w", "weekly": "1w",
             "mo": "1mo", "1month": "1mo", "month": "1mo", "monthly": "1mo",
             "r": "range", "rb": "range", "rangebar": "range", "rangebars": "range", "ranges": "range",
-            "r30": "range30", "rb30": "range30", "range30m": "range30", "rangebar30": "range30"}
+            "r1": "range1", "range1m": "range1", "r5": "range", "range5": "range", "range5m": "range",
+            "r15": "range15", "range15m": "range15", "r30": "range30", "rb30": "range30", "range30m": "range30", "rangebar30": "range30"}
 SYM_ALIAS = {"NIFTY": "NIFTY 50", "NIFTY50": "NIFTY 50", "BANKNIFTY": "NIFTY BANK", "BANK NIFTY": "NIFTY BANK",
              "FINNIFTY": "NIFTY FIN SERVICE", "MIDCPNIFTY": "NIFTY MID SELECT", "VIX": "INDIA VIX"}
 _nse = {"day": None, "df": None}
-LABEL = {"1d": "Daily", "1w": "Weekly", "1mo": "Monthly", "range": "Range bars", "range30": "Range bars (Kite 30m size)"}
+LABEL = {"1d": "Daily", "1w": "Weekly", "1mo": "Monthly", "range1": "Range bars (Kite 1m)", "range": "Range bars (Kite 5m)",
+         "range15": "Range bars (Kite 15m)", "range30": "Range bars (Kite 30m)"}
+
+
+RANGES = ["range1", "range", "range15", "range30"]   # /chart ranges = Kite's 1m 5m 15m 30m range charts in one picture
+
+
+def expand(words):
+    """'ranges' / 'range4' -> the four range charts; everything else unchanged."""
+    out = []
+    for w in words:
+        out += RANGES if str(w).lower().strip() in ("ranges", "range4", "rangeall", "allranges") else [w]
+    return out
 
 
 def tf_of(word):
@@ -220,7 +233,7 @@ def live_candle(c, tf, now, px):
 
 
 # ---------- drawing ----------
-COMBO_SHOW = {"range": 40, "range30": 40, "1m": 90, "3m": 80, "5m": 66, "10m": 60, "15m": 50, "30m": 50, "1h": 50, "1d": 90, "1w": 60, "1mo": 60}   # candles per column when combined
+COMBO_SHOW = {"range1": 40, "range": 40, "range15": 40, "range30": 40, "1m": 90, "3m": 80, "5m": 66, "10m": 60, "15m": 50, "30m": 50, "1h": 50, "1d": 90, "1w": 60, "1mo": 60}   # candles per column when combined
 
 
 def _draw(ax, c, name, vsrc, tf, now, title="", n=120, big=True):
@@ -336,7 +349,7 @@ def _render(kite, now, cfg=None, tf="1m", title="", path=OUT, sym="NIFTY 50", ca
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    tfs = [t for t in (tf.replace(" ", ",").split(",") if isinstance(tf, str) else tf) if t]
+    tfs = expand([t for t in (tf.replace(" ", ",").split(",") if isinstance(tf, str) else tf) if t])
     tfs = [tf_of(t) for t in tfs if tf_of(t)][:4] or ["1m"]
     data = []
     for t in tfs:
