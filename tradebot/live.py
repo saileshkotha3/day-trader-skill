@@ -269,6 +269,7 @@ class View:
         self.busy = False
         self.last = 0.0
         self.fails = 0
+        self.link = None
 
     @staticmethod
     def chat(cfg):

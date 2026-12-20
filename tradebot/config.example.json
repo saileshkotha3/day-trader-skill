@@ -172,5 +172,6 @@
   "chart_live": 5,
   "chart_live_min": 10,
   "live_view_chat": "",
-  "live_view_every": 5
+  "live_view_every": 5,
+  "live_view_link": ""
 }

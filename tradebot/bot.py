@@ -133,7 +133,7 @@ class Telegram:
         self.chats = [int(c) for c in chat_ids if int(c)]
         self.offset = 0
 
-    KEYBOARD = {"keyboard": [["\U0001f4c8 Chart", "\U0001f7e2 Live", "\U0001f6d2 Trade"],   # Start/Stop/Status/Signal/Hours/Help: type them or use Menu
+    KEYBOARD = {"keyboard": [["\U0001f4c8 Chart", "\U0001f7e2 Live", "\U0001f4fa View", "\U0001f6d2 Trade"],   # Start/Stop/Status/Signal/Hours/Help: type them or use Menu
                              ["\U0001f4c5 Today", "\U0001f4d0 Levels", "\U0001f511 Login"],
                              ["\u2699\ufe0f Settings", "\U0001f9ea Backtest", "\U0001f504 Update"]],
                 "resize_keyboard": True, "is_persistent": True}
@@ -238,6 +238,14 @@ class Telegram:
         except (requests.RequestException, ValueError) as e:
             print("telegram caption edit failed:", e)
             return {}
+
+    def invite_link(self, chat):
+        """Invite link of a group (works when the bot is an admin there); None otherwise."""
+        try:
+            j = requests.post(self.base + "/exportChatInviteLink", timeout=15, data={"chat_id": chat}).json()
+            return j.get("result") if j.get("ok") else None
+        except (requests.RequestException, ValueError):
+            return None
 
     def edit(self, chat, msg_id, text, inline=None):
         data = {"chat_id": chat, "message_id": msg_id, "text": text[:4000], "disable_web_page_preview": True}
@@ -818,7 +826,15 @@ def handle(m, cfg, kite, tg, live):
             VIEW.off = False
         elif sub in ("off", "stop"):
             VIEW.off = True
-        tg.send(VIEW.status(cfg), chat)
+        link = str(cfg.get("live_view_link") or "").strip() or (VIEW.chat(cfg) and (VIEW.link or tg.invite_link(VIEW.chat(cfg))))
+        if link and not cfg.get("live_view_link"):
+            VIEW.link = link
+        btn = [[{"text": "\U0001f4fa Open SK Live Charts", "url": link}]] if link else None
+        txt = VIEW.status(cfg)
+        if VIEW.chat(cfg) and not link:
+            txt += ("\n\nFor a one-tap 'Open' button: in the group, make the bot an admin (Group info > Edit > Administrators > "
+                    "Add admin), or send here: /set live_view_link <the group's invite link>")
+        tg.send(txt, chat, inline=btn)
     elif cmd == "/live":
         LIVE.start(cfg, kite, tg, chat, now())
     elif cmd == "/chart":
@@ -1138,7 +1154,7 @@ def send_charts(cfg, kite, tg, chat, args):
     return tg.send_photo(path, cap, chat, inline=btns)
 
 
-BUTTONS = {"chart": "/chart", "live": "/live", "chart live": "/live", "live chart": "/live", "trade": "/trade", "buy": "/trade", "sell": "/trade", "today": "/today", "start": "/resume", "stop": "/pause", "status": "/status", "settings": "/config",
+BUTTONS = {"chart": "/chart", "live": "/live", "view": "/view", "charts": "/view", "chart live": "/live", "live chart": "/live", "trade": "/trade", "buy": "/trade", "sell": "/trade", "today": "/today", "start": "/resume", "stop": "/pause", "status": "/status", "settings": "/config",
            "login": "/login", "levels": "/levels", "signal": "/signal", "backtest": "/backtest",
            "help": "/help", "menu": "/help", "hours": "/hours", "ok": "/ok", "paper": "/status",
            "swing": "/swing", "swingtest": "/swingtest",
