@@ -393,7 +393,11 @@ Paper trading only - no orders are ever placed.
 - `/chart range` (or the **Range** button under a chart) = the range-bar chart itself, like Kite's: range-bar candles
   (the one still forming is faint), Bollinger, EMA 9/21, pink CPR box per day with the pivot in blue, and MACD/ADX/RSI/Stoch
   computed on the bars.
-- **Merged view (default):** NIFTY 1m / 5m / 15m / 30m candle charts also show that timeframe's Kite range bars as
+- **Where the range charts show:** main-chat pictures (📈 Chart, good, auto alerts, Live) stay plain candles as before.
+  The **SK Live Charts** group (`/view`) gets TWO live pictures: (1) NIFTY 1m/5m/15m/30m candles with the range-bar boxes,
+  UP/DOWN lines and CPR, redrawn every `live_view_every` sec (5); (2) the Kite-style range-bar charts, redrawn every
+  `live_view_range_every` sec (30; 0 = off). `/chart ranges` still works in the main chat when you type it.
+- **Merged view (SK Live Charts picture 1):** NIFTY 1m / 5m / 15m / 30m candle charts also show that timeframe's Kite range bars as
   see-through boxes behind the candles (green = UP bar, red = DOWN bar, dotted grey = the bar still forming), plus its own
   UP/DOWN-bar lines. Each box starts at the candle where the range bar began and ends where it finished. `rangebar_boxes`
   false = lines only. (The first-15-min zone box is hidden on those charts so they stay readable.)

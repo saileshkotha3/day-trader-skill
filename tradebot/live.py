@@ -256,13 +256,19 @@ class Live:
 
 class View:
     """View-only live chart in a separate Telegram group (setting live_view_chat = the group's chat id).
-    Weekdays 09:15-15:30: one NIFTY 1m/5m/15m/30m picture in that group, redrawn every live_view_every seconds
-    (default 5), no buttons. A new picture each day. /view on | off | status from the main chat.
-    Telegram allows about 20 messages a minute in a group - every 5 sec = 12 a minute."""
+    Weekdays 09:15-15:30, TWO pictures in that group, no buttons, new pictures each day:
+      1) NIFTY 1m/5m/15m/30m normal candles (+ range-bar boxes, UP/DOWN lines, CPR), redrawn every live_view_every sec (5)
+      2) NIFTY Kite-style RANGE-BAR charts 1m/5m/15m/30m (CPR the Kite range-chart way), every live_view_range_every sec (30;
+         0 = off)
+    /view on | off | status from the main chat. Telegram allows about 20 messages a minute in a group:
+    every 5 sec + every 30 sec = 14 a minute."""
     PIC = os.path.join(HERE, "data", "chart_view.png")
+    PIC2 = os.path.join(HERE, "data", "chart_view_range.png")
 
     def __init__(self):
         self.msg = None
+        self.msg2 = None        # second picture: the range-bar charts
+        self.last2 = 0.0
         self.day = None
         self.closed = True
         self.off = False
@@ -295,7 +301,7 @@ class View:
             self.save(cfg, "live_view_chat", str(new))
         else:
             cfg["live_view_chat"] = str(new)
-        self.msg, self.link = None, None
+        self.msg, self.msg2, self.link = None, None, None
         return True
 
     def tick(self, cfg, kite, tg, now):
@@ -304,13 +310,15 @@ class View:
             return
         if not market_open(now) or not kite.logged_in():
             if self.msg and not self.closed:
-                tg.edit_caption(c, self.msg, f"NIFTY 1m 5m 15m 30m - live view stopped {now:%H:%M}"
-                                + (" (market closed)" if kite.logged_in() else " (Kite logged out - send /login in the main chat)"),
-                                inline=self.back)
+                why = " (market closed)" if kite.logged_in() else " (Kite logged out - send /login in the main chat)"
+                tg.edit_caption(c, self.msg, f"NIFTY 1m 5m 15m 30m - live view stopped {now:%H:%M}" + why, inline=self.back)
+                if self.msg2:
+                    tg.edit_caption(c, self.msg2, f"NIFTY range bars 1m 5m 15m 30m - live view stopped {now:%H:%M}" + why,
+                                    inline=self.back)
                 self.closed = True
             return
         if self.day != now.date():
-            self.msg, self.day = None, now.date()
+            self.msg, self.msg2, self.day = None, None, now.date()
         self.closed = False
         if time.time() - self.last < max(5, int(cfg.get("live_view_every", 5) or 5)):
             return
@@ -321,7 +329,7 @@ class View:
     def _refresh(self, cfg, kite, tg, now, c):
         try:
             spot = float(kite.kc.ltp(["NSE:NIFTY 50"])["NSE:NIFTY 50"]["last_price"])
-            path = chart.render(kite, now, cfg, TFS, path=self.PIC, live_px=spot)
+            path = chart.render(kite, now, cfg, TFS, path=self.PIC, live_px=spot, ranges=True)
             cap = f"\U0001f7e2 LIVE NIFTY {spot:,.2f} | 1m 5m 15m 30m | {now:%H:%M:%S} - redraws every {max(5, int(cfg.get('live_view_every', 5) or 5))} sec"
             u = tg.username() if hasattr(tg, "username") else None
             back = self.back = [[{"text": "\u2b05\ufe0f Back to TradeBot", "url": f"https://t.me/{u}"}]] if u else None   # link only
@@ -343,6 +351,7 @@ class View:
             else:
                 self.fails += 1
                 print("live view edit:", r)
+            self._refresh_ranges(cfg, kite, tg, now, c, spot, back)
         except Exception as e:
             self.fails += 1
             print("live view failed:", type(e).__name__, e)
@@ -351,3 +360,25 @@ class View:
                 self.last = time.time() + 60   # back off a minute after repeated errors
                 self.fails = 0
             self.busy = False
+
+    def _refresh_ranges(self, cfg, kite, tg, now, c, spot, back):
+        """Second picture in the group: the Kite-style range-bar charts (1m 5m 15m 30m), every live_view_range_every sec."""
+        every = int((cfg or {}).get("live_view_range_every", 30) or 0)
+        if every <= 0 or time.time() - self.last2 < max(15, every):
+            return
+        self.last2 = time.time()
+        try:
+            path = chart.render(kite, now, cfg, chart.RANGES, path=self.PIC2, live_px=spot)
+        except ValueError as e:   # e.g. not enough range bars yet early in the morning
+            print("live view ranges:", e)
+            return
+        cap = (f"\U0001f4ca LIVE NIFTY RANGE BARS (Kite 1m 5m 15m 30m) {spot:,.2f} | {now:%H:%M:%S} - redraws every "
+               f"{max(15, every)} sec | CPR = Kite range-chart way")
+        if not self.msg2:
+            self.msg2 = tg.send_photo_get_id(path, cap, c, inline=back)
+            return
+        r = tg.edit_photo(c, self.msg2, path, cap, inline=back)
+        if r.get("error_code") == 429:
+            self.last2 = time.time() + int((r.get("parameters") or {}).get("retry_after", 10))
+        elif "not found" in str(r.get("description", "")):
+            self.msg2 = None

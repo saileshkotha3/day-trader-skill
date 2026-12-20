@@ -3,7 +3,7 @@
 Panels: candles + Bollinger bands (20, 2) + EMA 9 (red) / EMA 21 (teal) + first-15-min zone box + running 15-min block
         | volume (NIFTY current-month future - the index itself has no volume) | MACD (12, 26, 9) | ADX (14) with +DI / -DI
         | RSI (14, zones 80/20) | Stochastics (5, 5, 5 slow, zones 70/30) - the settings of your Kite chart.
-NIFTY price panels also get the range-bar UP/DOWN lines and the pink CPR box (rangebar.py, setting rangebar_chart).
+With ranges=True (SK Live Charts group only) NIFTY price panels also get the range-bar boxes, UP/DOWN lines and the pink CPR box.
 Used by: every auto "good" alert (setting greeks_chart, default on; tf greeks_chart_tf, default 1m) and /chart 1m|5m|15m|1d.
 matplotlib is installed automatically the first time if it is missing (alerts go out as text until it is ready).
 """
@@ -343,13 +343,15 @@ def _draw(ax, c, name, vsrc, tf, now, title="", n=120, big=True, zone=True):
     s.set_xticks(x[::step]); s.set_xticklabels(labels)
 
 
-def render(kite, now, cfg=None, tf="1m", title="", path=OUT, sym="NIFTY 50", candles=None, live_px=None, marks=None):
-    """See _render. live_px = live price for the last candle (live chart); marks = [(level, label)] lines on 1m/5m."""
+def render(kite, now, cfg=None, tf="1m", title="", path=OUT, sym="NIFTY 50", candles=None, live_px=None, marks=None, ranges=False):
+    """See _render. live_px = live price for the last candle (live chart); marks = [(level, label)] lines on 1m/5m.
+    ranges=True: NIFTY candle charts also get the range-bar boxes, UP/DOWN lines and CPR box (used only in the
+    SK Live Charts group). Main-chat charts (Chart, good, alerts, Live) stay plain candles."""
     with _LOCK:
-        return _render(kite, now, cfg, tf, title, path, sym, candles, live_px, marks)
+        return _render(kite, now, cfg, tf, title, path, sym, candles, live_px, marks, ranges)
 
 
-def _render(kite, now, cfg=None, tf="1m", title="", path=OUT, sym="NIFTY 50", candles=None, live_px=None, marks=None):
+def _render(kite, now, cfg=None, tf="1m", title="", path=OUT, sym="NIFTY 50", candles=None, live_px=None, marks=None, ranges=False):
     """Draw the chart and return the PNG path (raises on failure; callers fall back to text).
     tf can be one timeframe ("5m") or several ("1m,5m,15m" / list): several = side-by-side columns in ONE picture.
     candles = how many recent candles each column shows (alerts: greeks_chart_candles, default 15); indicators still use full history."""
@@ -389,7 +391,7 @@ def _render(kite, now, cfg=None, tf="1m", title="", path=OUT, sym="NIFTY 50", ca
                                gridspec_kw={"height_ratios": hr, "hspace": 0.06, "wspace": 0.16})
         cols = [list(ax[:, j]) for j in range(k)]
     shown = []
-    boxes_on = (cfg or {}).get("rangebar_chart", True) and (cfg or {}).get("rangebar_boxes", True)
+    boxes_on = ranges and (cfg or {}).get("rangebar_chart", True) and (cfg or {}).get("rangebar_boxes", True)
     for j, (t, c, name, vsrc) in enumerate(data):
         shown.append(min(len(c), candles or (SHOW.get(t, 120) if k == 1 else zoom.get(t) or COMBO_SHOW.get(t, 60))))
         _draw(cols[j], c, name, vsrc, t, now, title if j == 0 else "", shown[j], big=k == 1,
@@ -406,7 +408,7 @@ def _render(kite, now, cfg=None, tf="1m", title="", path=OUT, sym="NIFTY 50", ca
                     a0.text(0.30, 0.97 if lvl > hi_ else 0.03, f"{lab} ({'above' if lvl > hi_ else 'below'})", color="#1565c0",
                             fontsize=8, fontweight="bold", va="top" if lvl > hi_ else "bottom", transform=a0.transAxes)
                 a0.set_ylim(lo_, hi_)
-    if (cfg or {}).get("rangebar_chart", True) and any(d[2] == "NIFTY 50" for d in data):
+    if ranges and (cfg or {}).get("rangebar_chart", True) and any(d[2] == "NIFTY 50" for d in data):
         try:   # range-bar UP/DOWN lines + pink CPR box on the NIFTY price panels (rangebar.py)
             import rangebar
             rv = rangebar.levels(kite, now, cfg)
