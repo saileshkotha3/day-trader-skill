@@ -20,7 +20,7 @@ DATA = os.path.join(HERE, "data")
 OUT = os.path.join(DATA, "chart.png")
 _install = {"started": False}
 _fut = {"day": None, "token": None, "sym": None}
-SHOW = {"1m": 120, "3m": 100, "5m": 75, "10m": 75, "15m": 60, "30m": 60, "1h": 60, "1d": 120}
+SHOW = {"1m": 120, "3m": 100, "5m": 75, "10m": 75, "15m": 60, "30m": 60, "1h": 60, "1d": 120, "1w": 104, "1mo": 66}
 
 
 def ready():
@@ -95,17 +95,21 @@ def _volume_unused(kite, start, end, interval):
 
 
 IV = {"1m": "minute", "3m": "3minute", "5m": "5minute", "10m": "10minute", "15m": "15minute",
-      "30m": "30minute", "1h": "60minute", "1d": "day"}
-BACK = {"1m": 4, "3m": 8, "5m": 12, "10m": 20, "15m": 25, "30m": 50, "1h": 90, "1d": 420}   # days fetched (indicator warm-up)
+      "30m": "30minute", "1h": "60minute", "1d": "day", "1w": "day", "1mo": "day"}   # 1w / 1mo are built from daily candles
+BACK = {"1m": 4, "3m": 8, "5m": 12, "10m": 20, "15m": 25, "30m": 50, "1h": 90, "1d": 420, "1w": 1500, "1mo": 1990}   # days fetched (indicator warm-up)
 TF_ALIAS = {"1": "1m", "1min": "1m", "3": "3m", "5": "5m", "5min": "5m", "10": "10m", "15": "15m", "15min": "15m",
             "30": "30m", "30min": "30m", "60": "1h", "60m": "1h", "1hr": "1h", "h": "1h", "d": "1d", "day": "1d",
-            "daily": "1d", "1day": "1d"}
+            "daily": "1d", "1day": "1d", "w": "1w", "1wk": "1w", "week": "1w", "weekly": "1w",
+            "mo": "1mo", "1month": "1mo", "month": "1mo", "monthly": "1mo"}
 SYM_ALIAS = {"NIFTY": "NIFTY 50", "NIFTY50": "NIFTY 50", "BANKNIFTY": "NIFTY BANK", "BANK NIFTY": "NIFTY BANK",
              "FINNIFTY": "NIFTY FIN SERVICE", "MIDCPNIFTY": "NIFTY MID SELECT", "VIX": "INDIA VIX"}
 _nse = {"day": None, "df": None}
+LABEL = {"1d": "Daily", "1w": "Weekly", "1mo": "Monthly"}
 
 
 def tf_of(word):
+    if word.strip() in ("1M", "M"):   # capital M = month (small m = minute)
+        return "1mo"
     w = word.lower()
     w = TF_ALIAS.get(w, w)
     return w if w in IV else None
@@ -141,11 +145,16 @@ def frames(kite, now, tf="1m", sym="NIFTY 50"):
     token, name, is_index = resolve(kite, sym, now.date())
     start = now - dt.timedelta(days=BACK[tf])
     c = _hist(kite, token, start, now, IV[tf])
+    if tf in ("1w", "1mo") and len(c):
+        agg = {"open": "first", "high": "max", "low": "min", "close": "last"}
+        if "volume" in c:
+            agg["volume"] = "sum"
+        c = c.resample("W-FRI" if tf == "1w" else "MS").agg(agg).dropna(subset=["close"])
     vsrc = name
     if is_index:
         c = c.drop(columns=["volume"], errors="ignore")
         vsrc = None
-        if name == "NIFTY 50":
+        if name == "NIFTY 50" and tf not in ("1w", "1mo"):   # futures roll every month: no long volume history
             ftok, fsym = _future(kite, now.date())
             if ftok:
                 try:
@@ -157,7 +166,7 @@ def frames(kite, now, tf="1m", sym="NIFTY 50"):
 
 
 # ---------- drawing ----------
-COMBO_SHOW = {"1m": 90, "3m": 80, "5m": 66, "10m": 60, "15m": 50, "30m": 50, "1h": 50, "1d": 90}   # candles per column when combined
+COMBO_SHOW = {"1m": 90, "3m": 80, "5m": 66, "10m": 60, "15m": 50, "30m": 50, "1h": 50, "1d": 90, "1w": 60, "1mo": 60}   # candles per column when combined
 
 
 def _draw(ax, c, name, vsrc, tf, now, title="", n=120, big=True):
@@ -201,7 +210,7 @@ def _draw(ax, c, name, vsrc, tf, now, title="", n=120, big=True):
     p.axhline(last, color="#43a047", ls="--", lw=0.8)
     p.text(0.985, last, f"{last:,.2f}", va="bottom", ha="right", fontsize=9, color="white", transform=p.get_yaxis_transform(),
            bbox=dict(boxstyle="round,pad=0.2", fc="#43a047", ec="none"))
-    p.set_title(f"{name}  {tf}  {now:%d %b %H:%M}" + (f"   {title}" if title else ""), loc="left", fontsize=11 if big else 10, fontweight="bold")
+    p.set_title(f"{name}  {LABEL.get(tf, tf)}  {now:%d %b %H:%M}" + (f"   {title}" if title else ""), loc="left", fontsize=11 if big else 10, fontweight="bold")
     p.legend(loc="upper left", fontsize=7, frameon=False)
     vb = ax[1]
     if "volume" in v and v["volume"].notna().any():
@@ -234,8 +243,8 @@ def _draw(ax, c, name, vsrc, tf, now, title="", n=120, big=True):
         k_.yaxis.tick_right(); k_.grid(color="#eee", lw=0.6); k_.set_xlim(-1, len(v) + 1)
     step = max(1, len(v) // (6 if big else 4))
     ticks = list(v.index[::step])
-    if tf == "1d":
-        labels = [t.strftime("%d %b") for t in ticks]
+    if tf in ("1d", "1w", "1mo"):
+        labels = [t.strftime({"1d": "%d %b", "1w": "%d %b %y", "1mo": "%b %Y"}[tf]) for t in ticks]
     else:   # time only; the date goes under the time where the day changes (when the window spans days)
         multi = len(set(v.index.date)) > 1
         labels = [t.strftime("%H:%M") + (t.strftime("\n%d %b") if multi and (i == 0 or t.date() != ticks[i - 1].date()) else "")
