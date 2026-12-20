@@ -233,13 +233,20 @@ def _draw(ax, c, name, vsrc, tf, now, title="", n=120, big=True):
     for k_ in ax:
         k_.yaxis.tick_right(); k_.grid(color="#eee", lw=0.6); k_.set_xlim(-1, len(v) + 1)
     step = max(1, len(v) // (6 if big else 4))
-    fmt = "%d %b" if tf == "1d" else ("%d %b %H:%M" if tf in ("15m", "30m", "1h") else "%H:%M")
-    s.set_xticks(x[::step]); s.set_xticklabels([t.strftime(fmt) for t in v.index[::step]])
+    ticks = list(v.index[::step])
+    if tf == "1d":
+        labels = [t.strftime("%d %b") for t in ticks]
+    else:   # time only; the date goes under the time where the day changes (when the window spans days)
+        multi = len(set(v.index.date)) > 1
+        labels = [t.strftime("%H:%M") + (t.strftime("\n%d %b") if multi and (i == 0 or t.date() != ticks[i - 1].date()) else "")
+                  for i, t in enumerate(ticks)]
+    s.set_xticks(x[::step]); s.set_xticklabels(labels)
 
 
-def render(kite, now, cfg=None, tf="1m", title="", path=OUT, sym="NIFTY 50"):
+def render(kite, now, cfg=None, tf="1m", title="", path=OUT, sym="NIFTY 50", candles=None):
     """Draw the chart and return the PNG path (raises on failure; callers fall back to text).
-    tf can be one timeframe ("5m") or several ("1m,5m,15m" / list): several = side-by-side columns in ONE picture."""
+    tf can be one timeframe ("5m") or several ("1m,5m,15m" / list): several = side-by-side columns in ONE picture.
+    candles = how many recent candles each column shows (alerts: greeks_chart_candles, default 15); indicators still use full history."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -258,7 +265,7 @@ def render(kite, now, cfg=None, tf="1m", title="", path=OUT, sym="NIFTY 50"):
                            gridspec_kw={"height_ratios": [5, 1.2, 1.4, 1.4, 1.2, 1.2], "hspace": 0.06, "wspace": 0.16})
     for j, (t, c, name, vsrc) in enumerate(data):
         _draw(list(ax[:, j]), c, name, vsrc, t, now, title if j == 0 else "",
-              SHOW.get(t, 120) if k == 1 else COMBO_SHOW.get(t, 60), big=k == 1)
+              candles or (SHOW.get(t, 120) if k == 1 else COMBO_SHOW.get(t, 60)), big=k == 1)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     fig.savefig(path, bbox_inches="tight")
     plt.close(fig)
