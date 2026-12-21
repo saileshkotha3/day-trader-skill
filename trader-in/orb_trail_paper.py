@@ -7,6 +7,8 @@ Rules (rebuilt 15-Dec-2026; checked against the 10 and 11 Dec paper trades):
   * Hard stop: NIFTY 0.3% against the entry.
   * Breakeven: once NIFTY is 0.3% in favour, the stop moves to the entry.
   * Trailing: the stop then follows 0.3% behind the best NIFTY price (never loosens).
+  * Rupee stop (added 21-Dec-2026, from that day on): exit if the option falls Rs RS_STOP per lot below the entry
+    (Rs 1,000 / 65 = 15.4 option pts), checked on the option's 1-min lows; whichever stop comes first.
   * Time exit 15:00. Option fills = the option's 1-min close in the entry/exit minute.
   * Charges: Zerodha options (Rs 20/order, STT 0.1% sell, NSE 0.03503%, SEBI, stamp 0.003% buy, GST 18%).
 Paper only, never places an order.
@@ -28,6 +30,8 @@ BE_PCT = 0.003
 TRAIL_PCT = 0.003
 LAST_SIGNAL = "14:30"   # last 5-min candle start that may trigger
 EXIT_AT = "15:00"
+RS_STOP = 1000.0        # max option loss per lot before charges (0 = off)
+RS_STOP_FROM = "2026-12-21"
 # running total carried over from the scripts lost in the 14-Dec container reset
 SEED = {"since": "2026-11-16", "through": "2026-12-11", "days": 19, "trades": 18, "winners": 8, "net": 13289.0}
 
@@ -125,6 +129,14 @@ def pnl(nifty_path, day, opt_path, symbol):
         xm = pd.Timestamp(day + " " + (sig["exit_minute"] or EXIT_AT))
         buy = float(o.loc[:em].close.iloc[-1])
         sell = float(o.loc[:xm].close.iloc[-1])
+        if RS_STOP > 0 and day >= RS_STOP_FROM:   # rupee stop on the option, whichever comes first
+            lvl = buy - RS_STOP / LOT
+            for t, r in o[(o.index > em) & (o.index <= xm)].iterrows():
+                if r.low <= lvl:
+                    sell = min(lvl, float(r.open))   # gap below the stop fills at the open
+                    sig = dict(sig, exit_minute=t.strftime("%H:%M"), exit_reason="Rs %.0f stop" % RS_STOP,
+                               nifty_points=None)
+                    break
         g = (sell - buy) * LOT
         ch = charges(buy * LOT, sell * LOT)
         net = g - ch

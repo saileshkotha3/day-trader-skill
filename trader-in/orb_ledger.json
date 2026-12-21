@@ -59,13 +59,13 @@
    "side": "PE",
    "entry_minute": "10:24",
    "entry": 83.25,
-   "exit_minute": "10:58",
-   "exit": 50.05,
-   "reason": "stop",
-   "nifty_points": -76.7,
-   "gross": -2158.0,
-   "charges": 54.21,
-   "net": -2212.21
+   "exit_minute": "10:29",
+   "exit": 67.86538461538461,
+   "reason": "Rs 1000 stop",
+   "nifty_points": null,
+   "gross": -1000.0,
+   "charges": 55.85,
+   "net": -1055.85
   }
  }
 }
