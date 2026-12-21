@@ -50,7 +50,41 @@ class Live:
         if B.get("panel"):   # no separate Trade panel message any more - the live chart shows the trade
             B["panel"] = None
             manual.save(B)
-        self.start(cfg, kite, tg, chat, now, good=False, note=note, force={sym[-2:]: dict(sym=sym, strike=int(sym[-7:-2]))})
+        # FAST: confirm the paper order at once (text + its own Sell button) - the live chart picture is drawn after,
+        # in the background (it fetches 4 timeframes, which took long). /set buy_live_chart false = no chart at all.
+        ok = note.startswith("PAPER BUY")
+        btn = None
+        if ok:
+            pid = note.split("#", 1)[1].split(":", 1)[0]
+            btn = [[{"text": f"\U0001f4b0 Sell #{pid} now", "callback_data": f"tb:ps:{pid}"}]]
+        chart_on = ok and (cfg or {}).get("buy_live_chart", True)
+        tg.send(("\u2705 " if ok else "") + note + ("\n\U0001f4c8 Live chart with P&L coming below..." if chart_on else ""),
+                chat, inline=btn)
+        if not chart_on:
+            return
+
+        def bg():
+            self.busy = True
+            try:
+                self.start(cfg, kite, tg, chat, now, good=False, note=note, force={sym[-2:]: dict(sym=sym, strike=int(sym[-7:-2]))})
+            except Exception as e:
+                print("live chart after buy failed:", type(e).__name__, e)
+            finally:
+                self.busy = False
+        threading.Thread(target=bg, daemon=True).start()
+
+    def quick_sell(self, cfg, kite, tg, chat, pid, now):
+        """Sell button under the instant buy confirmation: paper-sell that position at once (text reply)."""
+        if not kite.logged_in():
+            tg.send("Kite is not logged in - send /login first.", chat)
+            return
+        if not any(str(p["id"]) == str(pid) for p in manual.load()["open"]):
+            tg.send(f"Paper position #{pid} is already closed.", chat)
+            return
+        tg.send("\u2705 " + self.man.sell(kite, int(pid), now), chat)
+        s = self.s
+        if s and s.get("on"):
+            s["last"] = 0   # live chart picture updates its buttons / P&L
 
     def start(self, cfg, kite, tg, chat, now, good=True, note="", force=None):
         if not kite.logged_in():

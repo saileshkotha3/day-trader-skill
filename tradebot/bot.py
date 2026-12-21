@@ -521,6 +521,8 @@ def handle(m, cfg, kite, tg, live):
                 LIVE.buy_now(cfg, kite, tg, chat, act[1], now())
             else:
                 LIVE.on_button(cfg, kite, tg, chat, (cq.get("message") or {}).get("message_id"), act, now())
+        elif data.startswith("ps:"):   # Sell button under the instant paper-buy confirmation
+            LIVE.quick_sell(cfg, kite, tg, chat, data.split(":")[1], now())
         elif data.startswith("man:"):
             act = data.split(":")[1:]
             msg = cq.get("message") or {}

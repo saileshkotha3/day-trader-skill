@@ -417,3 +417,7 @@ Paper trading only - no orders are ever placed.
 - It is a map, not a buy signal: range-bar breaks alone lost money in the 1-year test.
 - The RANGE BARS text block in the good message is OFF by default (good message as before): `/set rangebar_alert true` adds it.
   `/set rangebar_chart false` = no range boxes/lines in the SK Live candle picture.
+
+### Fast paper Buy
+- Tapping **Buy CE / Buy PE** under a good message now confirms the paper order at once (text with a **💰 Sell #N now**
+  button). The live chart with P&L is drawn after, in the background. `/set buy_live_chart false` = confirmation only, no chart.
