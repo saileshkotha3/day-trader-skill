@@ -53,6 +53,19 @@
    "gross": 799.5,
    "charges": 64.14,
    "net": 735.36
+  },
+  "2026-12-21": {
+   "symbol": "NIFTY26D2225550PE",
+   "side": "PE",
+   "entry_minute": "10:24",
+   "entry": 83.25,
+   "exit_minute": "10:58",
+   "exit": 50.05,
+   "reason": "stop",
+   "nifty_points": -76.7,
+   "gross": -2158.0,
+   "charges": 54.21,
+   "net": -2212.21
   }
  }
 }
