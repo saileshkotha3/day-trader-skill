@@ -254,9 +254,12 @@ def build_text(kite, now, cfg, side=None):
 LAST_BEST = {}   # side -> {"sym", "strike", "px"} of the last compact line (for its Buy buttons)
 
 
-def buy_buttons():
-    """Inline Buy buttons for the contracts in the last compact line: one tap = paper buy (manual.py's book) and the
+def buy_buttons(cfg=None):
+    """None unless setting good_buy_buttons is true (default off: buy with the keyboard's Buy CE / Buy PE instead).
+    Inline Buy buttons for the contracts in the last compact line: one tap = paper buy (manual.py's book) and the
     Live chart opens with the Sell button under the picture (live.py)."""
+    if not (cfg or {}).get("good_buy_buttons", False):
+        return None
     dot = {"CE": "\U0001f7e2", "PE": "\U0001f534"}
     row = [{"text": dot.get(sd, "") + f" Buy {sd} {b['strike']}" + (f" @ {b['px']:.1f}" if b.get("px") else ""),
             "callback_data": "tb:lv:go:" + b["sym"]} for sd, b in LAST_BEST.items()]   # paper buy + opens the Live chart
@@ -400,7 +403,7 @@ class Auto:
                                            candles=int(cfg.get("greeks_chart_candles", 15) or 15))
                 except Exception as e:
                     print("alert chart failed, sending text only:", e)
-            tg.send(line, inline=buy_buttons())   # 1) full message + Buy buttons -> paper trade panel (manual.py)
+            tg.send(line, inline=buy_buttons(cfg))   # 1) full message + Buy buttons -> paper trade panel (manual.py)
             if pic:                                # 2) then the chart picture, last = at the bottom of the chat
                 try:
                     tg.send_photo(pic, f"NIFTY 1m 5m 15m 30m - last {int(cfg.get('greeks_chart_candles', 15) or 15)} candles {now:%H:%M}")

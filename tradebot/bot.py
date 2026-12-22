@@ -900,7 +900,7 @@ def handle(m, cfg, kite, tg, live):
             if not side and cfg.get("greeks_chart", True) and chart.ready() and send_charts(cfg, kite, tg, chat, []):
                 return   # 'good' = NIFTY chart picture with the good text + Buy buttons under it
             try:
-                tg.send(greeks.compact(kite, now(), cfg, side, manual=True), chat, inline=greeks.buy_buttons())
+                tg.send(greeks.compact(kite, now(), cfg, side, manual=True), chat, inline=greeks.buy_buttons(cfg))
             except Exception as e:
                 tg.send(f"Good options failed: {e}", chat)
     elif cmd in ("/greeks", "/ce", "/pe"):
@@ -1173,7 +1173,7 @@ def send_charts(cfg, kite, tg, chat, args):
         try:
             good = greeks.compact(kite, now(), cfg, manual=True)
             if good:
-                tg.send(good, chat, inline=greeks.buy_buttons() or None)
+                tg.send(good, chat, inline=greeks.buy_buttons(cfg))
         except Exception as e:
             print("good text for chart failed:", e)
     return tg.send_photo(path, cap, chat, inline=btns)

@@ -448,3 +448,7 @@ Want the live chart after Buy again: `/set buy_live_chart true`.
 
 Buttons instead of typing: the keyboard at the bottom of the chat now has a top row
 🟢 Buy CE | 🔴 Buy PE | 💰 Sell all (same as /buyce, /buype, /sell; ATM strike, nearest weekly expiry, man_lots lots).
+
+Good / Chart message: no Buy buttons under it any more (default). It shows only the good CE/PE line, the 10-lot amounts and
+Running 15 min / Last 15 min / Last 5 min. Buy with the keyboard's 🟢 Buy CE / 🔴 Buy PE. To get the buttons back:
+`/set good_buy_buttons true`.
