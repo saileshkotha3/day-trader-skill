@@ -1178,13 +1178,13 @@ def send_web(cfg, kite, tg, chat):
                     "send /weblog to Claude.", chat)
         tg.send("\U0001f4ca LIVE NIFTY chart - moves with every tick (1m 5m 15m 30m, EMA, Bollinger, CPR, your paper trades).\n"
                 "Works anywhere (mobile data too). The link is private: don't share it. It changes when the bot restarts.\n"
-                "If it says 'not resolved', wait a minute and tap Refresh (a new link takes a moment to reach your phone).",
+                "Open it now. If it ever says 'not resolved', don't keep refreshing: wait 5 min, then try (or send /weblog).",
                 chat, inline=webchart.buttons(link))
         return
     if not cfg.get("web_tunnel", True):
         tg.send(f"Web chart on this PC only: {webchart.WEB.local}\n(away-from-home link is off: /set web_tunnel true)", chat)
         return
-    tg.send("Starting the secure link for the live chart (first time: downloading cloudflared, ~1 min)...", chat)
+    tg.send("Starting the secure link for the live chart - it comes in about 1-2 min (don't open older links)...", chat)
 
     webchart.WEB.fail = ""
 

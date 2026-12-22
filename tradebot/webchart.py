@@ -399,44 +399,25 @@ class Web:
             time.sleep(10)
 
     def _ready(self, url):
-        """Give the link out once the tunnel is really up. Three checks, every 3 sec for up to 90 sec:
-          1) cloudflared's own /ready page (its metrics server on this PC) = connected to Cloudflare
-          2) Google public DNS (dns.google over HTTPS) knows the address
-          3) the address itself answers (our page says 403 without the key)
-        The link is sent when 2) or 3) passes, or after 90 sec if 1) passes. The tunnel is never restarted here.
-        What each check saw is kept in self.diag (shown by /weblog)."""
-        import urllib.parse
-        host = urllib.parse.urlparse(url).hostname
-        seen = {"ready": "-", "dns": "-", "url": "-"}
-        t0 = time.time()
+        """Give the link out once cloudflared says it is connected (its /ready page on this PC), plus 30 sec so the new
+        address is published everywhere. NO DNS lookups of the new address here: asking before it exists makes DNS
+        servers (Google, your ISP, your phone) remember 'does not exist' for up to ~30 min = a dead-looking link."""
+        t0, ok = time.time(), False
         while time.time() - t0 < 90:
             if self.metrics:
                 try:
                     with urllib.request.urlopen(f"http://{self.metrics}/ready", timeout=4) as r:
-                        seen["ready"] = f"{r.status} {r.read(120).decode(errors='replace')}"
-                except urllib.error.HTTPError as e:
-                    seen["ready"] = f"HTTP {e.code}"
+                        body = r.read(200).decode(errors="replace")
+                        self.diag = f"tunnel ready: {r.status} {body}"
+                        if r.status == 200 and '"readyConnections":0' not in body:
+                            ok = True
+                            break
                 except Exception as e:
-                    seen["ready"] = type(e).__name__
-            try:
-                with urllib.request.urlopen(f"https://dns.google/resolve?name={host}&type=A", timeout=8) as r:
-                    ans = json.loads(r.read().decode()).get("Answer")
-                    seen["dns"] = "found" if ans else "not found yet"
-            except Exception as e:
-                seen["dns"] = f"{type(e).__name__}: {str(e)[:80]}"
-            try:
-                with urllib.request.urlopen(f"{url}/data?k=nokey", timeout=8) as r:
-                    seen["url"] = f"answers {r.status}"
-            except urllib.error.HTTPError as e:
-                seen["url"] = f"answers {e.code}"
-            except Exception as e:
-                seen["url"] = f"{type(e).__name__}: {str(e)[:80]}"
-            self.diag = f"tunnel ready: {seen['ready']} | Google DNS: {seen['dns']} | link from this PC: {seen['url']}"
-            if seen["dns"] == "found" or seen["url"].startswith("answers"):
-                break
-            time.sleep(3)
+                    self.diag = f"tunnel ready: {type(e).__name__}"
+            time.sleep(2)
+        time.sleep(30)
         self.url, self._pending = url, None
-        self.fail = "" if (seen["dns"] == "found" or seen["url"].startswith("answers")) else "checks: " + self.diag
+        self.fail = "" if ok else "cloudflared did not report a ready connection (" + self.diag + ")"
 
     # ---------- start + keep the stream fed ----------
     def start(self, cfg, kite, man=None, tg=None):
