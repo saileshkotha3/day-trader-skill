@@ -89,13 +89,14 @@ class Engine:
         self.last_edit = 0.0
 
     # ---------- actions ----------
-    def buy(self, cfg, kite, side, now, symbol=None):
+    def buy(self, cfg, kite, side, now, symbol=None, prices=None):
         """Paper-buy the NIFTY ATM CE/PE, or the exact contract `symbol` (from a Greeks alert's Buy button)."""
         if not kite.logged_in():
             return "Kite is not logged in - send /login first."
         if now.weekday() >= 5 or not (dt.time(9, 15) <= now.time() < S.hhmm(g(cfg, "man_flat"))):
             return f"Market closed for this panel (paper buys 09:15-{g(cfg, 'man_flat')} on weekdays)."
-        spot = float(kite.kc.ltp(["NSE:NIFTY 50"])["NSE:NIFTY 50"]["last_price"])
+        # prices = (spot, ltp, bid, ask) already fetched this instant (fresh good scan at the tap): no second call
+        spot = float(prices[0]) if prices else float(kite.kc.ltp(["NSE:NIFTY 50"])["NSE:NIFTY 50"]["last_price"])
         inst = kite.instruments()
         if symbol:
             r = inst[inst["tradingsymbol"] == symbol]
@@ -111,7 +112,7 @@ class Engine:
                 return f"No NIFTY {strike} {side} contract found."
         row = inst[inst["instrument_token"] == o["token"]]
         lot = int(row["lot_size"].iloc[0]) if not row.empty and "lot_size" in row else int(cfg.get("lot_size", S.LOT))
-        ltp, bid, ask = _quote(kite, o["symbol"])
+        ltp, bid, ask = (prices[1], prices[2] or prices[1], prices[3] or prices[1]) if prices else _quote(kite, o["symbol"])
         if ask <= 0:
             return f"No live price for {o['symbol']} right now."
         with LOCK:

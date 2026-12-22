@@ -132,20 +132,20 @@ class Live:
         if not kite.logged_in():
             tg.send("Kite is not logged in - send /login first.", chat)
             return
-        # The strike from the last good message (Chart / good / alert: delta ~0.60, usually slightly ITM) if that
-        # message is at most good_buy_minutes old (default 5); otherwise ATM. Price is always the live one at the tap.
-        sym, why = None, ""
-        b = greeks.LAST_BEST.get(side)
-        mx = float((cfg or {}).get("good_buy_minutes", 5))
-        if b and b.get("t") is not None:
-            age = (now - b["t"]).total_seconds() / 60
-            if 0 <= age <= mx:
-                sym, why = b["sym"], f"good-message strike, {age:.0f} min old"
-            else:
-                why = f"ATM - good message was {age:.0f} min old"
+        # FRESH good strike at the tap: the same scan as the good message (delta ~0.60, spread, volume, OI), done now.
+        # Its live prices are used for the fill (no second price call). If the scan fails: ATM.
+        sym, why, prices = None, "", None
+        if (cfg or {}).get("buy_fresh_good", True):
+            try:
+                sc = greeks.scan(kite, now, cfg)
+                o = max(sc["opts"][side], key=lambda x: x["score"])
+                sym, prices = o["sym"], (sc["spot"], o["ltp"], o["bid"], o["ask"])
+                why = f"good {side} right now: {o['label']}, delta {abs(o['delta']):.2f}"
+            except Exception as e:
+                why = f"ATM - good scan failed ({type(e).__name__})"
         else:
-            why = "ATM - no good message yet today"
-        note = self.man.buy(cfg, kite, side, now, symbol=sym)
+            why = "ATM"
+        note = self.man.buy(cfg, kite, side, now, symbol=sym, prices=prices)
         if note.startswith("PAPER BUY"):
             note += f"\n({why})"
         btn = None
