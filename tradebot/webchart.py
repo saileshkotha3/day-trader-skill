@@ -371,9 +371,15 @@ class Web:
             try:
                 exe = self._cloudflared()
                 flags = 0x08000000 if platform.system() == "Windows" else 0   # no console window
-                self.cf = subprocess.Popen([exe, "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{port}"],
+                # --protocol http2 = plain HTTPS over TCP 443 (the default QUIC uses UDP 7844, often blocked by home
+                # routers / Indian ISPs: then the link never works - NXDOMAIN / NAME_NOT_RESOLVED on the phone)
+                self.cf = subprocess.Popen([exe, "tunnel", "--no-autoupdate", "--protocol", self.cfg.get("web_protocol", "http2"),
+                                            "--url", f"http://127.0.0.1:{port}"],
                                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, creationflags=flags)
+                log = open(os.path.join(DATA, "cloudflared.log"), "w", encoding="utf-8", errors="replace")
                 for line in self.cf.stdout:
+                    log.write(line)
+                    log.flush()
                     m = re.search(r"https://[a-z0-9-]+\.trycloudflare\.com", line)
                     if m and not self.url and not getattr(self, "_pending", None):
                         self._pending = m.group(0)
