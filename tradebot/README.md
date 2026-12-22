@@ -464,8 +464,10 @@ Tap **📊 Web chart** (or send `/web`). You get two buttons: **Open live chart 
 - Moves with every tick: Kite's live data stream (WebSocket) pushes NIFTY and your open paper trades' prices
   to the bot; the page gets them at once (up to 4 updates a second).
 - 4 charts at once (1m, 5m, 15m, 30m in a 2x2 grid), all moving live; tap 1m / 5m / 15m / 30m for one big chart,
-  4 charts to go back (or double-tap a chart). Each has candles, EMA 9 / 21, Bollinger 20,2, today's CPR (TC / P / BC) and yesterday's high / low,
-  a line at the NIFTY level where you bought each open paper trade, and its live net P&L at the top.
+  4 charts to go back (or double-tap a chart). Light mode. Each has candles, EMA 9 / 21, Bollinger 20,2, today's CPR (TC / P / BC) and yesterday's high / low,
+  a line at the NIFTY level where you bought each open paper trade, and the same panels as the
+  Telegram chart below the price: Volume (NIFTY future), MACD 12,26,9, ADX 14 with +DI / -DI, RSI 14 (80/20),
+  Stochastics 5,5,5 (70/30) - all live, and its live net P&L at the top.
 - Away from home: the bot starts a free Cloudflare quick tunnel (cloudflared, downloaded once into data/,
   about 50 MB) that gives the page a secure https address. The address and its secret key change each time
   the bot starts, so tap 📊 Web chart again after a restart. Don't share the link.

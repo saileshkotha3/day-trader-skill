@@ -1,11 +1,10 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<html><head><meta name="color-scheme" content="light"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <title>NIFTY live</title>
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
 :root{--bg:#ffffff;--fg:#131722;--mut:#787b86;--line:#e0e3eb;--up:#26a69a;--dn:#ef5350;--btn:#f0f3fa}
-@media (prefers-color-scheme:dark){:root{--bg:#131722;--fg:#d1d4dc;--mut:#868993;--line:#2a2e39;--btn:#1e222d}}
 html,body{margin:0;background:var(--bg);color:var(--fg);font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;height:100%;overflow:hidden}
 #hd{padding:8px 12px 4px;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
 #px{font-size:22px;font-weight:700}#chg{font-size:14px}#tm{color:var(--mut);font-size:12px;margin-left:auto}
@@ -17,7 +16,9 @@ html,body{margin:0;background:var(--bg);color:var(--fg);font-family:-apple-syste
 .g{color:var(--up)}.r{color:var(--dn)}
 #grid{position:absolute;left:0;right:0;bottom:0;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:2px;background:var(--line)}
 #grid.one{grid-template-columns:1fr;grid-template-rows:1fr}
-.cell{position:relative;background:var(--bg);min-width:0;min-height:0}
+.cell{position:relative;background:var(--bg);min-width:0;min-height:0;display:flex;flex-direction:column}
+.pane{position:relative;min-height:0;border-top:1px solid var(--line)}.pane:first-of-type{border-top:0}
+.pl{position:absolute;top:1px;left:6px;z-index:4;font-size:10px;color:var(--mut);pointer-events:none}
 .lab{position:absolute;top:3px;left:6px;z-index:4;font-size:12px;font-weight:700;background:var(--btn);padding:1px 6px;border-radius:4px}
 #tf button{font-size:13px}
 #lg{position:absolute;left:12px;z-index:3;font-size:11px;color:var(--mut);pointer-events:none}
@@ -29,31 +30,68 @@ html,body{margin:0;background:var(--bg);color:var(--fg);font-family:-apple-syste
 <div id="lg">EMA 9 <b style="color:#f7a600">━</b> EMA 21 <b style="color:#2962ff">━</b> Bollinger <b style="color:#9c27b0">┅</b> CPR <b style="color:#e91e63">▬</b></div>
 <div id="grid"><div class="cell" data-m="1"><span class="lab">1m</span></div><div class="cell" data-m="5"><span class="lab">5m</span></div><div class="cell" data-m="15"><span class="lab">15m</span></div><div class="cell" data-m="30"><span class="lab">30m</span></div></div>
 <script>
-try{Telegram.WebApp.ready();Telegram.WebApp.expand()}catch(e){}
+try{Telegram.WebApp.ready();Telegram.WebApp.expand();Telegram.WebApp.setHeaderColor('#ffffff');Telegram.WebApp.setBackgroundColor('#ffffff')}catch(e){}
 const K=new URLSearchParams(location.search).get('k');
 const css=getComputedStyle(document.documentElement),V=n=>css.getPropertyValue(n).trim();
 const grid=document.getElementById('grid');
 function place(){const top=document.getElementById('err').getBoundingClientRect().bottom+16;grid.style.top=top+'px';document.getElementById('lg').style.top=(top-14)+'px'}
-let base=[],cpr=null,view=0,lastTrades=[];
+let base=[],cpr=null,view=0,vol={},vStart=null,vMin=null;
 const OFF=9*3600+15*60,CLOSE=15*3600+30*60;
 function bucket(t,m){const d=t-t%86400,s=t-d-OFF;return d+OFF+Math.floor(s/(m*60))*m*60}
-function agg(m){const out=[];for(const r of base){const b=m==1?r[0]:bucket(r[0],m),l=out[out.length-1];
- if(l&&l.time==b){l.high=Math.max(l.high,r[2]);l.low=Math.min(l.low,r[3]);l.close=r[4]}else out.push({time:b,open:r[1],high:r[2],low:r[3],close:r[4]})}return out}
+function agg(m){const out=[];for(const r of base){const b=m==1?r[0]:bucket(r[0],m),l=out[out.length-1],v=vol[r[0]]||0;
+ if(l&&l.time==b){l.high=Math.max(l.high,r[2]);l.low=Math.min(l.low,r[3]);l.close=r[4];l.v+=v}else out.push({time:b,open:r[1],high:r[2],low:r[3],close:r[4],v})}return out}
+function ewm(x,al){let p=null;return x.map(v=>{if(v==null||isNaN(v))return p;p=p==null?v:al*v+(1-al)*p;return p})}
+function emaA(x,n){return ewm(x,2/(n+1))}
+function roll(x,n,fn){return x.map((_,i)=>i<n-1?null:fn(x.slice(i-n+1,i+1)))}
+function ind(a){const c=a.map(b=>b.close),h=a.map(b=>b.high),l=a.map(b=>b.low),T=a.map(b=>b.time);
+ const e12=emaA(c,12),e26=emaA(c,26),mac=c.map((_,i)=>e12[i]-e26[i]),sig=emaA(mac,9);
+ const d=c.map((v,i)=>i?v-c[i-1]:null),up=ewm(d.map(x=>x==null?null:Math.max(x,0)),1/14),dn=ewm(d.map(x=>x==null?null:Math.max(-x,0)),1/14);
+ const rsi=c.map((_,i)=>i&&dn[i]?100-100/(1+up[i]/dn[i]):null);
+ const pdm=[],mdm=[],tr=[];for(let i=0;i<a.length;i++){if(!i){pdm.push(null);mdm.push(null);tr.push(h[0]-l[0]);continue}
+  const u=h[i]-h[i-1],w=l[i-1]-l[i];pdm.push(u>w&&u>0?u:0);mdm.push(w>u&&w>0?w:0);tr.push(Math.max(h[i]-l[i],Math.abs(h[i]-c[i-1]),Math.abs(l[i]-c[i-1])))}
+ const atr=ewm(tr,1/14),sp=ewm(pdm,1/14),sm=ewm(mdm,1/14),pdi=sp.map((v,i)=>v==null?null:100*v/atr[i]),mdi=sm.map((v,i)=>v==null?null:100*v/atr[i]);
+ const adx=ewm(pdi.map((p,i)=>p==null||!(p+mdi[i])?null:100*Math.abs(p-mdi[i])/(p+mdi[i])),1/14);
+ const lo=roll(l,5,x=>Math.min(...x)),hi=roll(h,5,x=>Math.max(...x)),fast=c.map((v,i)=>lo[i]==null||hi[i]==lo[i]?null:100*(v-lo[i])/(hi[i]-lo[i]));
+ const avg=x=>x.some(v=>v==null)?null:x.reduce((s,v)=>s+v,0)/x.length,sk=roll(fast,5,avg),sd=roll(sk,5,avg);
+ const P=x=>x.map((v,i)=>v==null||isNaN(v)?{time:T[i]}:{time:T[i],value:v});
+ return{mac:P(mac),sig:P(sig),hist:mac.map((v,i)=>({time:T[i],value:v-sig[i],color:v-sig[i]>=0?'rgba(38,166,154,.7)':'rgba(239,83,80,.7)'})),
+  rsi:P(rsi),adx:P(adx),pdi:P(pdi),mdi:P(mdi),sk:P(sk),sd:P(sd),vol:a.map(b=>({time:b.time,value:b.v,color:b.close>=b.open?'rgba(38,166,154,.6)':'rgba(239,83,80,.6)'}))}}
 function ema(a,n){const k=2/(n+1);let p=null;return a.map(b=>{p=p==null?b.close:b.close*k+p*(1-k);return{time:b.time,value:p}})}
 function bb(a){const u=[],m=[],l=[];for(let i=19;i<a.length;i++){let s=0,q=0;for(let j=i-19;j<=i;j++){s+=a[j].close;q+=a[j].close*a[j].close}
  const mu=s/20,sd=Math.sqrt(Math.max(q/20-mu*mu,0));u.push({time:a[i].time,value:mu+2*sd});m.push({time:a[i].time,value:mu});l.push({time:a[i].time,value:mu-2*sd})}return[u,m,l]}
 function make(cell){const m=+cell.dataset.m;
- const ch=LightweightCharts.createChart(cell,{autoSize:true,layout:{background:{color:V('--bg')},textColor:V('--fg'),fontSize:10},
-  grid:{vertLines:{color:V('--line')},horzLines:{color:V('--line')}},timeScale:{timeVisible:true,secondsVisible:false,rightOffset:3},
-  rightPriceScale:{borderColor:V('--line')},crosshair:{mode:0}});
+ const PANES=[['price',42],['Volume (fut)',9],['MACD 12,26,9',11],['ADX 14 +DI -DI',11],['RSI 14',11],['Stoch 5,5,5',16]];
+ const charts=[],labs=[];
+ PANES.forEach(([nm,h],i)=>{const d=document.createElement('div');d.className='pane';d.style.height=h+'%';cell.appendChild(d);
+  if(i){const lb=document.createElement('span');lb.className='pl';lb.textContent=nm;d.appendChild(lb);labs.push(lb)}
+  const ch=LightweightCharts.createChart(d,{autoSize:true,layout:{background:{color:V('--bg')},textColor:V('--fg'),fontSize:10},
+   grid:{vertLines:{color:V('--line')},horzLines:{color:V('--line')}},crosshair:{mode:0},
+   timeScale:{visible:i==PANES.length-1,timeVisible:true,secondsVisible:false,rightOffset:3},
+   rightPriceScale:{borderColor:V('--line'),minimumWidth:62,scaleMargins:i?{top:0.12,bottom:0.05}:{top:0.05,bottom:0.05}},
+   handleScroll:true,handleScale:true});
+  charts.push(ch)});
+ let sync=false;charts.forEach(c=>c.timeScale().subscribeVisibleLogicalRangeChange(r=>{if(sync||!r)return;sync=true;charts.forEach(o=>o!==c&&o.timeScale().setVisibleLogicalRange(r));sync=false}));
+ const [ch,cv,cm,ca,cr,cst]=charts;
  const cs=ch.addCandlestickSeries({upColor:V('--up'),downColor:V('--dn'),borderVisible:false,wickUpColor:V('--up'),wickDownColor:V('--dn')});
  const L=(c,w,s)=>ch.addLineSeries({color:c,lineWidth:w,lineStyle:s||0,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});
- const o={m,ch,cs,e9:L('#f7a600',1),e21:L('#2962ff',1),bu:L('#9c27b0',1,2),bm:L('#9c27b0',1,1),bl:L('#9c27b0',1,2),lines:[],tl:{},n:0};
- o.draw=(full,keep)=>{const bars=agg(m),E9=ema(bars,9),E21=ema(bars,21),[U,M,Lo]=bb(bars);
-  if(full||bars.length<o.n){cs.setData(bars);o.e9.setData(E9);o.e21.setData(E21);o.bu.setData(U);o.bm.setData(M);o.bl.setData(Lo);
+ const S=(c,t,o)=>t=='h'?c.addHistogramSeries(Object.assign({priceLineVisible:false,lastValueVisible:false},o)):c.addLineSeries(Object.assign({lineWidth:1,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false},o));
+ const o={m,ch,cs,e9:L('#f7a600',1),e21:L('#2962ff',1),bu:L('#9c27b0',1,2),bm:L('#9c27b0',1,1),bl:L('#9c27b0',1,2),lines:[],tl:{},n:0,
+  vol:S(cv,'h',{priceFormat:{type:'volume'}}),
+  hist:S(cm,'h'),mac:S(cm,'l',{color:'#90a4ae'}),sig:S(cm,'l',{color:'#e53935'}),
+  adx:S(ca,'l',{color:'#90a4ae',lineWidth:2}),pdi:S(ca,'l',{color:'#26a69a'}),mdi:S(ca,'l',{color:'#ef5350'}),
+  rsi:S(cr,'l',{color:'#7e57c2'}),sk:S(cst,'l',{color:'#2962ff'}),sd:S(cst,'l',{color:'#ef6c00'})};
+ for(const [k,lv] of [['rsi',[20,80]],['sk',[30,70]]])for(const y of lv)o[k].createPriceLine({price:y,color:'#787b86',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:''});
+ const IK=['vol','hist','mac','sig','adx','pdi','mdi','rsi','sk','sd'];
+ const lv=a=>{for(let i=a.length-1;i>=0;i--)if(a[i].value!=null)return a[i].value;return NaN};
+ o.draw=(full,keep)=>{const bars=agg(m),E9=ema(bars,9),E21=ema(bars,21),[U,M,Lo]=bb(bars),I=ind(bars);
+  if(full||bars.length<o.n){cs.setData(bars);o.e9.setData(E9);o.e21.setData(E21);o.bu.setData(U);o.bm.setData(M);o.bl.setData(Lo);IK.forEach(k=>o[k].setData(I[k]));
    if(!keep)ch.timeScale().setVisibleLogicalRange({from:Math.max(0,bars.length-(view?(m==1?90:60):40)),to:bars.length+2})}
-  else if(bars.length){const z=a=>a[a.length-1];cs.update(z(bars));o.e9.update(z(E9));o.e21.update(z(E21));if(U.length){o.bu.update(z(U));o.bm.update(z(M));o.bl.update(z(Lo))}}
-  o.n=bars.length};
+  else if(bars.length){const z=a=>a[a.length-1];cs.update(z(bars));o.e9.update(z(E9));o.e21.update(z(E21));if(U.length){o.bu.update(z(U));o.bm.update(z(M));o.bl.update(z(Lo))}
+   IK.forEach(k=>o[k].update(z(I[k])))}
+  o.n=bars.length;
+  const F=x=>isNaN(x)?'-':x.toFixed(1);
+  labs[1].textContent=`MACD ${F(lv(I.mac))} / ${F(lv(I.sig))}`;labs[2].textContent=`ADX ${F(lv(I.adx))} +DI ${F(lv(I.pdi))} -DI ${F(lv(I.mdi))}`;
+  labs[3].textContent=`RSI 14: ${F(lv(I.rsi))}`;labs[4].textContent=`Stoch ${F(lv(I.sk))} / ${F(lv(I.sd))}`;labs[0].textContent='Volume (NIFTY fut)'};
  o.cpr=()=>{o.lines.forEach(l=>cs.removePriceLine(l));o.lines=[];if(!cpr)return;
   const add=(p,c,t,s)=>o.lines.push(cs.createPriceLine({price:p,color:c,lineWidth:1,lineStyle:s,axisLabelVisible:true,title:t}));
   add(cpr.tc,'#e91e63','TC',0);add(cpr.p,'#2962ff','P',0);add(cpr.bc,'#e91e63','BC',0);add(cpr.pdh,'#787b86','PDH',2);add(cpr.pdl,'#787b86','PDL',2)};
@@ -71,11 +109,12 @@ function head(d){if(d.spot){document.getElementById('px').textContent=f(d.spot);
  C.forEach(o=>o.trades(tr));place()}
 function onTick(d){head(d);if(!d.spot)return;const t=d.t,s=t%86400;if(s<OFF||s>=CLOSE)return;const m=t-t%60,l=base[base.length-1];
  if(l&&l[0]==m){l[2]=Math.max(l[2],d.spot);l[3]=Math.min(l[3],d.spot);l[4]=d.spot}else base.push([m,d.spot,d.spot,d.spot,d.spot]);
+ if(d.fvol!=null){if(vMin!=m){vStart=d.fvol-(vol[m]||0);vMin=m}vol[m]=Math.max(0,d.fvol-vStart)}
  C.forEach(o=>o.draw(false))}
 document.querySelectorAll('#tf button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#tf button').forEach(x=>x.classList.remove('on'));b.classList.add('on');view=+b.dataset.m;layout()});
 document.querySelectorAll('.cell').forEach(c=>c.ondblclick=()=>document.querySelector(`#tf button[data-m="${view?0:c.dataset.m}"]`).click());
 async function load(keep){const r=await fetch('data?k='+K);const d=await r.json();if(d.error){document.getElementById('err').textContent=d.error;return}
- document.getElementById('err').textContent='';base=d.candles;cpr=d.cpr;C.forEach(o=>{o.cpr();o.draw(true,keep)});head(d)}
+ document.getElementById('err').textContent='';base=d.candles;cpr=d.cpr;vol={};(d.vol||[]).forEach(x=>vol[x[0]]=x[1]);vMin=null;C.forEach(o=>{o.cpr();o.draw(true,keep)});head(d)}
 function stream(){const es=new EventSource('stream?k='+K),dot=document.getElementById('dot');
  es.onmessage=e=>{dot.style.background='#26a69a';onTick(JSON.parse(e.data))};es.onerror=()=>{dot.style.background='#ef5350'}}
 place();load().then(stream);setInterval(()=>load(true),5*60*1000);

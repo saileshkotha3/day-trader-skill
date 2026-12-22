@@ -75,7 +75,7 @@ class Feed:
                 continue
             d = k.get("depth") or {}
             bid = float(((d.get("buy") or [{}])[0] or {}).get("price") or 0) or ltp
-            self.px[tok] = dict(ltp=ltp, bid=bid, t=now)
+            self.px[tok] = dict(ltp=ltp, bid=bid, t=now, vol=k.get("volume_traded"))
         self._push("tick")
 
     def _on_connect(self, ws, resp):
@@ -152,6 +152,7 @@ class Web:
         self.tokens = {}        # paper symbol -> instrument token
         self.cf = None
         self.err = ""
+        self.fut = None         # NIFTY future token (volume)
 
     # ---------- data ----------
     def _seed(self, kite, now):
@@ -170,7 +171,17 @@ class Web:
         except Exception as e:
             print("web chart: CPR failed:", e)
         rows = [[_ts(t), float(r["open"]), float(r["high"]), float(r["low"]), float(r["close"])] for t, r in c.iterrows()]
-        self.seed, self.seed_t = dict(candles=rows, cpr=cpr), time.time()
+        vol = []
+        try:   # the index has no volume: NIFTY current-month future, as on the Telegram chart
+            import chart
+            self.fut = chart._future(kite, now.date())[0]
+            if self.fut:
+                v = kite.kc.historical_data(self.fut, now - dt.timedelta(days=6), now, "minute")
+                vol = [[_ts(x["date"].replace(tzinfo=None) if hasattr(x["date"], "replace") else x["date"]), int(x.get("volume") or 0)]
+                       for x in v]
+        except Exception as e:
+            print("web chart: volume failed:", e)
+        self.seed, self.seed_t = dict(candles=rows, cpr=cpr, vol=vol), time.time()
         return self.seed
 
     def _trades(self, kite):
@@ -205,7 +216,9 @@ class Web:
     def tick(self, kite):
         n = FEED.fresh(NIFTY, 10)
         now = dt.datetime.now()
-        return dict(spot=n["ltp"] if n else None, t=_ts(now), time=now.strftime("%H:%M:%S"), trades=self._trades(kite))
+        f = FEED.px.get(self.fut) if self.fut else None
+        return dict(spot=n["ltp"] if n else None, t=_ts(now), time=now.strftime("%H:%M:%S"), trades=self._trades(kite),
+                    fvol=(f or {}).get("vol"))
 
     # ---------- web server ----------
     def _server(self, cfg, kite):
@@ -327,7 +340,7 @@ class Web:
                             tok = self.tokens.get(p["symbol"])
                             if tok:
                                 syms[tok] = p["symbol"]
-                        FEED.ensure(kite, syms.keys())
+                        FEED.ensure(kite, list(syms.keys()) + ([self.fut] if self.fut else []))
                         if FEED.listeners:
                             FEED.poll(kite, syms)
                 except Exception as e:
