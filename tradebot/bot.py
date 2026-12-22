@@ -57,6 +57,8 @@ Telegram commands (only from chat ids listed in config.json):
   /sectors          sector status: today / 1 week / 1 month / 3 months, vs NIFTY, strong or weak (/sectors today | 1w | 3m) + top moving shares in each sector
   /bigmove          today's candidates for a +20-30% move in 3-4 months (leader stocks, ranked)
   /bigtest          test which conditions came before +20-30% moves (NIFTY 500, 7 years; 10-20 min)
+  /modules          pinned MODULES message: Block deals, News, VCP, Breakouts, Early watch, Long-term with unread
+                    counts (like WhatsApp); tap one to read. Only breakouts ring (setting push_modules)
   /brief            MORNING BRIEF now (sent by itself weekdays 08:30): market news, block deals, EARLY WATCH + news, your stocks' news
   /news             BIG NEWS check now (by itself every 30 min in market hours): new clearly good/bad headlines for your stocks
   /blockdeals       latest session's NSE block deals (sent every weekday morning at sw_deals_time, 08:30 = yesterday's)
@@ -111,6 +113,7 @@ import favtrade
 import manual
 import live as livechart
 import webchart
+import inbox
 import dip
 import chart
 import quick
@@ -140,10 +143,10 @@ class Telegram:
     KEYBOARD = {"keyboard": [["\U0001f7e2 Buy CE", "\U0001f534 Buy PE", "\U0001f4b0 Sell all"],   # fast paper trade (1-sec P&L)
                              ["\U0001f4c8 Chart", "\U0001f7e2 Live", "\U0001f4fa View", "\U0001f6d2 Trade"],   # Start/Stop/Status/Signal/Hours/Help: type them or use Menu
                              ["\U0001f4ca Web chart", "\U0001f4c5 Today", "\U0001f4d0 Levels", "\U0001f511 Login"],
-                             ["\u2699\ufe0f Settings", "\U0001f9ea Backtest", "\U0001f504 Update"]],
+                             ["\U0001f4cb Modules", "\u2699\ufe0f Settings", "\U0001f9ea Backtest", "\U0001f504 Update"]],
                 "resize_keyboard": True, "is_persistent": True}
     COMMANDS = [  # Telegram's blue Menu button (max 100); order = most used first
-        ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("web", "REAL-TIME NIFTY chart (works away from home)"), ("weblog", "Web chart link problem? Shows the reason"), ("brief", "Morning brief now: market news, block deals, EARLY WATCH, your stocks' news"), ("news", "Check big news on your stocks now"), ("buyce", "FAST paper buy ATM CE, live P&L every sec"), ("buype", "FAST paper buy ATM PE, live P&L every sec"), ("sell", "FAST paper sell all open"), ("chart", "NIFTY 1m 5m 15m 30m chart (or /chart RELIANCE 5m 1d)"), ("live", "LIVE NIFTY chart every 5 sec + paper Buy/Sell under it"), ("view", "View-only live chart group: /view on | off"), ("dip", "Dip-reversal CE signal: paper log and record"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
+        ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("web", "REAL-TIME NIFTY chart (works away from home)"), ("weblog", "Web chart link problem? Shows the reason"), ("modules", "Your modules with unread counts (pinned)"), ("brief", "Morning brief now: market news, block deals, EARLY WATCH, your stocks' news"), ("news", "Check big news on your stocks now"), ("buyce", "FAST paper buy ATM CE, live P&L every sec"), ("buype", "FAST paper buy ATM PE, live P&L every sec"), ("sell", "FAST paper sell all open"), ("chart", "NIFTY 1m 5m 15m 30m chart (or /chart RELIANCE 5m 1d)"), ("live", "LIVE NIFTY chart every 5 sec + paper Buy/Sell under it"), ("view", "View-only live chart group: /view on | off"), ("dip", "Dip-reversal CE signal: paper log and record"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
         ("plan", "Buy / wait / don't buy: /plan RBLBANK (add a date or 'full')"), ("swing", "Stock swing scan now"),
         ("swingpaper", "Swing paper books (trail, run, big move)"), ("bigmove", "Big-move candidates (3-4 month holds)"),
         ("sectors", "Sector status: today / 1W / 1M / 3M"), ("movers", "Intraday movers now + levels"),
@@ -541,6 +544,9 @@ def handle(m, cfg, kite, tg, live):
                 MAN.show(cfg, kite, tg, chat, now(), MAN.sell(kite, None if act[1] == "all" else int(act[1]), now()), msg_id=here)
             else:
                 MAN.show(cfg, kite, tg, chat, now(), msg_id=here)
+        elif data.startswith("mod:"):   # pinned MODULES message: show this module's new messages
+            for t in inbox.read(cfg, data.split(":", 1)[1]):
+                tg.send(t, chat)
         elif data.startswith("day:"):
             if hasattr(live, "set_choice"):
                 tg.send(live.set_choice(data.split(":", 1)[1]) + "\n" + live.day_text(), chat)
@@ -684,6 +690,8 @@ def handle(m, cfg, kite, tg, live):
             tg.send(f"Could not check: {e}. Logged in? Send /login.", chat)
     elif cmd == "/status":
         tg.send(("Kite: logged in" if kite.logged_in() else "Kite: NOT logged in (/login)") + "\n" + live.status(), chat)
+    elif cmd == "/modules":
+        inbox.dashboard(cfg, chat)
     elif cmd == "/brief":
         run_brief("morning")
         tg.send("Making the MORNING BRIEF (market news, block deals, EARLY WATCH, news on your stocks)... about 1 min", chat)
@@ -1254,7 +1262,7 @@ def send_charts(cfg, kite, tg, chat, args):
     return tg.send_photo(path, cap, chat, inline=btns)
 
 
-BUTTONS = {"web chart": "/web", "web": "/web", "chart": "/chart", "live": "/live", "view": "/view", "charts": "/view", "chart live": "/live", "live chart": "/live", "trade": "/trade", "buy": "/trade", "sell": "/trade", "today": "/today", "start": "/resume", "stop": "/pause", "status": "/status", "settings": "/config",
+BUTTONS = {"modules": "/modules", "module": "/modules", "web chart": "/web", "web": "/web", "chart": "/chart", "live": "/live", "view": "/view", "charts": "/view", "chart live": "/live", "live chart": "/live", "trade": "/trade", "buy": "/trade", "sell": "/trade", "today": "/today", "start": "/resume", "stop": "/pause", "status": "/status", "settings": "/config",
            "login": "/login", "levels": "/levels", "signal": "/signal", "backtest": "/backtest",
            "help": "/help", "menu": "/help", "hours": "/hours", "ok": "/ok", "paper": "/status",
            "swing": "/swing", "swingtest": "/swingtest",
@@ -1404,7 +1412,10 @@ def swing_early(cfg, kite, tg, state):
     state["slot"] = (n.date(), slot)
     try:
         for m in stock_swing.early_check(cfg, kite, n.time(), n.date()):
-            tg.send(m)
+            if inbox.on(cfg):
+                inbox.add(cfg, "breakout", m)   # rings too while push_modules has breakout
+            else:
+                tg.send(m)
             if notify.enabled(cfg):
                 err = notify.whatsapp(cfg, m)
                 if err:

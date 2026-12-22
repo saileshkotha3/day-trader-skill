@@ -106,17 +106,17 @@ def morning(cfg):
     import swing_news as SN
     import swing_deals as SD
     today = dt.date.today()
-    parts = [f"\u2600\ufe0f MORNING BRIEF {today:%a %d %b}"]
+    parts = []
     mk = market_news()
-    parts.append("\n\U0001f4f0 MARKET NEWS\n" + ("\n".join(mk) if mk else "no headlines found"))
+    parts.append(("news", f"\U0001f4f0 MARKET NEWS {today:%a %d %b}\n" + ("\n".join(mk) if mk else "no headlines found")))
     kinds = ("block", "bulk") if cfg.get("sw_deal_kinds", "block") == "all" else ("block",)
     try:
         rows = SD.load_recent(10, kinds)
-        parts.append("\n" + SD.report_today(rows))
+        parts.append(("deals", SD.report_today(rows)))
         if today.weekday() == 0:
-            parts.append("\n" + SD.report_week(rows))
+            parts.append(("deals", SD.report_week(rows)))
     except Exception as e:
-        parts.append(f"\n\U0001f4bc Block deals: failed ({type(e).__name__})")
+        parts.append(("deals", f"\U0001f4bc Block deals: failed ({type(e).__name__})"))
     W = _load(os.path.join(DATA, "swing_watch.json"), {})
     st = W.get("stocks", [])
     N = names()
@@ -128,7 +128,7 @@ def morning(cfg):
         news = SN.check_many(pairs, days=3, pause=0.5)
     except Exception as e:
         print("stock news failed:", e)
-    lines = [f"\n\U0001f440 EARLY WATCH today ({len(st)}, VCP + trend setups from the last scan {W.get('date', '?')}): "
+    lines = [f"\U0001f440 EARLY WATCH today ({len(st)}, VCP + trend setups from the last scan {W.get('date', '?')}): "
              "instant alert if one breaks out"]
     for s in st[:15]:
         r = news.get(s["stock"])
@@ -136,14 +136,14 @@ def morning(cfg):
                      + (f"\n   {SN.one_line(r)}" if r and r["n"] else ""))
     if not st:
         lines.append("none (or the evening scan did not run)")
-    parts.append("\n".join(lines))
+    parts.append(("watch", "\n".join(lines)))
     other = [(s, r) for s, r in news.items() if s not in {x["stock"] for x in st} and r["n"] and (r["pos"] or r["neg"] or r["events"])]
     if other:
         L = my_stocks()
-        parts.append("\n\U0001f4c8 NEWS ON YOUR STOCKS\n" + "\n".join(
-            f"\u2022 {s} ({L.get(s, '')}): {SN.one_line(r)}" + ("\n   " + r["top"][0] if r["top"] else "") for s, r in other))
+        parts.append(("news", "\U0001f4c8 NEWS ON YOUR STOCKS\n" + "\n".join(
+            f"\u2022 {s} ({L.get(s, '')}): {SN.one_line(r)}" + ("\n   " + r["top"][0] if r["top"] else "") for s, r in other)))
     _mark_seen(news)
-    return "\n".join(parts)
+    return parts
 
 
 def _mark_seen(news):
@@ -204,9 +204,16 @@ def main():
     cfg = load_cfg()
     mode = sys.argv[1] if len(sys.argv) > 1 else "morning"
     if mode == "morning":
-        txt = morning(cfg)
-        print(txt)
-        SS.tg_send(cfg, txt)
+        import inbox
+        parts = morning(cfg)
+        if inbox.on(cfg):   # each part waits in its module (unread count on the pinned MODULES message)
+            for mod, txt in parts:
+                print(txt)
+                SS.tg_send(cfg, txt, module=mod)
+        else:
+            txt = f"\u2600\ufe0f MORNING BRIEF {dt.date.today():%a %d %b}\n\n" + "\n\n".join(t for _, t in parts)
+            print(txt)
+            SS.tg_send(cfg, txt)
     elif mode == "news":
         first = not os.path.exists(SEEN)
         msgs = big_news(cfg)
@@ -215,7 +222,7 @@ def main():
         if msgs:   # one message per check, however many stocks
             txt = f"\U0001f4f0 NEWS {dt.datetime.now():%H:%M} - new headlines on your stocks\n\n" + "\n\n".join(msgs)
             print(txt)
-            SS.tg_send(cfg, txt)
+            SS.tg_send(cfg, txt, module="news")
 
 
 if __name__ == "__main__":

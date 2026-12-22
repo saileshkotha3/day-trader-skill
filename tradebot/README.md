@@ -514,3 +514,10 @@ Telegram carries only: Block deals, News, VCP, Breakout, EARLY WATCH, Long-term 
 | 16:30 | Long-term picks: change alerts (weekly report on lt_day) |
 Switched off once (bring any back with `/set name true`): m17_on, t88_on, spikes_on, send_signal_alerts, itm_compare,
 intraday_movers, qp_on, pp_on, fav_on. Settings: brief_on, news_alerts, news_every, focus_mode.
+
+### 📋 Modules inbox (unread counts like WhatsApp)
+Module messages no longer ring. They wait in a pinned "📋 MODULES" message at the top of the chat:
+`💼 Block deals (1)  📰 News (3)  📐 VCP  🚀 Breakouts (1)  👀 Early watch (1)  📈 Long-term`. The counts update
+silently (message edits don't ring). Tap a module -> its new messages (nothing new -> the latest again).
+Keyboard button 📋 Modules (or /modules) re-sends and pins it. Breakouts still ring at once (push_modules = "breakout";
+"" = all silent, "all" = all ring too). modules_inbox false = old behaviour (normal messages).

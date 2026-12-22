@@ -361,7 +361,7 @@ def run_report(mode):
     if kite is None:
         parts[-1] += "\n(Kite not logged in: current prices not shown)"
     for p in parts:
-        SS.tg_send(cfg, p)
+        SS.tg_send(cfg, p, module="deals")
         try:
             print(p)
         except Exception:

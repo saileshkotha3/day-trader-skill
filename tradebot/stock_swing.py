@@ -364,7 +364,15 @@ def load_all(kite, years, cfg, log=print):
 
 
 # ---------------- Telegram ----------------
-def tg_send(cfg, text, files=()):
+def tg_send(cfg, text, files=(), module=None):
+    """module = deals/news/vcp/breakout/watch/lt -> goes to the module inbox (unread count) instead of ringing."""
+    if module and not files:
+        try:
+            import inbox
+            if inbox.on(cfg):
+                return inbox.add(cfg, module, text)
+        except Exception as e:
+            print("inbox failed, sending normally:", e)
     api = f"https://api.telegram.org/bot{cfg['telegram_bot_token']}"
     for chat in cfg.get("telegram_chat_ids", []):
         if not int(chat):
@@ -1417,8 +1425,10 @@ def main():
             tg_send(cfg, text, files)
             safe_print(text)
         else:
-            for part in run_scan(cfg, kite):
-                tg_send(cfg, part)
+            parts = run_scan(cfg, kite)
+            mods = ["breakout", "watch", "deals", "breakout"] + ["vcp"] * (len(parts) - 4)   # head, EARLY WATCH, deals, paper, big move/watchlist
+            for part, mod in zip(parts, mods):
+                tg_send(cfg, part, module=mod)
                 safe_print(part + "\n")
     except Exception as e:
         print("stock_swing failed:", e)

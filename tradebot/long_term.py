@@ -554,7 +554,7 @@ def main():
             SW.safe_print(text)
             return
         for part in (report(cfg, kite) if mode == "report" else check(cfg, kite)):
-            SW.tg_send(cfg, part)
+            SW.tg_send(cfg, part, module="lt")
             SW.safe_print(part + "\n")
     except Exception as e:
         print("long_term failed:", e)
