@@ -1144,7 +1144,7 @@ def send_web(cfg, kite, tg, chat):
     if not cfg.get("web_chart", True):
         tg.send("Web chart is off. Turn on: /set web_chart true", chat)
         return
-    webchart.WEB.start(cfg, kite)
+    webchart.WEB.start(cfg, kite, MAN, tg)
     link = webchart.WEB.link()
     if link:
         tg.send("\U0001f4ca LIVE NIFTY chart - moves with every tick (1m 5m 15m 30m, EMA, Bollinger, CPR, your paper trades).\n"
@@ -1717,7 +1717,7 @@ def main():
     threading.Thread(target=listen, daemon=True).start()
     if cfg.get("web_chart", True):   # real-time web chart + its away-from-home link start with the bot
         try:
-            webchart.WEB.start(cfg, kite)
+            webchart.WEB.start(cfg, kite, MAN, tg)
         except Exception as e:
             print("web chart start failed:", e)
 

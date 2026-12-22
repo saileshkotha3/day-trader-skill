@@ -478,3 +478,14 @@ Tap **📊 Web chart** (or send `/web`). You get two buttons: **Open live chart 
 Web chart layout: price on top (only the live price tag on the price scale; CPR, PDH/PDL and your Buy level are lines
 without labels - colours in the legend), Bollinger bands solid purple, then bigger MACD, ADX (+DI/-DI), RSI and
 Stochastics panels. No volume.
+
+### Good alerts pop up on the live web chart, with paper Buy / Sell
+- At the good-alert times (greeks_at, e.g. 09:32, 09:33, 09:37 ...) a card pops up on the chart page (beep + vibrate):
+  the good CE / PE line, 10-lot amounts, Running 15 min / Last 15 min / Last 5 min, and two buttons
+  🟢 Buy CE <strike> @ price | 🔴 Buy PE <strike> @ price. The card closes by itself after 3 min (or ✕).
+- ⭐ Good now (top of the page): the same card at any moment.
+- After a Buy: the trade shows at the top with live price and net P&L (from the live stream) and a 💰 Sell button.
+  Buy and Sell are also written to your Telegram chat for the record.
+- While the chart page is open, the good alerts are NOT sent to Telegram (no double alerts). Close the page and they
+  come to Telegram again. `/set web_alerts_only false` = both.
+- Paper only, as always: the page never sends anything to Zerodha.

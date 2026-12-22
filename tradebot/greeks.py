@@ -394,6 +394,13 @@ class Auto:
                 pass
         line = compact(kite, now, cfg)
         if line:
+            try:   # live web chart: the alert pops up there (with Buy buttons)
+                import webchart
+                webchart.WEB.post_alert(line, LAST_BEST, now)
+                if webchart.WEB.viewing() and cfg.get("web_alerts_only", True):
+                    return   # chart page is open: no Telegram message / picture (no double alerts)
+            except Exception as e:
+                print("web alert failed:", e)
             pic = None
             if cfg.get("greeks_chart", True):   # render first, so the picture follows the message straight away
                 try:

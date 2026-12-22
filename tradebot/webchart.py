@@ -11,7 +11,9 @@ How it works
      (new at each start) is part of it, so only someone with your Telegram link can open it.
   4. Telegram: 📊 Web chart button / /web -> a button that opens the live chart inside Telegram (or the browser).
 
-The page only SHOWS data - it cannot buy or sell. Settings: web_chart (true), web_port (8050), web_tunnel (true).
+Good alerts pop up on the page at the alert times (instead of Telegram while the page is open, setting
+web_alerts_only), with paper Buy CE / Buy PE; open paper trades show live P&L and a Sell button (paper only).
+Settings: web_chart (true), web_port (8050), web_tunnel (true), web_alerts_only (true).
 """
 import calendar
 import datetime as dt
@@ -152,7 +154,9 @@ class Web:
         self.tokens = {}        # paper symbol -> instrument token
         self.cf = None
         self.err = ""
-        self.fut = None         # NIFTY future token (volume)
+        self.fut = None
+        self.alert = None       # last good alert shown as a pop-up: dict(id, time, text, best)
+        self.man = self.tg = self.cfg = None
 
     # ---------- data ----------
     def _seed(self, kite, now):
@@ -201,12 +205,59 @@ class Web:
         s["spot"] = n["ltp"] if n else (s["candles"][-1][4] if s["candles"] else None)
         s["trades"] = self._trades(kite)
         s["time"] = now.strftime("%H:%M:%S")
+        s["alert"] = self.alert
         return s
+
+    # ---------- good alert pop-up + paper Buy / Sell from the page ----------
+    def viewing(self):
+        """True while the chart page is open somewhere (its live connection is up)."""
+        return bool(FEED.listeners)
+
+    def post_alert(self, text, best, now):
+        self.alert = dict(id=int(time.time() * 1000), time=now.strftime("%H:%M"), text=text,
+                          best={sd: dict(sym=b["sym"], strike=b["strike"], px=b.get("px")) for sd, b in (best or {}).items()})
+        FEED._push("alert")
+
+    def good_now(self, kite):
+        import greeks
+        now = dt.datetime.now()
+        txt = greeks.compact(kite, now, self.cfg, manual=True)
+        if txt:
+            self.post_alert(txt, greeks.LAST_BEST, now)
+        return txt
+
+    def buy(self, kite, side, sym):
+        """Paper buy from the page: the alert's contract, or (no alert contract) the good one worked out now."""
+        import greeks
+        now = dt.datetime.now()
+        prices = None
+        if not sym:
+            try:
+                sc = greeks.scan(kite, now, self.cfg)
+                o = max(sc["opts"][side], key=lambda x: x["score"])
+                sym, prices = o["sym"], (sc["spot"], o["ltp"], o["bid"], o["ask"])
+            except Exception:
+                sym = None
+        note = self.man.buy(self.cfg, kite, side, now, symbol=sym, prices=prices)
+        self._trades(kite)
+        FEED.ensure(kite, [t for t in self.tokens.values() if t])
+        if self.tg and note.startswith("PAPER BUY"):
+            self.tg.send("\u2705 " + note + "\n(bought on the live web chart - P&L and Sell are there)")
+        FEED._push("trade")
+        return note
+
+    def sell(self, kite, pid):
+        note = self.man.sell(kite, pid, dt.datetime.now(), why="Sell on web chart")
+        if self.tg and "PAPER SELL" in note:
+            self.tg.send("\u2705 " + note)
+        FEED._push("trade")
+        return note
 
     def tick(self, kite):
         n = FEED.fresh(NIFTY, 10)
         now = dt.datetime.now()
-        return dict(spot=n["ltp"] if n else None, t=_ts(now), time=now.strftime("%H:%M:%S"), trades=self._trades(kite))
+        return dict(spot=n["ltp"] if n else None, t=_ts(now), time=now.strftime("%H:%M:%S"), trades=self._trades(kite),
+                    alert=self.alert)
 
     # ---------- web server ----------
     def _server(self, cfg, kite):
@@ -224,6 +275,30 @@ class Web:
                 self.send_header("Content-Length", str(len(b)))
                 self.end_headers()
                 self.wfile.write(b)
+
+            def do_POST(self):
+                u = urlparse(self.path)
+                q = parse_qs(u.query)
+                if q.get("k", [""])[0] != web.key:
+                    self.send_response(403)
+                    self.end_headers()
+                    return
+                try:
+                    if web.man is None:
+                        raise RuntimeError("paper book not connected")
+                    if u.path == "/buy":
+                        side = q.get("side", ["CE"])[0].upper()
+                        msg = web.buy(kite, "PE" if side == "PE" else "CE", q.get("sym", [""])[0] or None)
+                    elif u.path == "/sell":
+                        pid = q.get("id", ["all"])[0]
+                        msg = web.sell(kite, None if pid == "all" else int(pid))
+                    elif u.path == "/good":
+                        msg = web.good_now(kite) or "No good options right now."
+                    else:
+                        msg = "unknown"
+                except Exception as e:
+                    msg = f"Failed: {type(e).__name__}: {e}"
+                self._ok(json.dumps(dict(msg=msg)), "application/json")
 
             def do_GET(self):
                 u = urlparse(self.path)
@@ -309,7 +384,10 @@ class Web:
             time.sleep(10)
 
     # ---------- start + keep the stream fed ----------
-    def start(self, cfg, kite):
+    def start(self, cfg, kite, man=None, tg=None):
+        self.cfg = cfg
+        if man is not None:
+            self.man, self.tg = man, tg
         if self.started:
             return
         self.started = True
