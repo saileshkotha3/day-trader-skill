@@ -57,6 +57,8 @@ Telegram commands (only from chat ids listed in config.json):
   /sectors          sector status: today / 1 week / 1 month / 3 months, vs NIFTY, strong or weak (/sectors today | 1w | 3m) + top moving shares in each sector
   /bigmove          today's candidates for a +20-30% move in 3-4 months (leader stocks, ranked)
   /bigtest          test which conditions came before +20-30% moves (NIFTY 500, 7 years; 10-20 min)
+  /brief            MORNING BRIEF now (sent by itself weekdays 08:30): market news, block deals, EARLY WATCH + news, your stocks' news
+  /news             BIG NEWS check now (by itself every 30 min in market hours): new clearly good/bad headlines for your stocks
   /blockdeals       latest session's NSE block deals (sent every weekday morning at sw_deals_time, 08:30 = yesterday's)
   /blockweek        block deals of the last 7 days, net buy/sell per stock (sent Monday mornings)
   /dealstudy ALL    every big investor block buy (>= sw_deal_min_cr) - largest sample for the strategy test
@@ -141,7 +143,7 @@ class Telegram:
                              ["\u2699\ufe0f Settings", "\U0001f9ea Backtest", "\U0001f504 Update"]],
                 "resize_keyboard": True, "is_persistent": True}
     COMMANDS = [  # Telegram's blue Menu button (max 100); order = most used first
-        ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("web", "REAL-TIME NIFTY chart (works away from home)"), ("weblog", "Web chart link problem? Shows the reason"), ("buyce", "FAST paper buy ATM CE, live P&L every sec"), ("buype", "FAST paper buy ATM PE, live P&L every sec"), ("sell", "FAST paper sell all open"), ("chart", "NIFTY 1m 5m 15m 30m chart (or /chart RELIANCE 5m 1d)"), ("live", "LIVE NIFTY chart every 5 sec + paper Buy/Sell under it"), ("view", "View-only live chart group: /view on | off"), ("dip", "Dip-reversal CE signal: paper log and record"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
+        ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("web", "REAL-TIME NIFTY chart (works away from home)"), ("weblog", "Web chart link problem? Shows the reason"), ("brief", "Morning brief now: market news, block deals, EARLY WATCH, your stocks' news"), ("news", "Check big news on your stocks now"), ("buyce", "FAST paper buy ATM CE, live P&L every sec"), ("buype", "FAST paper buy ATM PE, live P&L every sec"), ("sell", "FAST paper sell all open"), ("chart", "NIFTY 1m 5m 15m 30m chart (or /chart RELIANCE 5m 1d)"), ("live", "LIVE NIFTY chart every 5 sec + paper Buy/Sell under it"), ("view", "View-only live chart group: /view on | off"), ("dip", "Dip-reversal CE signal: paper log and record"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
         ("plan", "Buy / wait / don't buy: /plan RBLBANK (add a date or 'full')"), ("swing", "Stock swing scan now"),
         ("swingpaper", "Swing paper books (trail, run, big move)"), ("bigmove", "Big-move candidates (3-4 month holds)"),
         ("sectors", "Sector status: today / 1W / 1M / 3M"), ("movers", "Intraday movers now + levels"),
@@ -682,6 +684,13 @@ def handle(m, cfg, kite, tg, live):
             tg.send(f"Could not check: {e}. Logged in? Send /login.", chat)
     elif cmd == "/status":
         tg.send(("Kite: logged in" if kite.logged_in() else "Kite: NOT logged in (/login)") + "\n" + live.status(), chat)
+    elif cmd == "/brief":
+        run_brief("morning")
+        tg.send("Making the MORNING BRIEF (market news, block deals, EARLY WATCH, news on your stocks)... about 1 min", chat)
+    elif cmd == "/news":
+        run_brief("news")
+        tg.send("Checking for new big news on your stocks (EARLY WATCH, swing trades, long-term picks)... "
+                "only NEW clearly good/bad headlines are sent.", chat)
     elif cmd in ("/blockdeals", "/blockweek"):
         run_deals_report("today" if cmd == "/blockdeals" else "week")
         tg.send("Fetching NSE block deals" + (" for today" if cmd == "/blockdeals" else " for the last 7 days") + "... (under a minute)", chat)
@@ -1330,7 +1339,53 @@ def deals_auto(cfg, state):
     if not (at <= n.time() <= dt.time(23, 0)):
         return
     state["day"] = n.date()
-    run_deals_report("both" if n.weekday() == 0 else "today")
+    if cfg.get("brief_on", True):   # block deals go inside the MORNING BRIEF (with market news, EARLY WATCH, your stocks' news)
+        run_brief("morning")
+    else:
+        run_deals_report("both" if n.weekday() == 0 else "today")
+
+
+def run_brief(mode):
+    """Start brief.py morning|news in the background (it sends its own Telegram messages)."""
+    log = open(os.path.join(DATA, "brief.log"), "a", encoding="utf-8")
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+    return subprocess.Popen([sys.executable, os.path.join(HERE, "brief.py"), mode], cwd=HERE, stdout=log, stderr=log,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=env)
+
+
+def news_auto(cfg, state):
+    """Every news_every minutes 09:15-15:30 on weekdays: BIG NEWS check for your stocks (brief.py news)."""
+    if not cfg.get("news_alerts", True):
+        return
+    n = now()
+    if n.weekday() >= 5 or not (dt.time(9, 15) <= n.time() <= dt.time(15, 30)):
+        return
+    every = max(10, int(cfg.get("news_every", 30)))
+    slot = (n.date(), (n.hour * 60 + n.minute) // every)
+    p = state.get("proc")
+    if state.get("slot") == slot or (p is not None and p.poll() is None):
+        return
+    state["slot"] = slot
+    state["proc"] = run_brief("news")
+
+
+FOCUS_OFF = ["m17_on", "t88_on", "spikes_on", "send_signal_alerts", "itm_compare", "intraday_movers", "qp_on", "pp_on", "fav_on"]
+
+
+def apply_focus(cfg):
+    """Once (22 Dec 2026, your choice): Telegram only for Block deals, News, VCP, Breakout, EARLY WATCH, Long-term picks
+    (+ good CE/PE on the live chart). The other books/alerts are switched off; any can come back with /set name true."""
+    flag = os.path.join(DATA, "focus_once.flag")
+    if os.path.exists(flag) or not cfg.get("focus_mode", True):
+        return
+    for k in FOCUS_OFF:
+        if cfg.get(k):
+            try:
+                set_config(cfg, [k, "false"])
+            except Exception as e:
+                print("focus:", k, e)
+    os.makedirs(DATA, exist_ok=True)
+    open(flag, "w").write("switched off once: " + ", ".join(FOCUS_OFF) + "\n")
 
 
 def swing_early(cfg, kite, tg, state):
@@ -1678,6 +1733,7 @@ def main():
             open(stop_flag, "w").write("fav_on set to false once\n")
         except Exception as e:
             print("favtrade stop failed:", e)
+    apply_focus(cfg)
     tg = Telegram(cfg["telegram_bot_token"], cfg["telegram_chat_ids"])
     kite = Kite(cfg)
     live = make_live(cfg, kite, tg)
@@ -1708,7 +1764,7 @@ def main():
     tg.send("TradeBot started on your computer. Strategy: " + ("Put/Call day" if mode == "regime" else "v6 pattern")
             + ". Paper trading only. Use the buttons below or send /help.", keyboard=True)
     last_err = 0
-    swing_state, swing_early_state, deals_state, lt_state, tips_state, intra_state = {}, {}, {}, {}, {}, {}
+    swing_state, swing_early_state, deals_state, lt_state, tips_state, intra_state, news_state = {}, {}, {}, {}, {}, {}, {}
     # FAST BUTTON LANE: a separate thread listens to Telegram all the time. Paper Buy / Sell taps are done
     # right there (about 1 sec); everything else is queued for the main loop below, as before.
     import queue
@@ -1783,6 +1839,7 @@ def main():
             swing_auto(cfg, kite, tg, swing_state)
             swing_early(cfg, kite, tg, swing_early_state)
             deals_auto(cfg, deals_state)
+            news_auto(cfg, news_state)
             lt_auto(cfg, kite, tg, lt_state)
             tips_auto(cfg, kite, tips_state)
             intraday_auto(cfg, kite, intra_state)

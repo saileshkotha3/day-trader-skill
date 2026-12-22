@@ -502,3 +502,15 @@ Stochastics panels. No volume.
    Windows may ask to allow Python on the network: choose Allow.
 4. The link (and its secret key, data/web_key.txt) stays the same every day: bookmark it.
 Without Tailscale signed in, the bot falls back to the Cloudflare quick link. `/set web_mode cloudflare` forces that.
+
+### Your modules (focus mode, from 22 Dec 2026)
+Telegram carries only: Block deals, News, VCP, Breakout, EARLY WATCH, Long-term picks (good CE/PE stays on the live chart).
+| When | Message |
+|---|---|
+| 08:30 weekdays | MORNING BRIEF (one message): market news, block deals (Mondays + last 7 days), today's EARLY WATCH (VCP setups, buy-above, stop, news), news on your swing trades / long-term picks. `/brief` = now |
+| 09:30-15:15 | BREAKOUT alert the moment an EARLY WATCH stock breaks out (paper buy) |
+| every 30 min, 09:15-15:30 | NEWS: only NEW clearly good/bad headlines (or results dates) for your stocks, all in one message. `/news` = now |
+| 15:50 | Evening scan: VCP, breakouts, block deal watch, news, swing paper trades -> tomorrow's EARLY WATCH |
+| 16:30 | Long-term picks: change alerts (weekly report on lt_day) |
+Switched off once (bring any back with `/set name true`): m17_on, t88_on, spikes_on, send_signal_alerts, itm_compare,
+intraday_movers, qp_on, pp_on, fav_on. Settings: brief_on, news_alerts, news_every, focus_mode.
