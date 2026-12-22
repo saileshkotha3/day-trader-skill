@@ -521,3 +521,11 @@ Module messages no longer ring. They wait in a pinned "📋 MODULES" message at 
 silently (message edits don't ring). Tap a module -> its new messages (nothing new -> the latest again).
 Keyboard button 📋 Modules (or /modules) re-sends and pins it. Breakouts still ring at once (push_modules = "breakout";
 "" = all silent, "all" = all ring too). modules_inbox false = old behaviour (normal messages).
+
+### 📱 Modules page (interactive, on your web chart link)
+`<your Tailscale link>/m?k=...` - open with 📋 Modules on the chart page, or the "📱 Open Modules page" button on the
+pinned Telegram message. Tabs per module with green unread badges (read after 2-3 s on the tab), refreshing every 5 s:
+- 👀 Early watch: live price, pivot (buy above), % to pivot, stop; tags BROKE OUT / near (within 2%)
+- 🚀 Breakouts: stocks that broke out + retest zone; 💼 Block deals: net Rs cr per stock (10 days), price vs buy avg
+- 📈 Long-term: added price vs now; 📰 News / 📐 VCP: the messages
+- Tap any stock -> daily candle chart (EMA 21/50) with its buy-above, stop, retest, block-buy and long-term levels.

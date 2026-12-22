@@ -26,6 +26,7 @@ html,body{margin:0;background:var(--bg);color:var(--fg);font-family:-apple-syste
 
 #tr{display:flex;flex-direction:column;gap:3px}
 .trow{display:flex;align-items:center;gap:8px;font-size:13px}.trow .sell{margin-left:auto;border:0;background:#ef5350;color:#fff;border-radius:6px;padding:5px 10px;font-size:13px;font-weight:600}
+#modbtn{background:#e8f0fe;color:#2962ff;border-radius:6px;padding:4px 8px;font-size:12px;font-weight:600;text-decoration:none}
 #goodbtn{border:0;background:#fff3e0;color:#e65100;border-radius:6px;padding:4px 8px;font-size:12px;font-weight:600;margin-left:6px}
 #pop{position:fixed;left:8px;right:8px;bottom:8px;z-index:20;background:#fff;border:2px solid #f9a825;border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.25);padding:10px 12px;display:none;max-width:520px;margin:0 auto}
 #pop h3{margin:0 0 6px;font-size:15px}#pop pre{margin:0 0 8px;white-space:pre-wrap;font-family:inherit;font-size:13px;line-height:1.4}
@@ -39,7 +40,7 @@ html,body{margin:0;background:var(--bg);color:var(--fg);font-family:-apple-syste
 #bsell:disabled{background:#e0e3eb;color:#9aa0a6!important}
 #grid{bottom:58px!important}#pop{bottom:66px!important}
 </style></head><body>
-<div id="hd"><span id="px">--</span><span id="chg"></span><button id="goodbtn">⭐ Good now</button><span id="tm"><span id="dot"></span><span id="tt">connecting</span></span></div>
+<div id="hd"><span id="px">--</span><span id="chg"></span><button id="goodbtn">⭐ Good now</button><a id="modbtn" href="#">📋 Modules</a><span id="tm"><span id="dot"></span><span id="tt">connecting</span></span></div>
 <div id="tf"><button data-m="0" class="on">4 charts</button><button data-m="1">1m</button><button data-m="5">5m</button><button data-m="15">15m</button><button data-m="30">30m</button></div>
 <div id="tr"></div><div id="err"></div>
 <div id="lg">EMA 9 <b style="color:#f7a600">━</b> EMA 21 <b style="color:#2962ff">━</b> Bollinger <b style="color:#8e24aa">━</b> CPR TC/BC <b style="color:#e91e63">─</b> P <b style="color:#2962ff">─</b> PDH/PDL <b style="color:#787b86">┄</b> Buy <b style="color:#26a69a">┅</b></div>
@@ -162,4 +163,4 @@ document.getElementById('bpe').onclick=()=>{toast('Buying good PE...');act('buy'
 document.getElementById('bsell').onclick=()=>act('sell',{id:'all'});
 document.getElementById('goodbtn').onclick=()=>{toast('Working out good CE / PE...');act('good',{}).then(()=>{})};
 place();load().then(stream);setInterval(()=>load(true),5*60*1000);
-</script></body></html>
+</script><script>document.getElementById('modbtn').href='/m'+location.search</script></body></html>

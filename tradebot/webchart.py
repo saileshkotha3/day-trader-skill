@@ -288,6 +288,13 @@ class Web:
                     self.send_response(403)
                     self.end_headers()
                     return
+                if u.path == "/mread":   # Modules page: this module's messages are read now
+                    try:
+                        import inbox
+                        inbox.read(web.cfg, q.get("m", [""])[0])
+                    except Exception as e:
+                        print("mread:", e)
+                    return self._ok("{}", "application/json")
                 try:
                     if web.man is None:
                         raise RuntimeError("paper book not connected")
@@ -314,6 +321,16 @@ class Web:
                 if u.path == "/":
                     with open(os.path.join(HERE, "webchart.html"), encoding="utf-8") as f:
                         self._ok(f.read(), "text/html; charset=utf-8")
+                elif u.path == "/m":
+                    with open(os.path.join(HERE, "modules.html"), encoding="utf-8") as f:
+                        self._ok(f.read(), "text/html; charset=utf-8")
+                elif u.path in ("/mdata", "/stock"):
+                    try:
+                        import modpage
+                        out = modpage.data(kite) if u.path == "/mdata" else modpage.stock(kite, parse_qs(u.query).get("s", [""])[0])
+                    except Exception as e:
+                        out = dict(error=f"{type(e).__name__}: {e}")
+                    self._ok(json.dumps(out, default=str), "application/json")
                 elif u.path == "/data":
                     try:
                         self._ok(json.dumps(web.snapshot(kite)), "application/json")
@@ -536,7 +553,17 @@ class Web:
         threading.Thread(target=keep, daemon=True).start()
 
     def link(self):
-        return f"{self.url}/?k={self.key}" if self.url else None
+        if not self.url:
+            return None
+        lk = f"{self.url}/?k={self.key}"
+        if getattr(self, "_saved", None) != lk:   # the pinned MODULES message opens the page from this
+            try:
+                os.makedirs(DATA, exist_ok=True)
+                open(os.path.join(DATA, "web_link.txt"), "w").write(lk)
+                self._saved = lk
+            except OSError:
+                pass
+        return lk
 
 
 WEB = Web()

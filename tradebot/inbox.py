@@ -84,10 +84,23 @@ def counts(B=None):
     return {m: sum(not x["read"] for x in B["items"].get(m, [])) for m, _ in MODS}
 
 
-def markup(B=None):
+def page_link():
+    """https Modules page on the web chart link (Tailscale), if the bot has one."""
+    try:
+        lk = open(os.path.join(DATA, "web_link.txt")).read().strip()
+        return lk.replace("/?k=", "/m?k=") if lk.startswith("https://") else None
+    except OSError:
+        return None
+
+
+def markup(B=None, chat=0):
     c = counts(B)
     b = [{"text": f"{lab} ({c[m]})" if c[m] else lab, "callback_data": f"tb:mod:{m}"} for m, lab in MODS]
-    return {"inline_keyboard": [b[i:i + 2] for i in range(0, len(b), 2)]}
+    rows = [b[i:i + 2] for i in range(0, len(b), 2)]
+    lk = page_link()
+    if lk and int(chat or 0) > 0:   # Telegram allows Mini App buttons in private chats only
+        rows.insert(0, [{"text": "\U0001f4f1 Open Modules page (live tables + charts)", "web_app": {"url": lk}}])
+    return {"inline_keyboard": rows}
 
 
 def head(B=None):
@@ -104,13 +117,13 @@ def refresh(cfg):
             dashboard(cfg, chat)
     B = load()
     for chat, mid in B.get("dash", {}).items():
-        _api(cfg, "editMessageText", chat_id=chat, message_id=mid, text=head(B), reply_markup=json.dumps(markup(B)))
+        _api(cfg, "editMessageText", chat_id=chat, message_id=mid, text=head(B), reply_markup=json.dumps(markup(B, chat)))
 
 
 def dashboard(cfg, chat):
     """Send a fresh MODULES message, pin it silently, remember it for the count updates."""
     B = load()
-    r = _send(cfg, chat, head(B), markup(B), silent=True)
+    r = _send(cfg, chat, head(B), markup(B, chat), silent=True)
     if r and r.get("ok"):
         mid = r["result"]["message_id"]
         old = B.get("dash", {}).get(str(chat))
