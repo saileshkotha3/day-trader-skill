@@ -23,9 +23,27 @@ class Kite:
         self.cfg = cfg
         self.kc = KiteConnect(api_key=cfg["kite_api_key"])
         self._inst = None
+        self.last_q = 0.0   # time of the last price call (quote / ltp / ohlc) by any part of the bot
+        for name in ("quote", "ltp", "ohlc"):
+            self._stamp(name)
         tok = self._load_token()
         if tok:
             self.kc.set_access_token(tok)
+
+    def _stamp(self, name):
+        import time as _t
+        fn = getattr(self.kc, name)
+
+        def call(*a, **k):
+            self.last_q = _t.time()
+            return fn(*a, **k)
+        setattr(self.kc, name, call)
+
+    def quote_busy(self, gap=0.9):
+        """True if another part of the bot asked Kite for prices in the last `gap` sec. The 1-sec live P&L then
+        skips its own call (Kite allows about 1 price call a second) so the charts are never slowed or refused."""
+        import time as _t
+        return _t.time() - self.last_q < gap
 
     # ---- login ----
     def login_url(self):

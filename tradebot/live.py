@@ -69,7 +69,10 @@ class Live:
                     time.sleep(max(0.05, nxt - time.time()))
                     nxt = max(nxt, time.time() - 1)
                     try:
-                        B = self.man._refresh_prices(kite)
+                        if getattr(kite, "quote_busy", lambda: False)():
+                            B = manual.load()   # a chart just fetched prices (and saved them in the book): use those
+                        else:
+                            B = self.man._refresh_prices(kite)
                     except Exception:   # Kite allows about 1 price call a second: skip this beat, try the next
                         continue
                     opn = {p["id"]: p for p in B["open"]}
