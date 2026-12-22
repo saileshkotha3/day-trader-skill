@@ -457,3 +457,17 @@ Which strike the keyboard 🟢 Buy CE / 🔴 Buy PE buys: the good CE / PE worke
 scan as the good message: delta about 0.60, tight spread, volume, OI; usually 1-2 strikes ITM). The prices from that scan
 are the fill (ask), so there is no extra price call. If the scan fails, it buys ATM. The reply says which, e.g.
 "(good CE right now: ITM2, delta 0.61)". `/set buy_fresh_good false` = always ATM.
+
+## 📊 Web chart - real-time NIFTY chart, also away from home
+
+Tap **📊 Web chart** (or send `/web`). You get two buttons: **Open live chart in Telegram** and **Open in browser**.
+- Moves with every tick: Kite's live data stream (WebSocket) pushes NIFTY and your open paper trades' prices
+  to the bot; the page gets them at once (up to 4 updates a second).
+- 1m / 5m / 15m / 30m candles, EMA 9 / 21, Bollinger 20,2, today's CPR (TC / P / BC) and yesterday's high / low,
+  a line at the NIFTY level where you bought each open paper trade, and its live net P&L at the top.
+- Away from home: the bot starts a free Cloudflare quick tunnel (cloudflared, downloaded once into data/,
+  about 50 MB) that gives the page a secure https address. The address and its secret key change each time
+  the bot starts, so tap 📊 Web chart again after a restart. Don't share the link.
+- The page only shows data: it cannot buy or sell.
+- If the live stream is down, the page falls back to one price call every few seconds.
+- Settings: `web_chart` (true), `web_port` (8050), `web_tunnel` (true; false = only on this PC).

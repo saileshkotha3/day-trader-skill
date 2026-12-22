@@ -1,0 +1,73 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>NIFTY live</title>
+<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{--bg:#ffffff;--fg:#131722;--mut:#787b86;--line:#e0e3eb;--up:#26a69a;--dn:#ef5350;--btn:#f0f3fa}
+@media (prefers-color-scheme:dark){:root{--bg:#131722;--fg:#d1d4dc;--mut:#868993;--line:#2a2e39;--btn:#1e222d}}
+html,body{margin:0;background:var(--bg);color:var(--fg);font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;height:100%;overflow:hidden}
+#hd{padding:8px 12px 4px;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+#px{font-size:22px;font-weight:700}#chg{font-size:14px}#tm{color:var(--mut);font-size:12px;margin-left:auto}
+#dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#999;margin-right:4px}
+#tf{display:flex;gap:6px;padding:4px 12px}
+#tf button{flex:1;border:0;background:var(--btn);color:var(--fg);padding:8px 0;border-radius:6px;font-size:14px}
+#tf button.on{background:#2962ff;color:#fff}
+#tr{padding:2px 12px;font-size:13px;min-height:18px}
+.g{color:var(--up)}.r{color:var(--dn)}
+#c{position:absolute;left:0;right:0;bottom:0}
+#lg{position:absolute;left:12px;z-index:3;font-size:11px;color:var(--mut);pointer-events:none}
+#err{color:var(--dn);padding:4px 12px;font-size:13px}
+</style></head><body>
+<div id="hd"><span id="px">--</span><span id="chg"></span><span id="tm"><span id="dot"></span><span id="tt">connecting</span></span></div>
+<div id="tf"><button data-m="1">1m</button><button data-m="5" class="on">5m</button><button data-m="15">15m</button><button data-m="30">30m</button></div>
+<div id="tr"></div><div id="err"></div>
+<div id="lg">EMA 9 <b style="color:#f7a600">━</b> EMA 21 <b style="color:#2962ff">━</b> Bollinger 20,2 <b style="color:#9c27b0">┅</b> CPR <b style="color:#e91e63">▬</b></div>
+<div id="c"></div>
+<script>
+try{Telegram.WebApp.ready();Telegram.WebApp.expand()}catch(e){}
+const K=new URLSearchParams(location.search).get('k');
+const css=getComputedStyle(document.documentElement),V=n=>css.getPropertyValue(n).trim();
+const el=document.getElementById('c');
+function place(){const top=document.getElementById('err').getBoundingClientRect().bottom+4;el.style.top=top+'px';document.getElementById('lg').style.top=(top+2)+'px'}
+place();
+const chart=LightweightCharts.createChart(el,{autoSize:true,layout:{background:{color:V('--bg')},textColor:V('--fg')},
+ grid:{vertLines:{color:V('--line')},horzLines:{color:V('--line')}},timeScale:{timeVisible:true,secondsVisible:false,rightOffset:4},
+ rightPriceScale:{borderColor:V('--line')},crosshair:{mode:0}});
+const cs=chart.addCandlestickSeries({upColor:V('--up'),downColor:V('--dn'),borderVisible:false,wickUpColor:V('--up'),wickDownColor:V('--dn')});
+const L=(c,w,s)=>chart.addLineSeries({color:c,lineWidth:w,lineStyle:s||0,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});
+const e9=L('#f7a600',1),e21=L('#2962ff',1),bu=L('#9c27b0',1,2),bm=L('#9c27b0',1,1),bl=L('#9c27b0',1,2);
+let base=[],tfm=5,bars=[],cpr=null,lines=[],tlines={};
+const OFF=9*3600+15*60,CLOSE=15*3600+30*60;
+function bucket(t,m){const d=t-t%86400,s=t-d-OFF;return d+OFF+Math.floor(s/(m*60))*m*60}
+function agg(m){const out=[];for(const r of base){const b=m==1?r[0]:bucket(r[0],m),l=out[out.length-1];
+ if(l&&l.time==b){l.high=Math.max(l.high,r[2]);l.low=Math.min(l.low,r[3]);l.close=r[4]}else out.push({time:b,open:r[1],high:r[2],low:r[3],close:r[4]})}return out}
+function ema(a,n){const k=2/(n+1);let p=null;return a.map(b=>{p=p==null?b.close:b.close*k+p*(1-k);return{time:b.time,value:p}})}
+function bb(a){const u=[],m=[],l=[];for(let i=0;i<a.length;i++){if(i<19)continue;let s=0,q=0;for(let j=i-19;j<=i;j++){s+=a[j].close;q+=a[j].close*a[j].close}
+ const mu=s/20,sd=Math.sqrt(Math.max(q/20-mu*mu,0));u.push({time:a[i].time,value:mu+2*sd});m.push({time:a[i].time,value:mu});l.push({time:a[i].time,value:mu-2*sd})}return[u,m,l]}
+function draw(full,keep){bars=agg(tfm);const E9=ema(bars,9),E21=ema(bars,21),[U,M,Lo]=bb(bars);
+ if(full){cs.setData(bars);e9.setData(E9);e21.setData(E21);bu.setData(U);bm.setData(M);bl.setData(Lo);
+  if(!keep)chart.timeScale().setVisibleLogicalRange({from:Math.max(0,bars.length-(tfm==1?90:60)),to:bars.length+3})}
+ else{const z=a=>a[a.length-1];cs.update(z(bars));e9.update(z(E9));e21.update(z(E21));if(U.length){bu.update(z(U));bm.update(z(M));bl.update(z(Lo))}}}
+function setCpr(){lines.forEach(l=>cs.removePriceLine(l));lines=[];if(!cpr)return;
+ const add=(p,c,t,s)=>lines.push(cs.createPriceLine({price:p,color:c,lineWidth:1,lineStyle:s,axisLabelVisible:true,title:t}));
+ add(cpr.tc,'#e91e63','TC',0);add(cpr.p,'#2962ff','P',0);add(cpr.bc,'#e91e63','BC',0);add(cpr.pdh,'#787b86','PDH',2);add(cpr.pdl,'#787b86','PDL',2)}
+const f=x=>x.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+const rs=x=>(x>=0?'+':'-')+'Rs '+Math.abs(x).toLocaleString('en-IN');
+function head(d){if(d.spot){document.getElementById('px').textContent=f(d.spot);
+  if(cpr&&cpr.pdc){const c=d.spot-cpr.pdc,e=document.getElementById('chg');e.textContent=(c>=0?'+':'')+c.toFixed(2)+' ('+(c/cpr.pdc*100).toFixed(2)+'%)';e.className=c>=0?'g':'r'}}
+ document.getElementById('tt').textContent=d.time||'';
+ const tr=d.trades||[];document.getElementById('tr').innerHTML=tr.map(t=>`#${t.id} ${t.side} ${t.sym.slice(-7,-2)} @ ${t.entry.toFixed(2)} → ${t.px.toFixed(2)} <b class="${t.net>=0?'g':'r'}">${rs(t.net)}</b>`).join(' &nbsp; ')||'';
+ const ids=new Set(tr.map(t=>t.id));for(const id in tlines)if(!ids.has(+id)){cs.removePriceLine(tlines[id]);delete tlines[id]}
+ for(const t of tr)if(t.spot&&!tlines[t.id])tlines[t.id]=cs.createPriceLine({price:t.spot,color:t.side=='CE'?V('--up'):V('--dn'),lineWidth:2,lineStyle:1,axisLabelVisible:true,title:'Buy #'+t.id+' '+t.side});place()}
+function onTick(d){head(d);if(!d.spot)return;const t=d.t,s=t%86400;if(s<OFF||s>=CLOSE)return;const m=t-t%60,l=base[base.length-1];
+ let nb=false;if(l&&l[0]==m){l[2]=Math.max(l[2],d.spot);l[3]=Math.min(l[3],d.spot);l[4]=d.spot}else{base.push([m,d.spot,d.spot,d.spot,d.spot]);nb=true}
+ const before=bars.length;draw(false);if(nb&&bars.length!=before)draw(false)}
+document.querySelectorAll('#tf button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#tf button').forEach(x=>x.classList.remove('on'));b.classList.add('on');tfm=+b.dataset.m;draw(true)});
+async function load(keep){const r=await fetch('data?k='+K);const d=await r.json();if(d.error){document.getElementById('err').textContent=d.error;return}
+ document.getElementById('err').textContent='';base=d.candles;cpr=d.cpr;setCpr();draw(true,keep);head(d)}
+function stream(){const es=new EventSource('stream?k='+K),dot=document.getElementById('dot');
+ es.onmessage=e=>{dot.style.background='#26a69a';onTick(JSON.parse(e.data))};
+ es.onerror=()=>{dot.style.background='#ef5350'}}
+load().then(stream);setInterval(()=>load(true),5*60*1000);
+</script></body></html>

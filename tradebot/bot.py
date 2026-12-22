@@ -108,6 +108,7 @@ import greeks
 import favtrade
 import manual
 import live as livechart
+import webchart
 import dip
 import chart
 import quick
@@ -136,11 +137,11 @@ class Telegram:
 
     KEYBOARD = {"keyboard": [["\U0001f7e2 Buy CE", "\U0001f534 Buy PE", "\U0001f4b0 Sell all"],   # fast paper trade (1-sec P&L)
                              ["\U0001f4c8 Chart", "\U0001f7e2 Live", "\U0001f4fa View", "\U0001f6d2 Trade"],   # Start/Stop/Status/Signal/Hours/Help: type them or use Menu
-                             ["\U0001f4c5 Today", "\U0001f4d0 Levels", "\U0001f511 Login"],
+                             ["\U0001f4ca Web chart", "\U0001f4c5 Today", "\U0001f4d0 Levels", "\U0001f511 Login"],
                              ["\u2699\ufe0f Settings", "\U0001f9ea Backtest", "\U0001f504 Update"]],
                 "resize_keyboard": True, "is_persistent": True}
     COMMANDS = [  # Telegram's blue Menu button (max 100); order = most used first
-        ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("buyce", "FAST paper buy ATM CE, live P&L every sec"), ("buype", "FAST paper buy ATM PE, live P&L every sec"), ("sell", "FAST paper sell all open"), ("chart", "NIFTY 1m 5m 15m 30m chart (or /chart RELIANCE 5m 1d)"), ("live", "LIVE NIFTY chart every 5 sec + paper Buy/Sell under it"), ("view", "View-only live chart group: /view on | off"), ("dip", "Dip-reversal CE signal: paper log and record"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
+        ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("web", "REAL-TIME NIFTY chart (works away from home)"), ("buyce", "FAST paper buy ATM CE, live P&L every sec"), ("buype", "FAST paper buy ATM PE, live P&L every sec"), ("sell", "FAST paper sell all open"), ("chart", "NIFTY 1m 5m 15m 30m chart (or /chart RELIANCE 5m 1d)"), ("live", "LIVE NIFTY chart every 5 sec + paper Buy/Sell under it"), ("view", "View-only live chart group: /view on | off"), ("dip", "Dip-reversal CE signal: paper log and record"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
         ("plan", "Buy / wait / don't buy: /plan RBLBANK (add a date or 'full')"), ("swing", "Stock swing scan now"),
         ("swingpaper", "Swing paper books (trail, run, big move)"), ("bigmove", "Big-move candidates (3-4 month holds)"),
         ("sectors", "Sector status: today / 1W / 1M / 3M"), ("movers", "Intraday movers now + levels"),
@@ -859,6 +860,8 @@ def handle(m, cfg, kite, tg, live):
                     "\nFix: in the group, make the bot an admin (Group info > Edit > Administrators > Add admin), "
                     "or send here: /set live_view_link <the group's invite link>")
         tg.send(txt, chat, inline=btn)
+    elif cmd == "/web":
+        send_web(cfg, kite, tg, chat)
     elif cmd == "/live":
         LIVE.start(cfg, kite, tg, chat, now())
     elif cmd == "/chart":
@@ -1136,6 +1139,33 @@ def handle(m, cfg, kite, tg, live):
         tg.send("Unknown command. Send /help.", chat)
 
 
+def send_web(cfg, kite, tg, chat):
+    """📊 Web chart: real-time NIFTY chart page (Kite live stream) through a secure link that works away from home."""
+    if not cfg.get("web_chart", True):
+        tg.send("Web chart is off. Turn on: /set web_chart true", chat)
+        return
+    webchart.WEB.start(cfg, kite)
+    link = webchart.WEB.link()
+    if link:
+        tg.send("\U0001f4ca LIVE NIFTY chart - moves with every tick (1m 5m 15m 30m, EMA, Bollinger, CPR, your paper trades).\n"
+                "Works anywhere (mobile data too). The link is private: don't share it. It changes when the bot restarts.",
+                chat, inline=webchart.buttons(link))
+        return
+    if not cfg.get("web_tunnel", True):
+        tg.send(f"Web chart on this PC only: {webchart.WEB.local}\n(away-from-home link is off: /set web_tunnel true)", chat)
+        return
+    tg.send("Starting the secure link for the live chart (first time: downloading cloudflared, ~1 min)...", chat)
+
+    def wait():
+        for _ in range(120):
+            if webchart.WEB.link():
+                return send_web(cfg, kite, tg, chat)
+            time.sleep(1)
+        tg.send("Could not open the away-from-home link (" + (webchart.WEB.err or "no answer from Cloudflare") +
+                f").\nOn this PC it works here: {webchart.WEB.local}", chat)
+    threading.Thread(target=wait, daemon=True).start()
+
+
 def send_charts(cfg, kite, tg, chat, args):
     """/chart [SHARE] [TF ...]  e.g. /chart RELIANCE 1m 5m 15m - several timeframes come side by side in ONE picture.
     No timeframe = NIFTY 50 1m,5m,15m,30m (setting chart_tf). Buttons under the picture switch timeframe,
@@ -1179,7 +1209,7 @@ def send_charts(cfg, kite, tg, chat, args):
     return tg.send_photo(path, cap, chat, inline=btns)
 
 
-BUTTONS = {"chart": "/chart", "live": "/live", "view": "/view", "charts": "/view", "chart live": "/live", "live chart": "/live", "trade": "/trade", "buy": "/trade", "sell": "/trade", "today": "/today", "start": "/resume", "stop": "/pause", "status": "/status", "settings": "/config",
+BUTTONS = {"web chart": "/web", "web": "/web", "chart": "/chart", "live": "/live", "view": "/view", "charts": "/view", "chart live": "/live", "live chart": "/live", "trade": "/trade", "buy": "/trade", "sell": "/trade", "today": "/today", "start": "/resume", "stop": "/pause", "status": "/status", "settings": "/config",
            "login": "/login", "levels": "/levels", "signal": "/signal", "backtest": "/backtest",
            "help": "/help", "menu": "/help", "hours": "/hours", "ok": "/ok", "paper": "/status",
            "swing": "/swing", "swingtest": "/swingtest",
@@ -1685,6 +1715,11 @@ def main():
                 traceback.print_exc()
                 time.sleep(2)
     threading.Thread(target=listen, daemon=True).start()
+    if cfg.get("web_chart", True):   # real-time web chart + its away-from-home link start with the bot
+        try:
+            webchart.WEB.start(cfg, kite)
+        except Exception as e:
+            print("web chart start failed:", e)
 
     def queued():
         out = []
