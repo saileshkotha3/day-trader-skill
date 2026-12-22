@@ -159,6 +159,8 @@ class Web:
         self.alert = None       # last good alert shown as a pop-up: dict(id, time, text, best)
         self.man = self.tg = self.cfg = None
         self.fail = ""
+        self.diag = ""
+        self.metrics = None     # cloudflared metrics server host:port (its /ready page)
 
     # ---------- data ----------
     def _seed(self, kite, now):
@@ -381,6 +383,9 @@ class Web:
                 for line in self.cf.stdout:
                     log.write(line)
                     log.flush()
+                    mm = re.search(r"metrics server on (127\.0\.0\.1:\d+)", line)
+                    if mm:
+                        self.metrics = mm.group(1)
                     m = re.search(r"https://[a-z0-9-]+\.trycloudflare\.com", line)
                     if m and not self.url and not getattr(self, "_pending", None):
                         self._pending = m.group(0)
@@ -394,36 +399,44 @@ class Web:
             time.sleep(10)
 
     def _ready(self, url):
-        """Give the link out only once the address really exists on the internet. Checked with Google's public DNS
-        (dns.google over HTTPS), so a slow or odd DNS at home does not fool the check. If Cloudflare never makes the
-        address, the tunnel is restarted and the reason (from data/cloudflared.log) is kept in self.fail."""
+        """Give the link out once the tunnel is really up. Three checks, every 3 sec for up to 90 sec:
+          1) cloudflared's own /ready page (its metrics server on this PC) = connected to Cloudflare
+          2) Google public DNS (dns.google over HTTPS) knows the address
+          3) the address itself answers (our page says 403 without the key)
+        The link is sent when 2) or 3) passes, or after 90 sec if 1) passes. The tunnel is never restarted here.
+        What each check saw is kept in self.diag (shown by /weblog)."""
         import urllib.parse
         host = urllib.parse.urlparse(url).hostname
+        seen = {"ready": "-", "dns": "-", "url": "-"}
         t0 = time.time()
         while time.time() - t0 < 90:
+            if self.metrics:
+                try:
+                    with urllib.request.urlopen(f"http://{self.metrics}/ready", timeout=4) as r:
+                        seen["ready"] = f"{r.status} {r.read(120).decode(errors='replace')}"
+                except urllib.error.HTTPError as e:
+                    seen["ready"] = f"HTTP {e.code}"
+                except Exception as e:
+                    seen["ready"] = type(e).__name__
             try:
                 with urllib.request.urlopen(f"https://dns.google/resolve?name={host}&type=A", timeout=8) as r:
-                    if json.loads(r.read().decode()).get("Answer"):
-                        time.sleep(5)
-                        self.url, self._pending, self.fail = url, None, ""
-                        return
-            except Exception:
-                pass
+                    ans = json.loads(r.read().decode()).get("Answer")
+                    seen["dns"] = "found" if ans else "not found yet"
+            except Exception as e:
+                seen["dns"] = f"{type(e).__name__}: {str(e)[:80]}"
+            try:
+                with urllib.request.urlopen(f"{url}/data?k=nokey", timeout=8) as r:
+                    seen["url"] = f"answers {r.status}"
+            except urllib.error.HTTPError as e:
+                seen["url"] = f"answers {e.code}"
+            except Exception as e:
+                seen["url"] = f"{type(e).__name__}: {str(e)[:80]}"
+            self.diag = f"tunnel ready: {seen['ready']} | Google DNS: {seen['dns']} | link from this PC: {seen['url']}"
+            if seen["dns"] == "found" or seen["url"].startswith("answers"):
+                break
             time.sleep(3)
-        tail = ""
-        try:
-            with open(os.path.join(DATA, "cloudflared.log"), encoding="utf-8", errors="replace") as f:
-                lines = [x.strip() for x in f if x.strip()]
-            bad = [x for x in lines if any(w in x.lower() for w in ("err", "fail", "unable", "refused", "timeout", "denied"))]
-            tail = "\n".join((bad or lines)[-6:])
-        except Exception:
-            pass
-        self.fail = "Cloudflare did not open the link (the address never came alive).\n" + (tail[-900:] if tail else "")
-        self._pending = None
-        try:
-            self.cf.terminate()   # the loop starts a fresh tunnel in 10 sec
-        except Exception:
-            pass
+        self.url, self._pending = url, None
+        self.fail = "" if (seen["dns"] == "found" or seen["url"].startswith("answers")) else "checks: " + self.diag
 
     # ---------- start + keep the stream fed ----------
     def start(self, cfg, kite, man=None, tg=None):

@@ -877,6 +877,10 @@ def handle(m, cfg, kite, tg, live):
             out.append("Last error: " + w.err)
         if w.fail:
             out.append(w.fail)
+        if w.diag:
+            out.append("Checks: " + w.diag)
+        if w.link():
+            out.append("Link: " + w.link().split("?")[0])
         try:
             with open(os.path.join(DATA, "cloudflared.log"), encoding="utf-8", errors="replace") as f:
                 lines = [x.rstrip() for x in f if x.strip()]
@@ -1169,6 +1173,9 @@ def send_web(cfg, kite, tg, chat):
     webchart.WEB.start(cfg, kite, MAN, tg)
     link = webchart.WEB.link()
     if link:
+        if webchart.WEB.fail:
+            tg.send("Note - the link could not be confirmed (" + webchart.WEB.fail + "). Try it; if it does not open, "
+                    "send /weblog to Claude.", chat)
         tg.send("\U0001f4ca LIVE NIFTY chart - moves with every tick (1m 5m 15m 30m, EMA, Bollinger, CPR, your paper trades).\n"
                 "Works anywhere (mobile data too). The link is private: don't share it. It changes when the bot restarts.\n"
                 "If it says 'not resolved', wait a minute and tap Refresh (a new link takes a moment to reach your phone).",
@@ -1185,10 +1192,6 @@ def send_web(cfg, kite, tg, chat):
         for _ in range(200):
             if webchart.WEB.link():
                 return send_web(cfg, kite, tg, chat)
-            if webchart.WEB.fail:
-                tg.send("\u26a0\ufe0f Web chart link not working yet:\n" + webchart.WEB.fail +
-                        "\n\nThe bot keeps trying. Send this message to Claude. (Full log: data\\cloudflared.log)", chat)
-                return
             time.sleep(1)
         tg.send("Could not open the away-from-home link (" + (webchart.WEB.err or "no answer from Cloudflare") +
                 f").\nOn this PC it works here: {webchart.WEB.local}", chat)
