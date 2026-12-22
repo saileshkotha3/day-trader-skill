@@ -1157,10 +1157,16 @@ def send_web(cfg, kite, tg, chat):
         return
     tg.send("Starting the secure link for the live chart (first time: downloading cloudflared, ~1 min)...", chat)
 
+    webchart.WEB.fail = ""
+
     def wait():
         for _ in range(200):
             if webchart.WEB.link():
                 return send_web(cfg, kite, tg, chat)
+            if webchart.WEB.fail:
+                tg.send("\u26a0\ufe0f Web chart link not working yet:\n" + webchart.WEB.fail +
+                        "\n\nThe bot keeps trying. Send this message to Claude. (Full log: data\\cloudflared.log)", chat)
+                return
             time.sleep(1)
         tg.send("Could not open the away-from-home link (" + (webchart.WEB.err or "no answer from Cloudflare") +
                 f").\nOn this PC it works here: {webchart.WEB.local}", chat)

@@ -158,6 +158,7 @@ class Web:
         self.fut = None
         self.alert = None       # last good alert shown as a pop-up: dict(id, time, text, best)
         self.man = self.tg = self.cfg = None
+        self.fail = ""
 
     # ---------- data ----------
     def _seed(self, kite, now):
@@ -393,20 +394,36 @@ class Web:
             time.sleep(10)
 
     def _ready(self, url):
-        """A new trycloudflare address needs 10-60 sec before phones can find it: give the link out only once it
-        answers from the internet (or after 2 min anyway)."""
+        """Give the link out only once the address really exists on the internet. Checked with Google's public DNS
+        (dns.google over HTTPS), so a slow or odd DNS at home does not fool the check. If Cloudflare never makes the
+        address, the tunnel is restarted and the reason (from data/cloudflared.log) is kept in self.fail."""
+        import urllib.parse
+        host = urllib.parse.urlparse(url).hostname
         t0 = time.time()
-        while time.time() - t0 < 120:
+        while time.time() - t0 < 90:
             try:
-                with urllib.request.urlopen(f"{url}/data?k=nokey", timeout=8) as r:
-                    r.read(1)
-                break
-            except urllib.error.HTTPError:   # 403 = our page answered: the address works
-                break
+                with urllib.request.urlopen(f"https://dns.google/resolve?name={host}&type=A", timeout=8) as r:
+                    if json.loads(r.read().decode()).get("Answer"):
+                        time.sleep(5)
+                        self.url, self._pending, self.fail = url, None, ""
+                        return
             except Exception:
-                time.sleep(3)
-        time.sleep(5)   # a little extra so the phone's DNS also has it
-        self.url, self._pending = url, None
+                pass
+            time.sleep(3)
+        tail = ""
+        try:
+            with open(os.path.join(DATA, "cloudflared.log"), encoding="utf-8", errors="replace") as f:
+                lines = [x.strip() for x in f if x.strip()]
+            bad = [x for x in lines if any(w in x.lower() for w in ("err", "fail", "unable", "refused", "timeout", "denied"))]
+            tail = "\n".join((bad or lines)[-6:])
+        except Exception:
+            pass
+        self.fail = "Cloudflare did not open the link (the address never came alive).\n" + (tail[-900:] if tail else "")
+        self._pending = None
+        try:
+            self.cf.terminate()   # the loop starts a fresh tunnel in 10 sec
+        except Exception:
+            pass
 
     # ---------- start + keep the stream fed ----------
     def start(self, cfg, kite, man=None, tg=None):
