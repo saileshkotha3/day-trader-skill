@@ -279,7 +279,7 @@ def compact(kite, now, cfg=None, side=None, manual=False):
     show_amt = bool((cfg or {}).get("greeks_amount", True))
     px = {sd: (best[sd]["ask"] or best[sd]["ltp"]) for sd in sides}
     LAST_BEST.clear()
-    LAST_BEST.update({sd: dict(sym=best[sd]["sym"], strike=best[sd]["strike"], px=px[sd]) for sd in sides})
+    LAST_BEST.update({sd: dict(sym=best[sd]["sym"], strike=best[sd]["strike"], px=px[sd], t=now) for sd in sides})
     parts = [f"{sd} {best[sd]['strike']}" + (f" Rs {px[sd]:.1f}" if show_amt and px[sd] else "") for sd in sides]
     line = f"NIFTY {s['exp']:%d %b} | " + " | ".join(parts)
     if show_amt:

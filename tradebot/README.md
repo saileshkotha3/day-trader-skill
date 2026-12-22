@@ -452,3 +452,8 @@ Buttons instead of typing: the keyboard at the bottom of the chat now has a top 
 Good / Chart message: no Buy buttons under it any more (default). It shows only the good CE/PE line, the 10-lot amounts and
 Running 15 min / Last 15 min / Last 5 min. Buy with the keyboard's 🟢 Buy CE / 🔴 Buy PE. To get the buttons back:
 `/set good_buy_buttons true`.
+
+Which strike the keyboard 🟢 Buy CE / 🔴 Buy PE buys: the strike of the last good message (Chart, good, or an auto alert;
+delta about 0.60, usually 1-2 strikes ITM) when that message is at most `good_buy_minutes` old (default 5); otherwise ATM.
+The reply says which, e.g. "(good-message strike, 2 min old)" or "(ATM - good message was 12 min old)".
+The price is always the live ask at the moment you tap.

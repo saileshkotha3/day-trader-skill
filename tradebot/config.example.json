@@ -179,6 +179,7 @@
   "buy_live_chart": false,
   "pl_every": 1,
   "good_buy_buttons": false,
+  "good_buy_minutes": 5,
   "greeks_hold": true,
   "chart_tf": "1m,5m,15m,30m",
   "chart_zoom": "1m:20,5m:20",
