@@ -463,7 +463,8 @@ are the fill (ask), so there is no extra price call. If the scan fails, it buys 
 Tap **📊 Web chart** (or send `/web`). You get two buttons: **Open live chart in Telegram** and **Open in browser**.
 - Moves with every tick: Kite's live data stream (WebSocket) pushes NIFTY and your open paper trades' prices
   to the bot; the page gets them at once (up to 4 updates a second).
-- 1m / 5m / 15m / 30m candles, EMA 9 / 21, Bollinger 20,2, today's CPR (TC / P / BC) and yesterday's high / low,
+- 4 charts at once (1m, 5m, 15m, 30m in a 2x2 grid), all moving live; tap 1m / 5m / 15m / 30m for one big chart,
+  4 charts to go back (or double-tap a chart). Each has candles, EMA 9 / 21, Bollinger 20,2, today's CPR (TC / P / BC) and yesterday's high / low,
   a line at the NIFTY level where you bought each open paper trade, and its live net P&L at the top.
 - Away from home: the bot starts a free Cloudflare quick tunnel (cloudflared, downloaded once into data/,
   about 50 MB) that gives the page a secure https address. The address and its secret key change each time
