@@ -1148,7 +1148,8 @@ def send_web(cfg, kite, tg, chat):
     link = webchart.WEB.link()
     if link:
         tg.send("\U0001f4ca LIVE NIFTY chart - moves with every tick (1m 5m 15m 30m, EMA, Bollinger, CPR, your paper trades).\n"
-                "Works anywhere (mobile data too). The link is private: don't share it. It changes when the bot restarts.",
+                "Works anywhere (mobile data too). The link is private: don't share it. It changes when the bot restarts.\n"
+                "If it says 'not resolved', wait a minute and tap Refresh (a new link takes a moment to reach your phone).",
                 chat, inline=webchart.buttons(link))
         return
     if not cfg.get("web_tunnel", True):
@@ -1157,7 +1158,7 @@ def send_web(cfg, kite, tg, chat):
     tg.send("Starting the secure link for the live chart (first time: downloading cloudflared, ~1 min)...", chat)
 
     def wait():
-        for _ in range(120):
+        for _ in range(200):
             if webchart.WEB.link():
                 return send_web(cfg, kite, tg, chat)
             time.sleep(1)

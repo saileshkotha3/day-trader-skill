@@ -26,6 +26,7 @@ import secrets
 import subprocess
 import threading
 import time
+import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -374,14 +375,32 @@ class Web:
                                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, creationflags=flags)
                 for line in self.cf.stdout:
                     m = re.search(r"https://[a-z0-9-]+\.trycloudflare\.com", line)
-                    if m and not self.url:
-                        self.url = m.group(0)
-                self.url = None
+                    if m and not self.url and not getattr(self, "_pending", None):
+                        self._pending = m.group(0)
+                        threading.Thread(target=self._ready, args=(m.group(0),), daemon=True).start()
+                self._pending = None
+                self.url, self._pending = None, None
                 self.err = "tunnel stopped - restarting"
             except Exception as e:
                 self.url, self.err = None, f"tunnel failed: {type(e).__name__}: {e}"
                 print("web chart:", self.err)
             time.sleep(10)
+
+    def _ready(self, url):
+        """A new trycloudflare address needs 10-60 sec before phones can find it: give the link out only once it
+        answers from the internet (or after 2 min anyway)."""
+        t0 = time.time()
+        while time.time() - t0 < 120:
+            try:
+                with urllib.request.urlopen(f"{url}/data?k=nokey", timeout=8) as r:
+                    r.read(1)
+                break
+            except urllib.error.HTTPError:   # 403 = our page answered: the address works
+                break
+            except Exception:
+                time.sleep(3)
+        time.sleep(5)   # a little extra so the phone's DNS also has it
+        self.url, self._pending = url, None
 
     # ---------- start + keep the stream fed ----------
     def start(self, cfg, kite, man=None, tg=None):
