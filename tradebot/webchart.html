@@ -12,7 +12,7 @@ html,body{margin:0;background:var(--bg);color:var(--fg);font-family:-apple-syste
 #tf{display:flex;gap:6px;padding:4px 12px}
 #tf button{flex:1;border:0;background:var(--btn);color:var(--fg);padding:8px 0;border-radius:6px;font-size:14px}
 #tf button.on{background:#2962ff;color:#fff}
-#tr{padding:2px 12px;font-size:13px;min-height:18px}
+#tr{padding:0 12px;font-size:13px}
 .g{color:var(--up)}.r{color:var(--dn)}
 #grid{position:absolute;left:0;right:0;bottom:0;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:2px;background:var(--line)}
 #grid.one{grid-template-columns:1fr;grid-template-rows:1fr}
@@ -22,7 +22,7 @@ html,body{margin:0;background:var(--bg);color:var(--fg);font-family:-apple-syste
 .lab{position:absolute;top:3px;left:6px;z-index:4;font-size:12px;font-weight:700;background:var(--btn);padding:1px 6px;border-radius:4px}
 #tf button{font-size:13px}
 #lg{position:absolute;left:12px;z-index:3;font-size:11px;color:var(--mut);pointer-events:none}
-#err{color:var(--dn);padding:4px 12px;font-size:13px}
+#err{color:var(--dn);padding:0 12px;font-size:13px}#err:empty{display:none}
 
 #tr{display:flex;flex-direction:column;gap:3px}
 .trow{display:flex;align-items:center;gap:8px;font-size:13px}.trow .sell{margin-left:auto;border:0;background:#ef5350;color:#fff;border-radius:6px;padding:5px 10px;font-size:13px;font-weight:600}
@@ -52,7 +52,7 @@ try{Telegram.WebApp.ready();Telegram.WebApp.expand();Telegram.WebApp.setHeaderCo
 const K=new URLSearchParams(location.search).get('k');
 const css=getComputedStyle(document.documentElement),V=n=>css.getPropertyValue(n).trim();
 const grid=document.getElementById('grid');
-function place(){const top=document.getElementById('err').getBoundingClientRect().bottom+16;grid.style.top=top+'px';document.getElementById('lg').style.top=(top-14)+'px'}
+function place(){const top=Math.max(...['tf','tr','err'].map(i=>document.getElementById(i).getBoundingClientRect().bottom))+16;grid.style.top=top+'px';document.getElementById('lg').style.top=(top-14)+'px'}
 let base=[],cpr=null,view=0,vol={},vStart=null,vMin=null;
 const OFF=9*3600+15*60,CLOSE=15*3600+30*60;
 function bucket(t,m){const d=t-t%86400,s=t-d-OFF;return d+OFF+Math.floor(s/(m*60))*m*60}
@@ -85,14 +85,15 @@ function make(cell){const m=+cell.dataset.m;
   const ch=LightweightCharts.createChart(d,{autoSize:true,layout:{background:{color:V('--bg')},textColor:V('--fg'),fontSize:10},
    grid:{vertLines:{color:V('--line')},horzLines:{color:V('--line')}},crosshair:{mode:0},
    timeScale:{visible:i==PANES.length-1,timeVisible:true,secondsVisible:false,rightOffset:3},
-   rightPriceScale:{borderColor:V('--line'),minimumWidth:62,scaleMargins:i?{top:0.12,bottom:0.05}:{top:0.05,bottom:0.05}},
+   rightPriceScale:{borderVisible:false,ticksVisible:false,minimumWidth:44,scaleMargins:i?{top:0.15,bottom:0.05}:{top:0.05,bottom:0.05}},
    handleScroll:true,handleScale:true});
   charts.push(ch)});
  let sync=false;charts.forEach(c=>c.timeScale().subscribeVisibleLogicalRangeChange(r=>{if(sync||!r)return;sync=true;charts.forEach(o=>o!==c&&o.timeScale().setVisibleLogicalRange(r));sync=false}));
  const [ch,cm,ca,cr,cst]=charts;
- const cs=ch.addCandlestickSeries({upColor:V('--up'),downColor:V('--dn'),borderVisible:false,wickUpColor:V('--up'),wickDownColor:V('--dn')});
+ const cs=ch.addCandlestickSeries({priceFormat:{type:'price',precision:0,minMove:1},upColor:V('--up'),downColor:V('--dn'),borderVisible:false,wickUpColor:V('--up'),wickDownColor:V('--dn')});
  const L=(c,w,s)=>ch.addLineSeries({color:c,lineWidth:w,lineStyle:s||0,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});
- const S=(c,t,o)=>t=='h'?c.addHistogramSeries(Object.assign({priceLineVisible:false,lastValueVisible:false},o)):c.addLineSeries(Object.assign({lineWidth:1,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false},o));
+ const NO={priceFormat:{type:'custom',formatter:()=>'',minMove:0.01}};
+ const S=(c,t,o)=>(o=Object.assign({},NO,o||{}),t=='h')?c.addHistogramSeries(Object.assign({priceLineVisible:false,lastValueVisible:false},o)):c.addLineSeries(Object.assign({lineWidth:1,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false},o));
  const o={m,ch,cs,e9:L('#f7a600',1),e21:L('#2962ff',1),bu:L('#8e24aa',1),bm:L('#8e24aa',1,2),bl:L('#8e24aa',1),lines:[],tl:{},n:0,
   hist:S(cm,'h'),mac:S(cm,'l',{color:'#90a4ae'}),sig:S(cm,'l',{color:'#e53935'}),
   adx:S(ca,'l',{color:'#90a4ae',lineWidth:2}),pdi:S(ca,'l',{color:'#26a69a'}),mdi:S(ca,'l',{color:'#ef5350'}),
