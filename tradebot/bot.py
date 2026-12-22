@@ -139,7 +139,7 @@ class Telegram:
                              ["\u2699\ufe0f Settings", "\U0001f9ea Backtest", "\U0001f504 Update"]],
                 "resize_keyboard": True, "is_persistent": True}
     COMMANDS = [  # Telegram's blue Menu button (max 100); order = most used first
-        ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("ce", "FAST paper buy ATM CE (reply in ~1 sec)"), ("pe", "FAST paper buy ATM PE"), ("sell", "FAST paper sell all open"), ("chart", "NIFTY 1m 5m 15m 30m chart (or /chart RELIANCE 5m 1d)"), ("live", "LIVE NIFTY chart every 5 sec + paper Buy/Sell under it"), ("view", "View-only live chart group: /view on | off"), ("dip", "Dip-reversal CE signal: paper log and record"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
+        ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("buyce", "FAST paper buy ATM CE, live P&L every sec"), ("buype", "FAST paper buy ATM PE, live P&L every sec"), ("sell", "FAST paper sell all open"), ("chart", "NIFTY 1m 5m 15m 30m chart (or /chart RELIANCE 5m 1d)"), ("live", "LIVE NIFTY chart every 5 sec + paper Buy/Sell under it"), ("view", "View-only live chart group: /view on | off"), ("dip", "Dip-reversal CE signal: paper log and record"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
         ("plan", "Buy / wait / don't buy: /plan RBLBANK (add a date or 'full')"), ("swing", "Stock swing scan now"),
         ("swingpaper", "Swing paper books (trail, run, big move)"), ("bigmove", "Big-move candidates (3-4 month holds)"),
         ("sectors", "Sector status: today / 1W / 1M / 3M"), ("movers", "Intraday movers now + levels"),
@@ -1649,15 +1649,15 @@ def main():
     fast = ("tb:lv:go:", "tb:ps:", "tb:lv:sell:", "tb:man:buy:", "tb:man:sym:", "tb:man:sell:")
 
     def fast_text(m):
-        """Typed /ce, /pe, /sell: paper buy ATM / sell everything, answered from the fast lane."""
+        """Typed /buyce, /buype, /sell: paper buy ATM / sell everything, answered from the fast lane."""
         t = (m.get("text") or "").strip().lower().split("@")[0]
         chat = (m.get("chat") or {}).get("id")
-        if t not in ("/ce", "/pe", "/sell") or chat not in tg.chats:
+        if t not in ("/buyce", "/buype", "/sell") or chat not in tg.chats:   # /ce and /pe stay the best-option info
             return False
         if t == "/sell":
             tg.send("\u2705 " + MAN.sell(kite, None, now()), chat)
         else:
-            LIVE.quick_buy(cfg, kite, tg, chat, t[1:].upper(), now())
+            LIVE.quick_buy(cfg, kite, tg, chat, t[-2:].upper(), now())
         return True
 
     def listen():

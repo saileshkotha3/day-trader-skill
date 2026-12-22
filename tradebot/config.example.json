@@ -176,7 +176,7 @@
   "rangebar_boxes": true,
   "rangebar_kite_cpr": true,
   "live_view_range_every": 30,
-  "buy_live_chart": true,
+  "buy_live_chart": false,
   "pl_every": 1,
   "greeks_hold": true,
   "chart_tf": "1m,5m,15m,30m",

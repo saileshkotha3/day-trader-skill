@@ -111,7 +111,7 @@ class Live:
         if ok:
             pid = note.split("#", 1)[1].split(":", 1)[0]
             btn = [[{"text": f"\U0001f4b0 Sell #{pid} now", "callback_data": f"tb:ps:{pid}"}]]
-        chart_on = ok and (cfg or {}).get("buy_live_chart", True)
+        chart_on = ok and (cfg or {}).get("buy_live_chart", False)   # default: NO chart, only the 1-sec P&L message
         self.track(cfg, kite, tg, chat, ("\u2705 " if ok else "") + note +
                    ("\n\U0001f4c8 Live chart with P&L coming below..." if chart_on else ""), btn)
         if not chart_on:

@@ -428,7 +428,8 @@ The bot now listens to Telegram on its own thread. Paper Buy and Sell taps are d
 instead of waiting for the charts and other checks in the main loop, which could take 5-15 seconds.
 
 - Buttons handled fast: Buy under a good alert, 💰 Sell #N now, Buy/Sell under the live chart, Trade panel buttons.
-- Typed fast commands: `/ce` (paper buy ATM CE), `/pe` (paper buy ATM PE), `/sell` (paper sell everything open).
+- Typed fast commands: `/buyce` (paper buy ATM CE), `/buype` (paper buy ATM PE), `/sell` (paper sell everything open).
+  (`/ce` and `/pe` stay the best-option info, as before.)
   Each reply comes as text with its own 💰 Sell button.
 - The NIFTY option list is downloaded when the bot starts (not on your first tap), and the Kite login check is
   remembered for 60 seconds.
@@ -436,7 +437,11 @@ instead of waiting for the charts and other checks in the main loop, which could
 
 ### Live P&L on the buy message
 
-After a fast paper buy (`/ce`, `/pe`, Buy under a good alert, Buy under the live chart) the buy reply itself is edited
+After a fast paper buy (`/buyce`, `/buype`, Buy under a good alert, Buy under the live chart) the buy reply itself is edited
 every `pl_every` seconds (default 1 = every second) with the live P&L: net Rs after charges, points, gross, charges and the current bid.
 When you sell (button, `/sell`, target/stop or 15:20 square-off) the same message shows the final result.
 If the price did not move, that second is skipped (Telegram allows about 1 edit a second). Slower: `/set pl_every 2`.
+
+No chart after a Buy (default): the buy message with the 1-sec P&L is all you get until the trade is closed.
+Good alerts are held while a paper trade is open (greeks_hold) and start again after you sell.
+Want the live chart after Buy again: `/set buy_live_chart true`.

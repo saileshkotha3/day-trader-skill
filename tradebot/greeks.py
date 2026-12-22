@@ -326,7 +326,15 @@ def direction_lines(kite, now):
     'Last 15 min' / 'Last 5 min' = the last 15 / 5 one-minute candles. All from NIFTY 1-min candles."""
     try:
         from kite_io import NIFTY_TOKEN
-        c = kite.candles(NIFTY_TOKEN, now - dt.timedelta(minutes=40), now)
+        import time as _t
+        for i in range(3):   # Kite refuses >3 candle calls a second (charts fetch at the same time): retry, don't drop the lines
+            try:
+                c = kite.candles(NIFTY_TOKEN, now - dt.timedelta(minutes=40), now)
+                break
+            except Exception:
+                if i == 2:
+                    raise
+                _t.sleep(0.8)
         c = c[c.index.date == now.date()] if len(c) else c
         if len(c) < 2:
             return ""
