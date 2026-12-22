@@ -1174,24 +1174,28 @@ def send_web(cfg, kite, tg, chat):
     link = webchart.WEB.link()
     if link:
         if webchart.WEB.fail:
-            tg.send("Note - the link could not be confirmed (" + webchart.WEB.fail + "). Try it; if it does not open, "
-                    "send /weblog to Claude.", chat)
-        tg.send("\U0001f4ca LIVE NIFTY chart - moves with every tick (1m 5m 15m 30m, EMA, Bollinger, CPR, your paper trades).\n"
-                "Works anywhere (mobile data too). The link is private: don't share it. It changes when the bot restarts.\n"
+            tg.send("Note: " + webchart.WEB.fail + "\nIf the link does not open, send /weblog to Claude.", chat)
+        ts = ".ts.net" in link or link.startswith("http://100.")
+        tg.send("\U0001f4ca LIVE NIFTY chart - moves with every tick (1m 5m 15m 30m, EMA, Bollinger, CPR, your paper trades).\n" +
+                ("Via Tailscale: keep the Tailscale app ON on your phone (works on Wi-Fi and mobile data). "
+                 "This link stays the same every day - you can bookmark it. Don't share it.\n" if ts else
+                 "Works anywhere (mobile data too). The link is private: don't share it. It changes when the bot restarts.\n") +
                 "Open it now. If it ever says 'not resolved', don't keep refreshing: wait 5 min, then try (or send /weblog).",
                 chat, inline=webchart.buttons(link))
         return
     if not cfg.get("web_tunnel", True):
         tg.send(f"Web chart on this PC only: {webchart.WEB.local}\n(away-from-home link is off: /set web_tunnel true)", chat)
         return
-    tg.send("Starting the secure link for the live chart - it comes in about 1-2 min (don't open older links)...", chat)
-
-    webchart.WEB.fail = ""
+    tg.send("Starting the secure link for the live chart - it comes in about 1-2 min...", chat)
 
     def wait():
-        for _ in range(200):
+        for i in range(200):
             if webchart.WEB.link():
                 return send_web(cfg, kite, tg, chat)
+            if webchart.WEB.fail and i >= 5:   # e.g. Tailscale not signed in on the PC
+                tg.send("\u26a0\ufe0f Web chart link: " + webchart.WEB.fail +
+                        f"\nOn this PC it works here: {webchart.WEB.local}", chat)
+                return
             time.sleep(1)
         tg.send("Could not open the away-from-home link (" + (webchart.WEB.err or "no answer from Cloudflare") +
                 f").\nOn this PC it works here: {webchart.WEB.local}", chat)

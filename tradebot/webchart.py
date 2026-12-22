@@ -13,7 +13,8 @@ How it works
 
 Good alerts pop up on the page at the alert times (instead of Telegram while the page is open, setting
 web_alerts_only), with paper Buy CE / Buy PE; open paper trades show live P&L and a Sell button (paper only).
-Settings: web_chart (true), web_port (8050), web_tunnel (true), web_alerts_only (true).
+Settings: web_chart (true), web_port (8050), web_mode (auto = Tailscale if installed, else Cloudflare | tailscale |
+cloudflare), web_tunnel (true), web_alerts_only (true).
 """
 import calendar
 import datetime as dt
@@ -146,7 +147,7 @@ FEED = Feed()
 
 class Web:
     def __init__(self):
-        self.key = secrets.token_urlsafe(16)
+        self.key = self._load_key()
         self.url = None         # public https address (tunnel)
         self.started = False
         self.seed = None        # dict(candles, cpr, day)
@@ -349,6 +350,7 @@ class Web:
                     self.end_headers()
 
         port = int(cfg.get("web_port", 8050) or 8050)
+        self._H = H
         srv = ThreadingHTTPServer(("127.0.0.1", port), H)
         srv.daemon_threads = True
         threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -419,6 +421,84 @@ class Web:
         self.url, self._pending = url, None
         self.fail = "" if ok else "cloudflared did not report a ready connection (" + self.diag + ")"
 
+    # ---------- Tailscale (private network between your PC and phone: fixed address, very reliable) ----------
+    def _load_key(self):
+        """Secret key kept in data/web_key.txt so the Tailscale link stays the SAME every day."""
+        path = os.path.join(DATA, "web_key.txt")
+        try:
+            with open(path) as f:
+                k = f.read().strip()
+            if len(k) >= 16:
+                return k
+        except OSError:
+            pass
+        k = secrets.token_urlsafe(16)
+        try:
+            os.makedirs(DATA, exist_ok=True)
+            with open(path, "w") as f:
+                f.write(k)
+        except OSError:
+            pass
+        return k
+
+    def _ts_exe(self):
+        import shutil
+        for c in (shutil.which("tailscale"), r"C:\Program Files\Tailscale\tailscale.exe",
+                  r"C:\Program Files (x86)\Tailscale\tailscale.exe", "/usr/bin/tailscale"):
+            if c and os.path.exists(c):
+                return c
+        return None
+
+    def _ts(self, *args, timeout=25):
+        flags = 0x08000000 if platform.system() == "Windows" else 0
+        r = subprocess.run([self._ts_exe(), *args], capture_output=True, text=True, timeout=timeout, creationflags=flags)
+        return r.returncode, (r.stdout or "") + (r.stderr or "")
+
+    def _tailscale(self, port, mode):
+        """1) https://<pc>.<tailnet>.ts.net via 'tailscale serve' (works inside Telegram too);
+           2) if HTTPS is not enabled on your tailnet: http://100.x.y.z:<port> (browser only) and the enable link."""
+        try:
+            code, out = self._ts("status", "--json", timeout=15)
+            st = json.loads(out[out.index("{"):]) if "{" in out else {}
+            if st.get("BackendState") != "Running":
+                self.fail = ("Tailscale is installed but not signed in / not connected on this PC "
+                             f"(state: {st.get('BackendState', 'unknown')}). Open Tailscale and sign in.")
+                if mode == "auto" and self.cfg.get("web_tunnel", True):
+                    self.fail += " Using the Cloudflare link meanwhile."
+                    return self._tunnel(port)
+                return
+            me = st.get("Self") or {}
+            dns = (me.get("DNSName") or "").rstrip(".")
+            ips = [i for i in (me.get("TailscaleIPs") or []) if "." in i]
+            self.diag = f"tailscale: {dns or '-'} {ips[0] if ips else '-'}"
+            serve_out = ""
+            if dns:
+                try:
+                    code, serve_out = self._ts("serve", "--bg", "--yes", str(port), timeout=25)
+                    if code != 0 and "unknown flag" in serve_out:
+                        code, serve_out = self._ts("serve", "--bg", str(port), timeout=25)
+                except subprocess.TimeoutExpired:
+                    code, serve_out = 1, "timed out (HTTPS / Serve may need to be enabled on your tailnet)"
+                if code == 0:
+                    self.url, self.fail = f"https://{dns}", ""
+                    return
+            # fallback: listen on the Tailscale address itself (Windows may ask to allow Python - choose Allow)
+            if ips:
+                srv = ThreadingHTTPServer((ips[0], port), self._H)
+                srv.daemon_threads = True
+                threading.Thread(target=srv.serve_forever, daemon=True).start()
+                self.url = f"http://{ips[0]}:{port}"
+                m = re.search(r"https://login\.tailscale\.com/\S+", serve_out)
+                self.fail = ("Tailscale link works in the BROWSER (Open in browser). For the in-Telegram button, turn on "
+                             "HTTPS for your tailnet" + (f": {m.group(0)}" if m else " (admin console > DNS > HTTPS Certificates)") +
+                             " and restart the bot.")
+            else:
+                self.fail = "Tailscale gave this PC no address yet."
+        except Exception as e:
+            self.fail = f"Tailscale setup failed: {type(e).__name__}: {e}"
+            if mode == "auto" and self.cfg.get("web_tunnel", True):
+                self._tunnel(port)
+
     # ---------- start + keep the stream fed ----------
     def start(self, cfg, kite, man=None, tg=None):
         self.cfg = cfg
@@ -429,7 +509,12 @@ class Web:
         self.started = True
         port = self._server(cfg, kite)
         self.local = f"http://127.0.0.1:{port}/?k={self.key}"
-        if cfg.get("web_tunnel", True):
+        mode = str(cfg.get("web_mode", "auto")).lower()
+        if mode in ("auto", "tailscale") and self._ts_exe():
+            threading.Thread(target=self._tailscale, args=(port, mode), daemon=True).start()
+        elif mode == "tailscale":
+            self.fail = "Tailscale is not installed on this PC (tailscale.com/download), so no away-from-home link."
+        elif cfg.get("web_tunnel", True):
             threading.Thread(target=self._tunnel, args=(port,), daemon=True).start()
 
         def keep():
@@ -459,5 +544,7 @@ WEB = Web()
 
 def buttons(link):
     """Telegram inline buttons: open inside Telegram (Mini App) + open in the browser."""
-    return [[{"text": "\U0001f4ca Open live chart in Telegram", "web_app": {"url": link}}],
-            [{"text": "\U0001f310 Open in browser", "url": link}]]
+    rows = [[{"text": "\U0001f310 Open in browser", "url": link}]]
+    if link.startswith("https://"):   # Telegram opens only https pages inside the app
+        rows.insert(0, [{"text": "\U0001f4ca Open live chart in Telegram", "web_app": {"url": link}}])
+    return rows

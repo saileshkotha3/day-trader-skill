@@ -491,3 +491,14 @@ Stochastics panels. No volume.
 - Paper only, as always: the page never sends anything to Zerodha.
 - Bottom bar (always there): 🟢 Buy CE | 🔴 Buy PE (good strike worked out at the tap) | 💰 Sell (shows the live net P&L;
   sells all open paper trades; grey when nothing is open). A second tap within 1.5 sec is ignored (no double buy).
+
+### Away from home with Tailscale (recommended: fixed link, very reliable, free)
+1. PC: install Tailscale for Windows (tailscale.com/download), sign in (e.g. with Google).
+2. Phone: install the Tailscale app, sign in with the SAME account, switch it ON. Set Android Private DNS back to
+   Automatic (a custom Private DNS stops Tailscale names from working).
+3. Restart the bot (🔄 Update), tap 📊 Web chart. The bot finds Tailscale by itself (setting web_mode = auto):
+   - with HTTPS on your tailnet: https://<pc-name>.<tailnet>.ts.net (opens inside Telegram too)
+   - otherwise http://100.x.y.z:8050 (Open in browser); the bot sends the one link that turns HTTPS on.
+   Windows may ask to allow Python on the network: choose Allow.
+4. The link (and its secret key, data/web_key.txt) stays the same every day: bookmark it.
+Without Tailscale signed in, the bot falls back to the Cloudflare quick link. `/set web_mode cloudflare` forces that.
