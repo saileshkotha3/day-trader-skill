@@ -51,7 +51,7 @@ class Live:
                 f"Now {px:.2f} (bid) vs bought {p['entry']:.2f} | updated {dt.datetime.now():%H:%M:%S}")
 
     def track(self, cfg, kite, tg, chat, note, btn):
-        """Send the buy reply and keep editing it with the live P&L every pl_every sec (default 2) until sold."""
+        """Send the buy reply and keep editing it with the live P&L every pl_every sec (default 1) until sold."""
         mid = tg.send_get_id(note, chat, inline=btn)
         if not (mid and btn and note.startswith("\u2705 PAPER BUY")):
             return
@@ -63,15 +63,22 @@ class Live:
 
         def run():
             try:
+                nxt = time.time()
                 while self.pl:
-                    time.sleep(max(1, float((cfg or {}).get("pl_every", 2))))
+                    nxt += max(1.0, float((cfg or {}).get("pl_every", 1)))   # steady beat: 1 sec = every second
+                    time.sleep(max(0.05, nxt - time.time()))
+                    nxt = max(nxt, time.time() - 1)
                     try:
                         B = self.man._refresh_prices(kite)
-                    except Exception:
+                    except Exception:   # Kite allows about 1 price call a second: skip this beat, try the next
                         continue
                     opn = {p["id"]: p for p in B["open"]}
                     for pid, m in list(self.pl.items()):
                         if pid in opn:
+                            px = opn[pid].get("bid") or opn[pid].get("last")
+                            if px == m.get("px") and time.time() - m.get("t", 0) < 5:
+                                continue   # price did not move: no edit (Telegram limits edits to about 1 a second)
+                            m["px"], m["t"] = px, time.time()
                             tg.edit(m["chat"], m["msg"], self._pl_text(m["head"], opn[pid]), inline=m["btn"])
                         else:   # sold: final result on the same message, no button
                             c = next((x for x in reversed(manual.load()["closed"]) if x["id"] == pid), None)
