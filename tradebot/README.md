@@ -445,3 +445,6 @@ If the price did not move, that second is skipped (Telegram allows about 1 edit 
 No chart after a Buy (default): the buy message with the 1-sec P&L is all you get until the trade is closed.
 Good alerts are held while a paper trade is open (greeks_hold) and start again after you sell.
 Want the live chart after Buy again: `/set buy_live_chart true`.
+
+Buttons instead of typing: the keyboard at the bottom of the chat now has a top row
+🟢 Buy CE | 🔴 Buy PE | 💰 Sell all (same as /buyce, /buype, /sell; ATM strike, nearest weekly expiry, man_lots lots).

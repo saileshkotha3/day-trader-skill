@@ -134,7 +134,8 @@ class Telegram:
         self.chats = [int(c) for c in chat_ids if int(c)]
         self.offset = 0
 
-    KEYBOARD = {"keyboard": [["\U0001f4c8 Chart", "\U0001f7e2 Live", "\U0001f4fa View", "\U0001f6d2 Trade"],   # Start/Stop/Status/Signal/Hours/Help: type them or use Menu
+    KEYBOARD = {"keyboard": [["\U0001f7e2 Buy CE", "\U0001f534 Buy PE", "\U0001f4b0 Sell all"],   # fast paper trade (1-sec P&L)
+                             ["\U0001f4c8 Chart", "\U0001f7e2 Live", "\U0001f4fa View", "\U0001f6d2 Trade"],   # Start/Stop/Status/Signal/Hours/Help: type them or use Menu
                              ["\U0001f4c5 Today", "\U0001f4d0 Levels", "\U0001f511 Login"],
                              ["\u2699\ufe0f Settings", "\U0001f9ea Backtest", "\U0001f504 Update"]],
                 "resize_keyboard": True, "is_persistent": True}
@@ -1651,6 +1652,7 @@ def main():
     def fast_text(m):
         """Typed /buyce, /buype, /sell: paper buy ATM / sell everything, answered from the fast lane."""
         t = (m.get("text") or "").strip().lower().split("@")[0]
+        t = {"\U0001f7e2 buy ce": "/buyce", "\U0001f534 buy pe": "/buype", "\U0001f4b0 sell all": "/sell"}.get(t, t)   # keyboard buttons
         chat = (m.get("chat") or {}).get("id")
         if t not in ("/buyce", "/buype", "/sell") or chat not in tg.chats:   # /ce and /pe stay the best-option info
             return False
