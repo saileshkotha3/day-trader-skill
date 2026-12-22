@@ -421,3 +421,15 @@ Paper trading only - no orders are ever placed.
 ### Fast paper Buy
 - Tapping **Buy CE / Buy PE** under a good message now confirms the paper order at once (text with a **💰 Sell #N now**
   button). The live chart with P&L is drawn after, in the background. `/set buy_live_chart false` = confirmation only, no chart.
+
+## Fast paper Buy / Sell (fast button lane)
+
+The bot now listens to Telegram on its own thread. Paper Buy and Sell taps are done at once (about 1 second)
+instead of waiting for the charts and other checks in the main loop, which could take 5-15 seconds.
+
+- Buttons handled fast: Buy under a good alert, 💰 Sell #N now, Buy/Sell under the live chart, Trade panel buttons.
+- Typed fast commands: `/ce` (paper buy ATM CE), `/pe` (paper buy ATM PE), `/sell` (paper sell everything open).
+  Each reply comes as text with its own 💰 Sell button.
+- The NIFTY option list is downloaded when the bot starts (not on your first tap), and the Kite login check is
+  remembered for 60 seconds.
+- Paper only, as always: nothing is sent to Zerodha.

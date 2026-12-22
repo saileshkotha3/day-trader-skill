@@ -52,10 +52,17 @@ class Kite:
         return None
 
     def logged_in(self):
+        """Kite login check. A good answer is remembered for 60 sec, so a paper Buy/Sell tap does not wait for
+        an extra network call each time (it was asked 2-3 times per tap)."""
+        import time as _t
+        if _t.time() - getattr(self, "_ok_t", 0) < 60:
+            return True
         try:
             self.kc.profile()
+            self._ok_t = _t.time()
             return True
         except Exception:
+            self._ok_t = 0
             return False
 
     # ---- data ----

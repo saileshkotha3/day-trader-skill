@@ -139,7 +139,7 @@ class Telegram:
                              ["\u2699\ufe0f Settings", "\U0001f9ea Backtest", "\U0001f504 Update"]],
                 "resize_keyboard": True, "is_persistent": True}
     COMMANDS = [  # Telegram's blue Menu button (max 100); order = most used first
-        ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("chart", "NIFTY 1m 5m 15m 30m chart (or /chart RELIANCE 5m 1d)"), ("live", "LIVE NIFTY chart every 5 sec + paper Buy/Sell under it"), ("view", "View-only live chart group: /view on | off"), ("dip", "Dip-reversal CE signal: paper log and record"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
+        ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("ce", "FAST paper buy ATM CE (reply in ~1 sec)"), ("pe", "FAST paper buy ATM PE"), ("sell", "FAST paper sell all open"), ("chart", "NIFTY 1m 5m 15m 30m chart (or /chart RELIANCE 5m 1d)"), ("live", "LIVE NIFTY chart every 5 sec + paper Buy/Sell under it"), ("view", "View-only live chart group: /view on | off"), ("dip", "Dip-reversal CE signal: paper log and record"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
         ("plan", "Buy / wait / don't buy: /plan RBLBANK (add a date or 'full')"), ("swing", "Stock swing scan now"),
         ("swingpaper", "Swing paper books (trail, run, big move)"), ("bigmove", "Big-move candidates (3-4 month holds)"),
         ("sectors", "Sector status: today / 1W / 1M / 3M"), ("movers", "Intraday movers now + levels"),
@@ -1642,9 +1642,59 @@ def main():
             + ". Paper trading only. Use the buttons below or send /help.", keyboard=True)
     last_err = 0
     swing_state, swing_early_state, deals_state, lt_state, tips_state, intra_state = {}, {}, {}, {}, {}, {}
+    # FAST BUTTON LANE: a separate thread listens to Telegram all the time. Paper Buy / Sell taps are done
+    # right there (about 1 sec); everything else is queued for the main loop below, as before.
+    import queue
+    inbox = queue.Queue()
+    fast = ("tb:lv:go:", "tb:ps:", "tb:lv:sell:", "tb:man:buy:", "tb:man:sym:", "tb:man:sell:")
+
+    def fast_text(m):
+        """Typed /ce, /pe, /sell: paper buy ATM / sell everything, answered from the fast lane."""
+        t = (m.get("text") or "").strip().lower().split("@")[0]
+        chat = (m.get("chat") or {}).get("id")
+        if t not in ("/ce", "/pe", "/sell") or chat not in tg.chats:
+            return False
+        if t == "/sell":
+            tg.send("\u2705 " + MAN.sell(kite, None, now()), chat)
+        else:
+            LIVE.quick_buy(cfg, kite, tg, chat, t[1:].upper(), now())
+        return True
+
+    def listen():
+        try:
+            if kite.logged_in():
+                kite.instruments()   # download the NFO list once now, not on your first Buy tap (took several sec)
+        except Exception:
+            pass
+        while True:
+            try:
+                for m in tg.updates(timeout=20):
+                    if not m.get("_cb") and fast_text(m):
+                        continue
+                    if str((m.get("_cb") or {}).get("data", "")).startswith(fast):
+                        try:
+                            handle(m, cfg, kite, tg, live)
+                        except Exception as e:
+                            traceback.print_exc()
+                            tg.send(f"Paper button failed: {e}", (m.get("chat") or {}).get("id"))
+                    else:
+                        inbox.put(m)
+            except Exception:
+                traceback.print_exc()
+                time.sleep(2)
+    threading.Thread(target=listen, daemon=True).start()
+
+    def queued():
+        out = []
+        while True:
+            try:
+                out.append(inbox.get_nowait())
+            except queue.Empty:
+                return out
+
     while True:
         try:
-            for m in tg.updates(timeout=1):
+            for m in queued():
                 lines = [x.strip() for x in (m.get("text") or "").splitlines() if x.strip()]
                 if len(lines) > 1 and all(x.startswith("/") for x in lines):
                     for x in lines:  # several commands in one message: run each in order

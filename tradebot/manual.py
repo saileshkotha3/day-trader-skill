@@ -28,6 +28,26 @@ def g(cfg, k):
     return DEFAULTS[k] if v is None else v
 
 
+import threading
+LOCK = threading.RLock()   # the book is now changed from two threads (fast button lane + main loop)
+
+
+def update_prices(px):
+    """px = {symbol: (ltp, bid)}: write the latest prices into the OPEN positions (re-read under the lock, so a
+    buy / sell made meanwhile by the button lane is never overwritten)."""
+    with LOCK:
+        B = load()
+        hit = False
+        for p in B["open"]:
+            v = px.get(p["symbol"])
+            if v and v[0]:
+                p["last"], p["bid"] = v
+                hit = True
+        if hit:
+            save(B)
+        return B
+
+
 def load():
     try:
         with open(BOOK) as fh:
@@ -94,25 +114,38 @@ class Engine:
         ltp, bid, ask = _quote(kite, o["symbol"])
         if ask <= 0:
             return f"No live price for {o['symbol']} right now."
-        B = load()
-        qty = int(g(cfg, "man_lots")) * lot
-        p = dict(id=B.get("next_id", 1), symbol=o["symbol"], side=side, strike=strike, qty=qty, lots=int(g(cfg, "man_lots")),
-                 entry=ask, time=now.strftime("%Y-%m-%d %H:%M:%S"), spot=spot, last=ltp)
-        B["next_id"] = p["id"] + 1
-        B["open"].append(p)
-        save(B)
+        with LOCK:
+            B = load()
+            qty = int(g(cfg, "man_lots")) * lot
+            p = dict(id=B.get("next_id", 1), symbol=o["symbol"], side=side, strike=strike, qty=qty, lots=int(g(cfg, "man_lots")),
+                     entry=ask, time=now.strftime("%Y-%m-%d %H:%M:%S"), spot=spot, last=ltp)
+            B["next_id"] = p["id"] + 1
+            B["open"].append(p)
+            save(B)
         return (f"PAPER BUY #{p['id']}: {o['symbol']} {p['lots']} lot(s) = {qty} qty @ {ask:.2f} "
                 f"(amount Rs {ask * qty:,.0f}) | Nifty {spot:.1f}")
 
     def sell(self, kite, pid, now, why="your Sell"):
+        quotes = {}
+        for p in [x for x in load()["open"] if pid in (None, x["id"])]:   # prices first (network), outside the lock
+            try:
+                quotes[p["id"]] = _quote(kite, p["symbol"])
+            except Exception as e:
+                quotes[p["id"]] = e
+        with LOCK:
+            return self._sell_locked(pid, now, why, quotes)
+
+    def _sell_locked(self, pid, now, why, quotes):
         B = load()
         out = []
         for p in [x for x in B["open"] if pid in (None, x["id"])]:
-            try:
-                ltp, bid, ask = _quote(kite, p["symbol"])
-            except Exception as e:
-                out.append(f"#{p['id']} {p['symbol']}: no price ({type(e).__name__}) - still open")
+            q = quotes.get(p["id"])
+            if q is None:
+                continue   # bought after the prices were fetched - not part of this sell
+            if isinstance(q, Exception):
+                out.append(f"#{p['id']} {p['symbol']}: no price ({type(q).__name__}) - still open")
                 continue
+            ltp, bid, ask = q
             px = bid or ltp
             gross, ch, net = _pnl(p, px)
             B["open"].remove(p)
@@ -179,9 +212,10 @@ class Engine:
             mid = msg_id
         else:
             mid = tg.send_get_id(text, chat, inline=self.buttons())
-        B = load()
-        B["panel"] = dict(chat=chat, msg=mid) if mid else None
-        save(B)
+        with LOCK:
+            B = load()
+            B["panel"] = dict(chat=chat, msg=mid) if mid else None
+            save(B)
 
     def _refresh_prices(self, kite):
         B = load()
@@ -191,15 +225,14 @@ class Engine:
             q = kite.kc.quote(["NFO:" + p["symbol"] for p in B["open"]])
         except Exception:
             return B
+        px = {}
         for p in B["open"]:
             x = q.get("NFO:" + p["symbol"]) or {}
             ltp = float(x.get("last_price") or 0)
             if ltp:
                 d = x.get("depth") or {}
-                p["last"] = ltp
-                p["bid"] = float(((d.get("buy") or [{}])[0]).get("price") or 0) or ltp
-        save(B)
-        return B
+                px[p["symbol"]] = (ltp, float(((d.get("buy") or [{}])[0]).get("price") or 0) or ltp)
+        return update_prices(px)
 
     # ---------- every loop ----------
     def tick(self, cfg, kite, tg, now):

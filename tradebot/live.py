@@ -46,10 +46,11 @@ class Live:
             tg.send("Kite is not logged in - send /login first.", chat)
             return
         note = self.man.buy(cfg, kite, sym[-2:], now, symbol=sym)
-        B = manual.load()
-        if B.get("panel"):   # no separate Trade panel message any more - the live chart shows the trade
-            B["panel"] = None
-            manual.save(B)
+        with manual.LOCK:
+            B = manual.load()
+            if B.get("panel"):   # no separate Trade panel message any more - the live chart shows the trade
+                B["panel"] = None
+                manual.save(B)
         # FAST: confirm the paper order at once (text + its own Sell button) - the live chart picture is drawn after,
         # in the background (it fetches 4 timeframes, which took long). /set buy_live_chart false = no chart at all.
         ok = note.startswith("PAPER BUY")
@@ -72,6 +73,19 @@ class Live:
             finally:
                 self.busy = False
         threading.Thread(target=bg, daemon=True).start()
+
+    def quick_buy(self, cfg, kite, tg, chat, side, now):
+        """Typed /ce or /pe: paper-buy the ATM contract at once, text reply with its own Sell button. No chart."""
+        if not kite.logged_in():
+            tg.send("Kite is not logged in - send /login first.", chat)
+            return
+        note = self.man.buy(cfg, kite, side, now)
+        btn = None
+        if note.startswith("PAPER BUY"):
+            pid = note.split("#", 1)[1].split(":", 1)[0]
+            btn = [[{"text": f"\U0001f4b0 Sell #{pid} now", "callback_data": f"tb:ps:{pid}"}]]
+            note = "\u2705 " + note
+        tg.send(note, chat, inline=btn)
 
     def quick_sell(self, cfg, kite, tg, chat, pid, now):
         """Sell button under the instant buy confirmation: paper-sell that position at once (text reply)."""
@@ -142,10 +156,13 @@ class Live:
         if act[0] == "buy":
             b = s["best"].get(act[1])
             s["note"] = self.man.buy(cfg, kite, act[1], now, symbol=b["sym"] if b else None)
+            tg.send(("\u2705 " if s["note"].startswith("PAPER BUY") else "") + s["note"], chat)   # instant reply
             if not s["on"] and market_open(now):
                 self.again(cfg, tg)
         elif act[0] == "sell":
             s["note"] = self.man.sell(kite, None if act[1] == "all" else int(act[1]), now)
+            if manual.load()["open"]:
+                tg.send("\u2705 " + s["note"], chat)   # instant reply (chart updates on its next redraw)
             if not manual.load()["open"]:
                 s["on"] = False
                 sold, s["note"] = s["note"], ""
@@ -200,12 +217,8 @@ class Live:
             d = x.get("depth") or {}
             return ltp, float(((d.get("buy") or [{}])[0]).get("price") or 0) or ltp
 
-        for p in B["open"]:
-            ltp, bid = px(p["symbol"])
-            if ltp:
-                p["last"], p["bid"] = ltp, bid
         if B["open"]:
-            manual.save(B)
+            B = manual.update_prices({p["symbol"]: px(p["symbol"]) for p in B["open"]})
         top = (f"\U0001f7e2 LIVE {now:%H:%M:%S} - redraws every {_every(cfg)} sec" +
                (" (while your trade is open)" if B["open"] else f" (till {now + dt.timedelta(seconds=max(0, s['until'] - time.time())):%H:%M})")
                if s["on"] else f"Chart {now:%d %b %H:%M:%S}")
