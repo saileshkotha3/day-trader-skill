@@ -466,7 +466,7 @@ Tap **📊 Web chart** (or send `/web`). You get two buttons: **Open live chart 
 - 4 charts at once (1m, 5m, 15m, 30m in a 2x2 grid), all moving live; tap 1m / 5m / 15m / 30m for one big chart,
   4 charts to go back (or double-tap a chart). Light mode. Each has candles, EMA 9 / 21, Bollinger 20,2, today's CPR (TC / P / BC) and yesterday's high / low,
   a line at the NIFTY level where you bought each open paper trade, and the same panels as the
-  Telegram chart below the price: Volume (NIFTY future), MACD 12,26,9, ADX 14 with +DI / -DI, RSI 14 (80/20),
+  Telegram chart below the price (no volume): MACD 12,26,9, ADX 14 with +DI / -DI, RSI 14 (80/20),
   Stochastics 5,5,5 (70/30) - all live, and its live net P&L at the top.
 - Away from home: the bot starts a free Cloudflare quick tunnel (cloudflared, downloaded once into data/,
   about 50 MB) that gives the page a secure https address. The address and its secret key change each time
@@ -474,3 +474,7 @@ Tap **📊 Web chart** (or send `/web`). You get two buttons: **Open live chart 
 - The page only shows data: it cannot buy or sell.
 - If the live stream is down, the page falls back to one price call every few seconds.
 - Settings: `web_chart` (true), `web_port` (8050), `web_tunnel` (true; false = only on this PC).
+
+Web chart layout: price on top (only the live price tag on the price scale; CPR, PDH/PDL and your Buy level are lines
+without labels - colours in the legend), Bollinger bands solid purple, then bigger MACD, ADX (+DI/-DI), RSI and
+Stochastics panels. No volume.

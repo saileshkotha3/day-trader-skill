@@ -158,7 +158,7 @@ class Web:
     def _seed(self, kite, now):
         if self.seed and time.time() - self.seed_t < 60:
             return self.seed
-        c = kite.candles(NIFTY, now - dt.timedelta(days=6), now)
+        c = kite.candles(NIFTY, now - dt.timedelta(days=10), now)   # enough 30m bars for Bollinger 20
         cpr = None
         try:
             d = kite.candles(NIFTY, now - dt.timedelta(days=10), now, "day")
@@ -171,17 +171,7 @@ class Web:
         except Exception as e:
             print("web chart: CPR failed:", e)
         rows = [[_ts(t), float(r["open"]), float(r["high"]), float(r["low"]), float(r["close"])] for t, r in c.iterrows()]
-        vol = []
-        try:   # the index has no volume: NIFTY current-month future, as on the Telegram chart
-            import chart
-            self.fut = chart._future(kite, now.date())[0]
-            if self.fut:
-                v = kite.kc.historical_data(self.fut, now - dt.timedelta(days=6), now, "minute")
-                vol = [[_ts(x["date"].replace(tzinfo=None) if hasattr(x["date"], "replace") else x["date"]), int(x.get("volume") or 0)]
-                       for x in v]
-        except Exception as e:
-            print("web chart: volume failed:", e)
-        self.seed, self.seed_t = dict(candles=rows, cpr=cpr, vol=vol), time.time()
+        self.seed, self.seed_t = dict(candles=rows, cpr=cpr), time.time()
         return self.seed
 
     def _trades(self, kite):
@@ -216,9 +206,7 @@ class Web:
     def tick(self, kite):
         n = FEED.fresh(NIFTY, 10)
         now = dt.datetime.now()
-        f = FEED.px.get(self.fut) if self.fut else None
-        return dict(spot=n["ltp"] if n else None, t=_ts(now), time=now.strftime("%H:%M:%S"), trades=self._trades(kite),
-                    fvol=(f or {}).get("vol"))
+        return dict(spot=n["ltp"] if n else None, t=_ts(now), time=now.strftime("%H:%M:%S"), trades=self._trades(kite))
 
     # ---------- web server ----------
     def _server(self, cfg, kite):
@@ -340,7 +328,7 @@ class Web:
                             tok = self.tokens.get(p["symbol"])
                             if tok:
                                 syms[tok] = p["symbol"]
-                        FEED.ensure(kite, list(syms.keys()) + ([self.fut] if self.fut else []))
+                        FEED.ensure(kite, syms.keys())
                         if FEED.listeners:
                             FEED.poll(kite, syms)
                 except Exception as e:
