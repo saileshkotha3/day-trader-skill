@@ -489,3 +489,5 @@ Stochastics panels. No volume.
 - While the chart page is open, the good alerts are NOT sent to Telegram (no double alerts). Close the page and they
   come to Telegram again. `/set web_alerts_only false` = both.
 - Paper only, as always: the page never sends anything to Zerodha.
+- Bottom bar (always there): 🟢 Buy CE | 🔴 Buy PE (good strike worked out at the tap) | 💰 Sell (shows the live net P&L;
+  sells all open paper trades; grey when nothing is open). A second tap within 1.5 sec is ignored (no double buy).
