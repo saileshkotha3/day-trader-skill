@@ -141,7 +141,7 @@ class Telegram:
                              ["\u2699\ufe0f Settings", "\U0001f9ea Backtest", "\U0001f504 Update"]],
                 "resize_keyboard": True, "is_persistent": True}
     COMMANDS = [  # Telegram's blue Menu button (max 100); order = most used first
-        ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("web", "REAL-TIME NIFTY chart (works away from home)"), ("buyce", "FAST paper buy ATM CE, live P&L every sec"), ("buype", "FAST paper buy ATM PE, live P&L every sec"), ("sell", "FAST paper sell all open"), ("chart", "NIFTY 1m 5m 15m 30m chart (or /chart RELIANCE 5m 1d)"), ("live", "LIVE NIFTY chart every 5 sec + paper Buy/Sell under it"), ("view", "View-only live chart group: /view on | off"), ("dip", "Dip-reversal CE signal: paper log and record"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
+        ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("web", "REAL-TIME NIFTY chart (works away from home)"), ("weblog", "Web chart link problem? Shows the reason"), ("buyce", "FAST paper buy ATM CE, live P&L every sec"), ("buype", "FAST paper buy ATM PE, live P&L every sec"), ("sell", "FAST paper sell all open"), ("chart", "NIFTY 1m 5m 15m 30m chart (or /chart RELIANCE 5m 1d)"), ("live", "LIVE NIFTY chart every 5 sec + paper Buy/Sell under it"), ("view", "View-only live chart group: /view on | off"), ("dip", "Dip-reversal CE signal: paper log and record"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
         ("plan", "Buy / wait / don't buy: /plan RBLBANK (add a date or 'full')"), ("swing", "Stock swing scan now"),
         ("swingpaper", "Swing paper books (trail, run, big move)"), ("bigmove", "Big-move candidates (3-4 month holds)"),
         ("sectors", "Sector status: today / 1W / 1M / 3M"), ("movers", "Intraday movers now + levels"),
@@ -862,6 +862,28 @@ def handle(m, cfg, kite, tg, live):
         tg.send(txt, chat, inline=btn)
     elif cmd == "/web":
         send_web(cfg, kite, tg, chat)
+    elif cmd == "/weblog":   # web chart link troubleshooting: version + cloudflared state + log tail, right here in Telegram
+        out = []
+        try:
+            with open(os.path.join(DATA, "update_info.txt"), encoding="utf-8", errors="replace") as f:
+                out.append("Version: " + f.read().strip()[:120])
+        except OSError:
+            out.append("Version: unknown (no data/update_info.txt)")
+        exe = os.path.join(DATA, "cloudflared.exe" if os.name == "nt" else "cloudflared")
+        out.append("cloudflared: " + (f"present ({os.path.getsize(exe) // 1048576} MB)" if os.path.exists(exe) else "MISSING (download failed or antivirus removed it)"))
+        w = webchart.WEB
+        out.append(f"Web chart started: {w.started} | link: {'yes' if w.link() else 'no'} | running: {bool(w.cf and w.cf.poll() is None)}")
+        if w.err:
+            out.append("Last error: " + w.err)
+        if w.fail:
+            out.append(w.fail)
+        try:
+            with open(os.path.join(DATA, "cloudflared.log"), encoding="utf-8", errors="replace") as f:
+                lines = [x.rstrip() for x in f if x.strip()]
+            out.append(f"\ncloudflared.log (last {min(25, len(lines))} of {len(lines)} lines):\n" + "\n".join(x[-160:] for x in lines[-25:]))
+        except OSError:
+            out.append("No data/cloudflared.log yet (needs the latest update).")
+        tg.send("\n".join(out)[-3900:], chat)
     elif cmd == "/live":
         LIVE.start(cfg, kite, tg, chat, now())
     elif cmd == "/chart":
