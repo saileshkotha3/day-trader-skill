@@ -38,6 +38,49 @@ class Live:
         self.man = man          # bot's manual.Engine (the paper book shared with the Trade panel)
         self.s = None           # dict(chat, msg, on, until, best, last, note, fails)
         self.busy = False
+        self.pl = {}            # live P&L text messages: pid -> dict(chat, msg, head)
+        self.pl_on = False
+
+    # ---------- live P&L on the buy message itself ----------
+    def _pl_text(self, head, p):
+        px = p.get("bid") or p.get("last") or p["entry"]
+        gross, ch, net = manual._pnl(p, px)
+        pts = px - p["entry"]
+        icon = "\U0001f7e2" if net >= 0 else "\U0001f534"
+        return (f"{head}\n\n{icon} LIVE P&L: {manual._rs(net)} net  ({pts:+.2f} pts, {manual._rs(gross)} gross, Rs {ch:,.0f} charges)\n"
+                f"Now {px:.2f} (bid) vs bought {p['entry']:.2f} | updated {dt.datetime.now():%H:%M:%S}")
+
+    def track(self, cfg, kite, tg, chat, note, btn):
+        """Send the buy reply and keep editing it with the live P&L every pl_every sec (default 2) until sold."""
+        mid = tg.send_get_id(note, chat, inline=btn)
+        if not (mid and btn and note.startswith("\u2705 PAPER BUY")):
+            return
+        pid = int(note.split("#", 1)[1].split(":", 1)[0])
+        self.pl[pid] = dict(chat=chat, msg=mid, head=note, btn=btn)
+        if self.pl_on:
+            return
+        self.pl_on = True
+
+        def run():
+            try:
+                while self.pl:
+                    time.sleep(max(1, float((cfg or {}).get("pl_every", 2))))
+                    try:
+                        B = self.man._refresh_prices(kite)
+                    except Exception:
+                        continue
+                    opn = {p["id"]: p for p in B["open"]}
+                    for pid, m in list(self.pl.items()):
+                        if pid in opn:
+                            tg.edit(m["chat"], m["msg"], self._pl_text(m["head"], opn[pid]), inline=m["btn"])
+                        else:   # sold: final result on the same message, no button
+                            c = next((x for x in reversed(manual.load()["closed"]) if x["id"] == pid), None)
+                            end = (f"\n\n\u2705 SOLD @ {c['exit']:.2f} -> {manual._rs(c['net'])} net [{c.get('why', '')}]" if c else "\n\nClosed.")
+                            tg.edit(m["chat"], m["msg"], m["head"] + end)
+                            self.pl.pop(pid, None)
+            finally:
+                self.pl_on = False
+        threading.Thread(target=run, daemon=True).start()
 
     # ---------- start / stop ----------
     def buy_now(self, cfg, kite, tg, chat, sym, now):
@@ -59,8 +102,8 @@ class Live:
             pid = note.split("#", 1)[1].split(":", 1)[0]
             btn = [[{"text": f"\U0001f4b0 Sell #{pid} now", "callback_data": f"tb:ps:{pid}"}]]
         chart_on = ok and (cfg or {}).get("buy_live_chart", True)
-        tg.send(("\u2705 " if ok else "") + note + ("\n\U0001f4c8 Live chart with P&L coming below..." if chart_on else ""),
-                chat, inline=btn)
+        self.track(cfg, kite, tg, chat, ("\u2705 " if ok else "") + note +
+                   ("\n\U0001f4c8 Live chart with P&L coming below..." if chart_on else ""), btn)
         if not chart_on:
             return
 
@@ -85,7 +128,7 @@ class Live:
             pid = note.split("#", 1)[1].split(":", 1)[0]
             btn = [[{"text": f"\U0001f4b0 Sell #{pid} now", "callback_data": f"tb:ps:{pid}"}]]
             note = "\u2705 " + note
-        tg.send(note, chat, inline=btn)
+        self.track(cfg, kite, tg, chat, note, btn)
 
     def quick_sell(self, cfg, kite, tg, chat, pid, now):
         """Sell button under the instant buy confirmation: paper-sell that position at once (text reply)."""
@@ -156,7 +199,12 @@ class Live:
         if act[0] == "buy":
             b = s["best"].get(act[1])
             s["note"] = self.man.buy(cfg, kite, act[1], now, symbol=b["sym"] if b else None)
-            tg.send(("\u2705 " if s["note"].startswith("PAPER BUY") else "") + s["note"], chat)   # instant reply
+            if s["note"].startswith("PAPER BUY"):   # instant reply that keeps showing the live P&L
+                pid = s["note"].split("#", 1)[1].split(":", 1)[0]
+                self.track(cfg, kite, tg, chat, "\u2705 " + s["note"],
+                           [[{"text": f"\U0001f4b0 Sell #{pid} now", "callback_data": f"tb:ps:{pid}"}]])
+            else:
+                tg.send(s["note"], chat)
             if not s["on"] and market_open(now):
                 self.again(cfg, tg)
         elif act[0] == "sell":

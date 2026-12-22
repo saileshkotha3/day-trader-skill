@@ -433,3 +433,10 @@ instead of waiting for the charts and other checks in the main loop, which could
 - The NIFTY option list is downloaded when the bot starts (not on your first tap), and the Kite login check is
   remembered for 60 seconds.
 - Paper only, as always: nothing is sent to Zerodha.
+
+### Live P&L on the buy message
+
+After a fast paper buy (`/ce`, `/pe`, Buy under a good alert, Buy under the live chart) the buy reply itself is edited
+every `pl_every` seconds (default 2) with the live P&L: net Rs after charges, points, gross, charges and the current bid.
+When you sell (button, `/sell`, target/stop or 15:20 square-off) the same message shows the final result.
+Change the speed with `/set pl_every 3`.
