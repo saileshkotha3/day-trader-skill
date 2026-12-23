@@ -146,7 +146,7 @@ class Telegram:
                              ["\U0001f4cb Modules", "\u2699\ufe0f Settings", "\U0001f9ea Backtest", "\U0001f504 Update"]],
                 "resize_keyboard": True, "is_persistent": True}
     COMMANDS = [  # Telegram's blue Menu button (max 100); order = most used first
-        ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("web", "REAL-TIME NIFTY chart (works away from home)"), ("weblog", "Web chart link problem? Shows the reason"), ("modules", "Your modules with unread counts (pinned)"), ("brief", "Morning brief now: market news, block deals, EARLY WATCH, your stocks' news"), ("news", "Check big news on your stocks now"), ("buyce", "FAST paper buy ATM CE, live P&L every sec"), ("buype", "FAST paper buy ATM PE, live P&L every sec"), ("sell", "FAST paper sell all open"), ("chart", "NIFTY 1m 5m 15m 30m chart (or /chart RELIANCE 5m 1d)"), ("live", "LIVE NIFTY chart every 5 sec + paper Buy/Sell under it"), ("view", "View-only live chart group: /view on | off"), ("dip", "Dip-reversal CE signal: paper log and record"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
+        ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("web", "REAL-TIME NIFTY chart (works away from home)"), ("weblog", "Web chart link problem? Shows the reason"), ("modules", "Your modules with unread counts (pinned)"), ("brief", "Morning brief now: market news, block deals, EARLY WATCH, your stocks' news"), ("news", "Check big news on your stocks now"), ("buyce", "FAST paper buy ATM CE, live P&L every sec"), ("buype", "FAST paper buy ATM PE, live P&L every sec"), ("sell", "FAST paper sell all open"), ("chart", "NIFTY 1m 5m 15m 30m chart (or /chart RELIANCE 5m 1d)"), ("kc", "Kite-style chart of any share, all periods: /kc RELIANCE"), ("live", "LIVE NIFTY chart every 5 sec + paper Buy/Sell under it"), ("view", "View-only live chart group: /view on | off"), ("dip", "Dip-reversal CE signal: paper log and record"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
         ("plan", "Buy / wait / don't buy: /plan RBLBANK (add a date or 'full')"), ("swing", "Stock swing scan now"),
         ("swingpaper", "Swing paper books (trail, run, big move)"), ("bigmove", "Big-move candidates (3-4 month holds)"),
         ("sectors", "Sector status: today / 1W / 1M / 3M"), ("movers", "Intraday movers now + levels"),
@@ -545,11 +545,11 @@ def handle(m, cfg, kite, tg, live):
             else:
                 MAN.show(cfg, kite, tg, chat, now(), msg_id=here)
         elif data.startswith("pc:"):   # "Open on my PC": open the page in the PC's browser
-            pg = data.split(":")[1]
+            pg = data.split(":", 1)[1]
             if pg == "chart" or not getattr(webchart.WEB, "local", None):
                 webchart.WEB.start(cfg, kite, MAN, tg)
             err = webchart.open_on_pc(pg)
-            tg.send(err or ("\U0001f5a5 Opened on your PC's screen" + (" (Modules page)." if pg == "modules" else " (live chart).")), chat)
+            tg.send(err or ("\U0001f5a5 Opened on your PC's screen" + (" (Modules page)." if pg == "modules" else f" ({pg[2:]} chart)." if pg.startswith("s/") else " (live chart).")), chat)
         elif data.startswith("mod:"):   # pinned MODULES message: show this module's new messages
             for t in inbox.read(cfg, data.split(":", 1)[1]):
                 tg.send(t, chat)
@@ -913,6 +913,20 @@ def handle(m, cfg, kite, tg, live):
         tg.send("\n".join(out)[-3900:], chat)
     elif cmd == "/live":
         LIVE.start(cfg, kite, tg, chat, now())
+    elif cmd in ("/kc", "/stock"):   # Kite-style interactive chart of any share (all timeframes + periods) on the Modules page
+        sym = (args[0] if args else "").upper().replace("NSE:", "")
+        if not sym:
+            tg.send("Send the share name: /kc RELIANCE", chat)
+        else:
+            webchart.WEB.start(cfg, kite, MAN, tg)
+            lk = inbox.page_link()
+            rows = []
+            if lk and int(chat) > 0:
+                rows.append([{"text": f"\U0001f4c8 {sym} chart", "web_app": {"url": lk + "#s/" + sym}}])
+            elif webchart.WEB.link():
+                rows.append([{"text": f"\U0001f310 {sym} chart in browser", "url": webchart.WEB.link().replace("/?k=", "/m?k=") + "#s/" + sym}])
+            rows.append([{"text": "\U0001f5a5 Open on my PC", "callback_data": "tb:pc:s/" + sym}])
+            tg.send(f"\U0001f4c8 {sym} - Kite-style chart: 1m 3m 5m 15m 30m 1h 1D 1W 1M, periods 1D to Max, volume, buyers/sellers, S/R and breakout checks.", chat, inline=rows)
     elif cmd == "/chart":
         send_charts(cfg, kite, tg, chat, args)
     elif cmd == "/trade":

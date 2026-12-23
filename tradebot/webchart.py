@@ -327,6 +327,14 @@ class Web:
                 elif u.path == "/m":
                     with open(os.path.join(HERE, "modules.html"), encoding="utf-8") as f:
                         self._ok(f.read(), "text/html; charset=utf-8")
+                elif u.path == "/names":   # share search list (NIFTY 500 symbols + names)
+                    try:
+                        import brief
+                        N = brief.names()
+                        out = sorted([k, v] for k, v in N.items() if not k.startswith("_"))
+                    except Exception:
+                        out = []
+                    self._ok(json.dumps(out), "application/json")
                 elif u.path in ("/mdata", "/stock", "/bars"):
                     try:
                         import modpage
@@ -588,7 +596,8 @@ def open_on_pc(page="chart"):
     """Open the chart / Modules page in the PC's default browser (the bot runs on the PC). Returns an error text or None."""
     if not getattr(WEB, "local", None):
         return "Web chart is not running yet - tap \U0001f4ca Web chart first."
-    url = WEB.local.replace("/?k=", "/m?k=") if page == "modules" else WEB.local
+    url = (WEB.local.replace("/?k=", "/m?k=") + ("#" + page if page.startswith("s/") else "")
+           if page == "modules" or page.startswith("s/") else WEB.local)
     try:
         if os.name == "nt":
             os.startfile(url)

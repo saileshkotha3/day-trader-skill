@@ -572,3 +572,5 @@ Rules of thumb, not backtested yet.
   ✓✗ button next to 📋 Modules turns markers off/on.
 - 🌍 Indices: GIFT Nifty (near-month NSE IX future via Kite) with its gap vs NIFTY 50. Shows "not in your Kite data" if
   your Kite account has no NSE IX data.
+- Any share: search box at the top of the Modules page (NIFTY 500 names suggested; any NSE/BSE symbol works) or
+  /kc RELIANCE in Telegram -> Kite-style chart with all timeframes and periods (buttons: in Telegram / browser / on my PC).
