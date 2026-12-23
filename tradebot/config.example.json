@@ -201,5 +201,11 @@
   "live_view_every": 5,
   "live_view_link": "",
   "good_short": true,
-  "good_near_pts": 20
+  "good_near_pts": 20,
+  "frev_on": true,
+  "frev_lots": 10,
+  "frev_maxn": 3,
+  "frev_wait": 15,
+  "frev_last": "14:45",
+  "frev_flat": "15:15"
 }
