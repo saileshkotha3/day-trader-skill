@@ -301,7 +301,7 @@ async function load(){
 draw();load();setInterval(load,5000);if(route().s)loadStock(route().s);
 </script><script>
 // 🌐 / 🖥 icons: open this page in the phone's browser (only shown inside Telegram) or on the PC screen (hidden on the PC itself)
-function inTg(){try{return !!(window.Telegram&&Telegram.WebApp&&Telegram.WebApp.initData)}catch(e){return false}}
+function inTg(){try{const w=window.Telegram&&Telegram.WebApp;return !!(w&&(w.initData||(w.platform&&w.platform!=='unknown')))}catch(e){return false}}   // keyboard-button launches have no initData
 function openBrowser(){const u=location.href;try{if(inTg()){Telegram.WebApp.openLink(u);return}}catch(e){}window.open(u,'_blank')}
 function openPC(page){fetch('/openpc'+location.search+'&page='+encodeURIComponent(page),{method:'POST'}).then(r=>r.json()).then(d=>(window.toast||alert)(d.ok?'🖥 '+d.msg:d.msg)).catch(()=>(window.toast||alert)('Could not reach the PC'))}
 document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('obr'),p=document.getElementById('opc');
