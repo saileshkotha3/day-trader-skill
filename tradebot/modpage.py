@@ -193,12 +193,9 @@ def stock(kite, sym):
     sym = sym.strip()
     if sym.startswith("Y:"):   # global index / commodity: Yahoo daily candles
         y = sym[2:]
-        r = _yahoo(y, "9mo", "1d")
-        q, ts = r["indicators"]["quote"][0], r["timestamp"]
-        bars = [dict(time=dt.datetime.utcfromtimestamp(t).strftime("%Y-%m-%d"), open=o, high=h, low=l, close=c)
-                for t, o, h, l, c in zip(ts, q["open"], q["high"], q["low"], q["close"]) if None not in (o, h, l, c)]
         name = next((n for s_, n, _ in GLOBAL if s_ == y), y)
-        return dict(sym=sym, name=name, ltp=r["meta"].get("regularMarketPrice"), bars=bars, lines=[], tags=["Global"],
+        g = _gq["v"].get(y, {})
+        return dict(sym=sym, name=name, ltp=g.get("ltp"), prev=g.get("prev"), lines=[], tags=["Global"],
                     news=_stock_news(sym, name), deals=[])
     if ":" in sym:   # Indian index (NSE:NIFTY BANK)
         sym = sym.split(":", 1)[1]
@@ -211,9 +208,6 @@ def stock(kite, sym):
         _tok["_bse"] = 1
     if sym not in _tok:
         return dict(error=f"{sym}: not found on NSE/BSE")
-    end = dt.datetime.now()
-    df = kite.candles(_tok[sym], end - dt.timedelta(days=270), end, "day")
-    bars = [dict(time=d.strftime("%Y-%m-%d"), open=r.open, high=r.high, low=r.low, close=r.close) for d, r in df.iterrows()]
     lines, tags = [], []
     W = _load("swing_watch.json", {})
     for s in W.get("stocks", []):
@@ -254,7 +248,15 @@ def stock(kite, sym):
     name = _load("names.json", {}).get(sym, sym)
     news = _stock_news(sym, name)
     q = _ltp(kite, [sym]).get(sym)
-    return dict(sym=sym, name=name, ltp=q, bars=bars, lines=lines, tags=tags, news=news, deals=deals)
+    prev = None
+    try:
+        if kite.logged_in():
+            k = ("BSE:" if sym == "SENSEX" else "NSE:") + sym
+            qq = kite.kc.quote([k])[k]
+            q, prev = qq["last_price"], (qq.get("ohlc") or {}).get("close")
+    except Exception:
+        pass
+    return dict(sym=sym, name=name, ltp=q, prev=prev, lines=lines, tags=tags, news=news, deals=deals)
 
 
 # ---------------- 🌍 Indices module ----------------
@@ -332,3 +334,115 @@ def indices(kite):
     sect = sorted((row(k, n, I.get(k, {})) for k, n in SECTORS), key=lambda r: -(r["pct"] if r["pct"] is not None else -99))
     glob = [row("Y:" + s, n, G.get(s, {}), region=g) for s, n, g in GLOBAL]
     return dict(india=india, sectors=sect, global_=glob)
+
+
+# ---------------- Kite-style chart data (any timeframe / period) ----------------
+IV = {"1m": ("minute", 60), "3m": ("3minute", 100), "5m": ("5minute", 100), "15m": ("15minute", 200),
+      "30m": ("30minute", 200), "1h": ("60minute", 400), "1D": ("day", 2000), "1W": ("day", 2000), "1M": ("day", 2000)}
+CAP = {"1m": 60, "3m": 100, "5m": 200, "15m": 400, "30m": 600, "1h": 1100, "1D": 9000, "1W": 9000, "1M": 9000}   # max days back
+PERIOD = {"1D": 1, "5D": 7, "1M": 31, "3M": 92, "6M": 183, "1Y": 366, "3Y": 1096, "5Y": 1827, "Max": 9000}
+YIV = {"1m": "1m", "3m": "2m", "5m": "5m", "15m": "15m", "30m": "30m", "1h": "60m", "1D": "1d", "1W": "1wk", "1M": "1mo"}
+YCAP = {"1m": 7, "3m": 59, "5m": 59, "15m": 59, "30m": 59, "1h": 729}
+_cc = {}
+
+
+def _epoch(d):
+    """IST wall clock -> chart seconds (the chart shows it as-is)."""
+    import calendar
+    return calendar.timegm(d.timetuple())
+
+
+def _resample(bars, how):
+    out = []
+    for b in bars:
+        d = dt.datetime.utcfromtimestamp(b["time"])
+        k = (d - dt.timedelta(days=d.weekday())).date() if how == "1W" else d.date().replace(day=1)
+        if out and out[-1]["_k"] == k:
+            o = out[-1]
+            o["high"], o["low"], o["close"] = max(o["high"], b["high"]), min(o["low"], b["low"]), b["close"]
+            o["volume"] = o.get("volume", 0) + b.get("volume", 0)
+        else:
+            out.append(dict(b, _k=k, time=_epoch(dt.datetime.combine(k, dt.time()))))
+    for o in out:
+        o.pop("_k", None)
+    return out
+
+
+def _kite_bars(kite, token, iv, days, index=False):
+    name, chunk = IV[iv]
+    end = dt.datetime.now()
+    start = end - dt.timedelta(days=days)
+    rows, s = [], start
+    while s < end:
+        e = min(s + dt.timedelta(days=chunk), end)
+        rows += kite.kc.historical_data(token, s, e, name)
+        s = e + dt.timedelta(seconds=1)
+    bars, seen = [], set()
+    for r in rows:
+        d = r["date"]
+        d = d.replace(tzinfo=None) if hasattr(d, "tzinfo") and d.tzinfo else d
+        if not isinstance(d, dt.datetime):
+            d = dt.datetime.combine(d, dt.time())
+        t = _epoch(d)
+        if t in seen:
+            continue
+        seen.add(t)
+        bars.append(dict(time=t, open=r["open"], high=r["high"], low=r["low"], close=r["close"], volume=r.get("volume", 0)))
+    bars.sort(key=lambda b: b["time"])
+    return _resample(bars, iv) if iv in ("1W", "1M") else bars
+
+
+def _yahoo_bars(sym, iv, days):
+    days = min(days, YCAP.get(iv, 99999))
+    rng = next((r for r, n in (("1d", 1), ("5d", 5), ("1mo", 31), ("3mo", 92), ("6mo", 183), ("1y", 366), ("2y", 731),
+                                  ("5y", 1827), ("10y", 3653)) if n >= days), "max")
+    r = _yahoo(sym, rng, YIV[iv])
+    q, ts = r["indicators"]["quote"][0], r.get("timestamp") or []
+    off = (r["meta"].get("gmtoffset") or 0)
+    bars = [dict(time=int(t) + off, open=o, high=h, low=l, close=c, volume=v or 0)
+            for t, o, h, l, c, v in zip(ts, q["open"], q["high"], q["low"], q["close"], q.get("volume") or [0] * len(ts))
+            if None not in (o, h, l, c)]
+    if iv == "3m":   # Yahoo has 2m, not 3m: keep it simple and show 2m
+        pass
+    return bars, r["meta"].get("regularMarketPrice")
+
+
+def chart(kite, sym, iv="1D", period="1Y", tail=False):
+    """Bars for the Kite-style chart. tail=True -> only the last 2 days (live refresh)."""
+    iv = iv if iv in IV else "1D"
+    days = min(PERIOD.get(period, 366), CAP[iv])
+    if tail:
+        days = min(days, 4 if iv in ("1m", "3m", "5m", "15m", "30m", "1h") else 40)
+    key = (sym, iv, days)
+    hit = _cc.get(key)
+    if hit and time.time() - hit[0] < (8 if tail else 30):
+        return hit[1]
+    note = "" if PERIOD.get(period, 366) <= CAP[iv] or tail else f"{iv} candles go back {CAP[iv]} days at most"
+    if sym.startswith("Y:"):
+        bars, ltp = _yahoo_bars(sym[2:], iv, days)
+        if PERIOD.get(period, 366) > YCAP.get(iv, 99999) and not tail:
+            note = f"{iv} candles for global markets go back {YCAP[iv]} days at most"
+    else:
+        name = sym.split(":", 1)[1] if ":" in sym else sym
+        tok = _token(kite, name.upper())
+        if not tok:
+            return dict(error=f"{name}: not found on NSE/BSE")
+        bars = _kite_bars(kite, tok, iv, days)
+        ltp = None
+    out = dict(sym=sym, iv=iv, period=period, bars=bars, ltp=ltp or (bars[-1]["close"] if bars else None), note=note,
+               intraday=iv not in ("1D", "1W", "1M"))
+    _cc[key] = (time.time(), out)
+    if len(_cc) > 60:
+        for k in sorted(_cc, key=lambda k: _cc[k][0])[:20]:
+            _cc.pop(k, None)
+    return out
+
+
+def _token(kite, name):
+    if not _tok:
+        _tok.update({i["tradingsymbol"]: i["instrument_token"] for i in kite.kc.instruments("NSE")})
+    if name not in _tok and "_bse" not in _tok:
+        _tok.update({i["tradingsymbol"]: i["instrument_token"] for i in kite.kc.instruments("BSE")
+                     if i.get("segment") == "INDICES" or i["tradingsymbol"] not in _tok})
+        _tok["_bse"] = 1
+    return _tok.get(name)

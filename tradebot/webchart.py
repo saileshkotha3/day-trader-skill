@@ -324,10 +324,14 @@ class Web:
                 elif u.path == "/m":
                     with open(os.path.join(HERE, "modules.html"), encoding="utf-8") as f:
                         self._ok(f.read(), "text/html; charset=utf-8")
-                elif u.path in ("/mdata", "/stock"):
+                elif u.path in ("/mdata", "/stock", "/bars"):
                     try:
                         import modpage
-                        out = modpage.data(kite) if u.path == "/mdata" else modpage.stock(kite, parse_qs(u.query).get("s", [""])[0])
+                        qs = parse_qs(u.query)
+                        g = lambda k, d="": qs.get(k, [d])[0]
+                        out = (modpage.data(kite) if u.path == "/mdata" else
+                               modpage.stock(kite, g("s")) if u.path == "/stock" else
+                               modpage.chart(kite, g("s"), g("iv", "1D"), g("p", "1Y"), g("tail") == "1"))
                     except Exception as e:
                         out = dict(error=f"{type(e).__name__}: {e}")
                     self._ok(json.dumps(out, default=str), "application/json")

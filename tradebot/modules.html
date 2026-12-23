@@ -48,6 +48,18 @@ html,body{margin:0;background:var(--app);color:var(--fg);font-family:-apple-syst
 .big{font-size:26px;font-weight:700}.tags{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 12px}.tags span{font-size:12px;background:#e8f0fe;color:#2962ff;padding:4px 8px;border-radius:12px}
 .lv{display:flex;flex-wrap:wrap;gap:8px 14px;font-size:12px;color:var(--mut);margin:8px 2px}.lv b{display:inline-block;width:10px;height:3px;margin-right:5px;vertical-align:3px}
 #toast{position:fixed;left:50%;transform:translateX(-50%);top:64px;z-index:30;background:#263238;color:#fff;font-size:13px;padding:8px 14px;border-radius:8px;display:none}
+
+#khead{display:flex;align-items:baseline;gap:8px;margin-bottom:6px}#fs{margin-left:auto;border:0;background:var(--btn);border-radius:8px;font-size:16px;padding:5px 10px}
+.kbar{display:flex;gap:4px;overflow-x:auto;padding:2px 0 6px;scrollbar-width:none}.kbar::-webkit-scrollbar{display:none}
+.kbar button{flex:1 0 auto;min-width:38px;border:0;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 6px;font-size:12px;font-weight:600;color:#434651}
+.kbar button.on{background:var(--blue);border-color:var(--blue);color:#fff}
+#kc{height:min(72vh,620px);background:#fff;border:1px solid var(--line);border-radius:10px;overflow:hidden;display:flex;flex-direction:column}
+.kp{position:relative;min-height:0;border-top:1px solid var(--line)}.kp:first-child{border-top:0}
+.kl{position:absolute;top:2px;left:6px;z-index:4;font-size:10px;color:#787b86;pointer-events:none;background:rgba(255,255,255,.75);padding:0 3px;border-radius:3px}
+.kp:first-child .kl{font-size:11px;color:#131722}
+#knote{font-size:11px;color:var(--mut);margin:4px 2px 0;min-height:14px}
+body.full #bar,body.full #kinfo,body.full #knote{display:none}body.full #main{padding:6px;max-width:none}
+body.full #kc{height:calc(100vh - 128px)}
 </style></head><body>
 <div id="bar"><button id="back" onclick="history.back()">←</button><h1 id="ttl">📋 Modules</h1><span id="st"></span><a id="chartlink" href="#">📊 Chart</a></div>
 <div id="main"></div><div id="toast"></div>
@@ -67,7 +79,7 @@ function toast(t){const e=document.getElementById('toast');e.textContent=t;e.sty
 function when(t){const d=new Date(t*1000);return d.toLocaleDateString('en-IN',{day:'2-digit',month:'short'})+' '+d.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',hour12:false})}
 function route(){const h=decodeURIComponent(location.hash.slice(1));return h.startsWith('s/')?{s:h.slice(2)}:h.startsWith('m/')?{m:h.slice(2)}:{}}
 function go(h){location.hash=h}
-window.onhashchange=()=>{if(CH){CH.remove();CH=null}SD=null;window.scrollTo(0,0);draw();const r=route();if(r.s)loadStock(r.s);if(r.m)markRead(r.m)};
+window.onhashchange=()=>{clearInterval(tailT);if(KC){KC.kill();KC=null}FULL=false;document.body.classList.remove('full');if(CH){CH.remove();CH=null}SD=null;window.scrollTo(0,0);draw();const r=route();if(r.s)loadStock(r.s);if(r.m)markRead(r.m)};
 function srow(sym,sub,p,c,extra,key){return `<div class="row" onclick="go('s/'+encodeURIComponent('${esc(key||sym)}'))"><div class="l"><div class="t">${esc(sym)}${extra||''}</div><div class="s">${sub||''}</div></div><div class="r"><div class="p">${p}</div><div class="c">${c||''}</div></div></div>`}
 const card=(rows,emp)=>`<div class="card">${rows.length?rows.join(''):`<div class="empty">${emp||'nothing right now'}</div>`}</div>`;
 function newsRow(n){return `<a class="news" ${n.link?`href="${esc(n.link)}" target="_blank" rel="noopener"`:''}><div class="h"><span class="dot ${n.s>0?'g':n.s<0?'r':''}"></span>${n.sym?`<b>${esc(n.sym)}</b> · `:''}${esc(n.title)}${n.ev?'<span class="pill o">EVENT</span>':''}</div><div class="m">${esc(n.source)} · ${esc(n.date)}${n.why?' · '+esc(n.why):''}</div></a>`}
@@ -109,29 +121,92 @@ const SCREENS={
 function draw(){
   const r=route(),m=document.getElementById('main'),back=document.getElementById('back'),ttl=document.getElementById('ttl');
   back.style.display=(r.m||r.s)?'block':'none';
-  if(r.s){ttl.textContent=SD&&SD.name&&SD.name!==SD.sym?SD.name:r.s.replace(/^Y:|^\w+:/,'');if(!document.getElementById('chart'))m.innerHTML='<div class="empty">loading…</div>';return}
+  if(r.s){ttl.textContent=SD&&SD.name&&SD.name!==SD.sym?SD.name:r.s.replace(/^Y:|^\w+:/,'');return}
   if(!D){m.innerHTML='<div class="empty">loading…</div>';return}
   ttl.textContent=r.m?`${IC[r.m]} ${NM[r.m]}`:'📋 Modules';
   m.innerHTML=(SCREENS[r.m]||SCREENS.home)();
 }
+// ---------- Kite-style chart ----------
+const IVS=['1m','3m','5m','15m','30m','1h','1D','1W','1M'],PERS=['1D','5D','1M','3M','6M','1Y','3Y','5Y','Max'];
+const AUTO={'1D':'1m','5D':'5m','1M':'15m','3M':'1h','6M':'1D','1Y':'1D','3Y':'1W','5Y':'1W','Max':'1M'};
+const DEFP={'1m':'1D','3m':'5D','5m':'5D','15m':'1M','30m':'1M','1h':'3M','1D':'1Y','1W':'5Y','1M':'Max'};
+let CS={iv:'1D',p:'1Y'},KC=null,tailT=null,FULL=false;
+try{Object.assign(CS,JSON.parse(localStorage.getItem('kc_tf')||'{}'))}catch(e){}
+function ewm(x,al){let p=null;return x.map(v=>{if(v==null||isNaN(v))return p;p=p==null?v:al*v+(1-al)*p;return p})}
+function emaA(x,n){return ewm(x,2/(n+1))}
+function roll(x,n,fn){return x.map((_,i)=>i<n-1?null:fn(x.slice(i-n+1,i+1)))}
+function ind(a){const c=a.map(b=>b.close),h=a.map(b=>b.high),l=a.map(b=>b.low),T=a.map(b=>b.time);
+ const e12=emaA(c,12),e26=emaA(c,26),mac=c.map((_,i)=>e12[i]-e26[i]),sig=emaA(mac,9);
+ const d=c.map((v,i)=>i?v-c[i-1]:null),up=ewm(d.map(x=>x==null?null:Math.max(x,0)),1/14),dn=ewm(d.map(x=>x==null?null:Math.max(-x,0)),1/14);
+ const rsi=c.map((_,i)=>i&&dn[i]?100-100/(1+up[i]/dn[i]):null);
+ const pdm=[],mdm=[],tr=[];for(let i=0;i<a.length;i++){if(!i){pdm.push(null);mdm.push(null);tr.push(h[0]-l[0]);continue}
+  const u=h[i]-h[i-1],w=l[i-1]-l[i];pdm.push(u>w&&u>0?u:0);mdm.push(w>u&&w>0?w:0);tr.push(Math.max(h[i]-l[i],Math.abs(h[i]-c[i-1]),Math.abs(l[i]-c[i-1])))}
+ const atr=ewm(tr,1/14),sp=ewm(pdm,1/14),sm=ewm(mdm,1/14),pdi=sp.map((v,i)=>v==null?null:100*v/atr[i]),mdi=sm.map((v,i)=>v==null?null:100*v/atr[i]);
+ const adx=ewm(pdi.map((p,i)=>p==null||!(p+mdi[i])?null:100*Math.abs(p-mdi[i])/(p+mdi[i])),1/14);
+ const lo=roll(l,5,x=>Math.min(...x)),hi=roll(h,5,x=>Math.max(...x)),fast=c.map((v,i)=>lo[i]==null||hi[i]==lo[i]?null:100*(v-lo[i])/(hi[i]-lo[i]));
+ const avg=x=>x.some(v=>v==null)?null:x.reduce((s,v)=>s+v,0)/x.length,sk=roll(fast,5,avg),sd=roll(sk,5,avg);
+ const P=x=>x.map((v,i)=>v==null||isNaN(v)?{time:T[i]}:{time:T[i],value:v});
+ const e9=emaA(c,9),e21=emaA(c,21),bu=[],bm=[],bl=[];
+ for(let i=0;i<a.length;i++){if(i<19){bu.push({time:T[i]});bm.push({time:T[i]});bl.push({time:T[i]});continue}let s=0,q=0;for(let j=i-19;j<=i;j++){s+=c[j];q+=c[j]*c[j]}const mu=s/20,sd2=Math.sqrt(Math.max(q/20-mu*mu,0));bu.push({time:T[i],value:mu+2*sd2});bm.push({time:T[i],value:mu});bl.push({time:T[i],value:mu-2*sd2})}
+ return{e9:P(e9),e21:P(e21),bu,bm,bl,mac:P(mac),sig:P(sig),hist:mac.map((v,i)=>({time:T[i],value:v-sig[i],color:v-sig[i]>=0?'rgba(8,153,129,.7)':'rgba(242,54,69,.7)'})),
+  rsi:P(rsi),adx:P(adx),pdi:P(pdi),mdi:P(mdi),sk:P(sk),sd:P(sd)}}
+function kchart(el,intraday){
+ const PANES=[['',46],['MACD',13],['ADX',13],['RSI 14',13],['Stoch',15]],charts=[],labs=[];el.innerHTML='';
+ PANES.forEach(([nm,h],i)=>{const d=document.createElement('div');d.className='kp';d.style.height=h+'%';el.appendChild(d);
+  const lb=document.createElement('span');lb.className='kl';lb.textContent=nm;d.appendChild(lb);labs.push(lb);
+  charts.push(LightweightCharts.createChart(d,{autoSize:true,layout:{background:{color:'#fff'},textColor:'#131722',fontSize:10},
+   grid:{vertLines:{color:'#f3f4f7'},horzLines:{color:'#f3f4f7'}},crosshair:{mode:0},
+   timeScale:{visible:i==4,timeVisible:intraday,secondsVisible:false,rightOffset:4,borderVisible:false},
+   rightPriceScale:{borderVisible:false,ticksVisible:false,minimumWidth:50,scaleMargins:i?{top:.15,bottom:.05}:{top:.06,bottom:.05}}}))});
+ let sync=false;charts.forEach(c=>c.timeScale().subscribeVisibleLogicalRangeChange(r=>{if(sync||!r)return;sync=true;charts.forEach(o=>o!==c&&o.timeScale().setVisibleLogicalRange(r));sync=false}));
+ const [ch,cm,ca,cr,cst]=charts,NO={priceFormat:{type:'custom',formatter:()=>'',minMove:.01}};
+ const L=(c,col,o)=>c.addLineSeries(Object.assign({color:col,lineWidth:1,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false},o||{}));
+ const o={charts,labs,ch,cs:ch.addCandlestickSeries({upColor:'#089981',downColor:'#f23645',wickUpColor:'#089981',wickDownColor:'#f23645',borderVisible:false}),
+  e9:L(ch,'#f7a600'),e21:L(ch,'#2962ff'),bu:L(ch,'#8e24aa'),bm:L(ch,'#8e24aa',{lineStyle:2}),bl:L(ch,'#8e24aa'),
+  hist:cm.addHistogramSeries(Object.assign({priceLineVisible:false,lastValueVisible:false},NO)),mac:L(cm,'#90a4ae',NO),sig:L(cm,'#e53935',NO),
+  adx:L(ca,'#90a4ae',Object.assign({lineWidth:2},NO)),pdi:L(ca,'#089981',NO),mdi:L(ca,'#f23645',NO),rsi:L(cr,'#7e57c2',NO),sk:L(cst,'#2962ff',NO),sd:L(cst,'#ef6c00',NO)};
+ for(const [k,lv] of [['rsi',[20,80]],['sk',[30,70]]])for(const y of lv)o[k].createPriceLine({price:y,color:'#9598a1',lineWidth:1,lineStyle:2,axisLabelVisible:false,title:''});
+ const K9=['e9','e21','bu','bm','bl','hist','mac','sig','adx','pdi','mdi','rsi','sk','sd'];
+ o.set=(bars,fit)=>{o.bars=bars;o.cs.setData(bars);const I=ind(bars);o.I=I;K9.forEach(k=>o[k].setData(I[k]));
+  if(fit)ch.timeScale().setVisibleLogicalRange({from:Math.max(0,bars.length-(intraday?120:150)),to:bars.length+3});o.legend()};
+ const F=x=>x==null||isNaN(x)?'–':x.toFixed(1),at=(a,i)=>{for(let j=Math.min(i,a.length-1);j>=0;j--)if(a[j].value!=null)return a[j].value;return null};
+ o.legend=(i)=>{const B=o.bars||[];if(!B.length)return;i=i==null||i<0||i>=B.length?B.length-1:i;const b=B[i],I=o.I,pv=i?B[i-1].close:b.open,ch_=b.close-pv;
+  labs[0].innerHTML=`O ${f2(b.open)} H ${f2(b.high)} L ${f2(b.low)} C <span class="${ch_>=0?'g':'rd'}">${f2(b.close)} (${ch_>=0?'+':''}${(100*ch_/pv).toFixed(2)}%)</span>`+(b.volume?` V ${Number(b.volume).toLocaleString('en-IN')}`:'');
+  labs[1].textContent=`MACD ${F(at(I.mac,i))} / ${F(at(I.sig,i))}`;labs[2].textContent=`ADX ${F(at(I.adx,i))} +DI ${F(at(I.pdi,i))} -DI ${F(at(I.mdi,i))}`;
+  labs[3].textContent=`RSI 14: ${F(at(I.rsi,i))}`;labs[4].textContent=`Stoch ${F(at(I.sk,i))} / ${F(at(I.sd,i))}`};
+ charts.forEach(c=>c.subscribeCrosshairMove(p=>{if(!p||!p.time||!o.bars){o.legend();return}o.legend(o.bars.findIndex(b=>b.time===p.time))}));
+ o.lines=[];o.levels=ls=>{o.lines.forEach(l=>o.cs.removePriceLine(l));o.lines=ls.map(l=>o.cs.createPriceLine({price:l.p,color:l.c,lineWidth:1,lineStyle:2,axisLabelVisible:false,title:''}))};
+ o.kill=()=>charts.forEach(c=>c.remove());
+ return o}
+async function bars(sym,tail){const r=await fetch(`/bars${Q}&s=${encodeURIComponent(sym)}&iv=${CS.iv}&p=${CS.p}${tail?'&tail=1':''}`,{cache:'no-store'});const d=await r.json();if(d.error)throw d.error;return d}
+async function drawChart(sym){clearInterval(tailT);const el=document.getElementById('kc');if(!el)return;
+ document.querySelectorAll('#tfiv button').forEach(b=>b.className=b.dataset.v==CS.iv?'on':'');document.querySelectorAll('#tfp button').forEach(b=>b.className=b.dataset.v==CS.p?'on':'');
+ document.getElementById('knote').textContent='loading '+CS.iv+' candles…';
+ try{const d=await bars(sym);if(route().s!==sym)return;if(KC)KC.kill();KC=kchart(el,d.intraday);KC.set(d.bars,true);if(SD)KC.levels(SD.lines||[]);
+  document.getElementById('knote').textContent=d.note||(d.bars.length?`${d.bars.length} candles`:'no candles for this period');
+  if(d.intraday||CS.iv=='1D')tailT=setInterval(async()=>{if(route().s!==sym){clearInterval(tailT);return}try{const t=await bars(sym,1);if(!t.bars.length||!KC)return;
+    const B=KC.bars.slice(),first=t.bars[0].time;while(B.length&&B[B.length-1].time>=first)B.pop();const all=B.concat(t.bars);
+    const rng=KC.ch.timeScale().getVisibleLogicalRange();KC.set(all,false);if(rng)KC.ch.timeScale().setVisibleLogicalRange(rng)}catch(e){}},d.intraday?10000:30000);
+ }catch(err){document.getElementById('knote').textContent='Chart not available: '+err}}
+function setTf(kind,v){if(kind=='p'){CS.p=v;CS.iv=AUTO[v]}else{CS.iv=v;CS.p=DEFP[v]}try{localStorage.setItem('kc_tf',JSON.stringify(CS))}catch(e){}drawChart(route().s)}
+function full(){FULL=!FULL;document.body.classList.toggle('full',FULL);document.getElementById('fs').textContent=FULL?'✕':'⛶'}
 async function loadStock(sym){
-  const m=document.getElementById('main');m.innerHTML='<div class="empty">loading…</div>';
+  const m=document.getElementById('main');FULL=false;document.body.classList.remove('full');
+  m.innerHTML=`<div id="khead"><span class="big" id="kpx">–</span> <span id="kchg"></span><button id="fs" onclick="full()">⛶</button></div>
+   <div class="kbar" id="tfiv">${IVS.map(v=>`<button data-v="${v}" onclick="setTf('iv','${v}')">${v}</button>`).join('')}</div>
+   <div class="kbar" id="tfp">${PERS.map(v=>`<button data-v="${v}" onclick="setTf('p','${v}')">${v}</button>`).join('')}</div>
+   <div id="kc"></div><div id="knote"></div><div id="kinfo"><div class="empty">loading…</div></div>`;
+  drawChart(sym);
   try{const d=await (await fetch(`/stock${Q}&s=${encodeURIComponent(sym)}`)).json();if(d.error)throw d.error;if(route().s!==sym)return;SD=d;
     document.getElementById('ttl').textContent=d.name&&d.name!==d.sym?d.name:sym.replace(/^Y:|^\w+:/,'');
-    const last=d.bars.length?d.bars[d.bars.length-1].close:null,prev=d.bars.length>1?d.bars[d.bars.length-2].close:null,p=d.ltp||last;
-    let h=`<div><span class="big">${f2(p)}</span> ${prev?pc(100*(p/prev-1)):''}</div><div class="tags">${d.tags.map(t=>`<span>${esc(t)}</span>`).join('')}</div><div id="chart"></div>`;
-    h+=`<div class="lv"><span><b style="background:#f9a825"></b>EMA 21</span><span><b style="background:#2962ff"></b>EMA 50</span>${d.lines.map(l=>`<span><b style="background:${l.c}"></b>${esc(l.t)} ${f2(l.p)}</span>`).join('')}</div>`;
+    if(d.ltp){document.getElementById('kpx').textContent=f2(d.ltp);if(d.prev)document.getElementById('kchg').innerHTML=pc(100*(d.ltp/d.prev-1))}
+    if(KC)KC.levels(d.lines||[]);
+    let h=`<div class="tags">${d.tags.map(t=>`<span>${esc(t)}</span>`).join('')}</div>`;
+    h+=`<div class="lv"><span><b style="background:#f7a600"></b>EMA 9</span><span><b style="background:#2962ff"></b>EMA 21</span><span><b style="background:#8e24aa"></b>Bollinger</span>${d.lines.map(l=>`<span><b style="background:${l.c}"></b>${esc(l.t)} ${f2(l.p)}</span>`).join('')}</div>`;
     if(d.deals.length)h+='<div class="sec">Block deals (30 days)</div>'+card(d.deals.map(r=>`<div class="row"><div class="l"><div class="t" style="font-size:13px">${esc(r.client)}<span class="pill ${r.side=='BUY'?'':'r'}">${r.side}</span></div><div class="s">${esc(r.date)} · ${qty(r.qty)} @ ${f2(r.price)}</div></div><div class="r"><div class="p">${cr(r.cr)}</div></div></div>`));
     h+='<div class="sec">News (7 days)</div>'+card(d.news.map(newsRow),'no news found');
-    m.innerHTML=h;
-    CH=LightweightCharts.createChart(document.getElementById('chart'),{height:300,layout:{background:{color:'#fff'},textColor:'#131722'},grid:{vertLines:{color:'#f3f4f7'},horzLines:{color:'#f3f4f7'}},rightPriceScale:{borderVisible:false},timeScale:{borderVisible:false}});
-    const cs=CH.addCandlestickSeries({upColor:'#089981',downColor:'#f23645',wickUpColor:'#089981',wickDownColor:'#f23645',borderVisible:false});cs.setData(d.bars);
-    const c=d.bars.map(b=>b.close),e=n=>{const k=2/(n+1);let v=c[0];return d.bars.map((b,i)=>({time:b.time,value:v=i?c[i]*k+v*(1-k):v}))};
-    CH.addLineSeries({color:'#f9a825',lineWidth:1,priceLineVisible:false,lastValueVisible:false}).setData(e(21));
-    CH.addLineSeries({color:'#2962ff',lineWidth:1,priceLineVisible:false,lastValueVisible:false}).setData(e(50));
-    d.lines.forEach(l=>cs.createPriceLine({price:l.p,color:l.c,lineWidth:1,lineStyle:2,axisLabelVisible:false,title:''}));
-    CH.timeScale().setVisibleLogicalRange({from:Math.max(0,d.bars.length-120),to:d.bars.length+2});
-  }catch(err){m.innerHTML=`<div class="empty">Not available: ${esc(err)}</div>`}
+    document.getElementById('kinfo').innerHTML=h;
+  }catch(err){document.getElementById('kinfo').innerHTML=`<div class="empty">Details not available: ${esc(err)}</div>`}
 }
 function markRead(m){clearTimeout(readT);if(!D||!D.counts[m])return;readT=setTimeout(()=>{if(route().m!==m)return;fetch(`/mread?k=${K}&m=${m}`,{method:'POST'}).then(()=>{D.counts[m]=0;lastTot=Object.values(D.counts).reduce((a,b)=>a+b,0)})},2500)}
 async function load(){

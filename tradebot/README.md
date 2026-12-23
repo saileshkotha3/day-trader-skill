@@ -541,3 +541,11 @@ Home: tiles with unread badges and a live one-line summary - 🌍 Indices, 💼 
 - 🚀 Breakouts: live breakouts today + the last scan's breakouts (grade, volume) + retest zone
 - 👀 Early watch / 📈 Long-term: live tables. Each module keeps its message history at the bottom.
 Tap any stock or index -> stock screen: price, which modules it is in, daily chart (EMA 21/50 + levels), 30-day block deals, 7-day news.
+
+### Stock / index chart (Kite style)
+Tap any stock or index in the Modules app. Timeframes 1m 3m 5m 15m 30m 1h 1D 1W 1M; periods 1D 5D 1M 3M 6M 1Y 3Y 5Y Max
+(a period picks a sensible timeframe like Kite; your last choice is remembered). Your indicators: EMA 9/21, Bollinger 20,2,
+MACD 12,26,9, ADX 14 (+DI/-DI), RSI 14 (20/80), Stoch 5,5,5 (30/70); bot levels (buy above, stop, retest, block buy, long-term)
+as dashed lines. Touch a candle for O H L C V and indicator values. ⛶ = full screen. The last candle refreshes every 10 s
+(intraday). Limits (Kite data): 1m back 60 days, 5m 200 days, 15m 400 days, 1h about 3 years, daily/weekly/monthly about 25 years.
+Global indices come from Yahoo (1m back 7 days, 5-30m 60 days).
