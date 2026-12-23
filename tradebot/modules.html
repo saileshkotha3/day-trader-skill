@@ -57,6 +57,11 @@ html,body{margin:0;background:var(--app);color:var(--fg);font-family:-apple-syst
 .kp{position:relative;min-height:0;border-top:1px solid var(--line)}.kp:first-child{border-top:0}
 .kl{position:absolute;top:2px;left:6px;z-index:4;font-size:10px;color:#787b86;pointer-events:none;background:rgba(255,255,255,.75);padding:0 3px;border-radius:3px}
 .kp:first-child .kl{font-size:11px;color:#131722}
+#pbtn{margin-left:auto;border:1px solid var(--line);background:var(--bg);border-radius:8px;font-size:13px;font-weight:600;padding:5px 9px}#pbtn.on{background:#00695c;color:#fff;border-color:#00695c}
+#fs{margin-left:6px!important}
+#kbook{margin:0 0 8px}.bk{height:8px;border-radius:4px;background:#f23645;overflow:hidden}.bk div{height:100%;background:#089981}
+.bkt{display:flex;justify-content:space-between;font-size:11px;margin-top:3px;color:var(--mut)}
+#plg{gap:10px;flex-wrap:wrap;font-size:11px;color:var(--mut);margin:4px 2px 0}#plg b{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
 #knote{font-size:11px;color:var(--mut);margin:4px 2px 0;min-height:14px}
 body.full #bar,body.full #kinfo,body.full #knote{display:none}body.full #main{padding:6px;max-width:none}
 body.full #kc{height:calc(100vh - 128px)}
@@ -130,7 +135,14 @@ function draw(){
 const IVS=['1m','3m','5m','15m','30m','1h','1D','1W','1M'],PERS=['1D','5D','1M','3M','6M','1Y','3Y','5Y','Max'];
 const AUTO={'1D':'1m','5D':'5m','1M':'15m','3M':'1h','6M':'1D','1Y':'1D','3Y':'1W','5Y':'1W','Max':'1M'};
 const DEFP={'1m':'1D','3m':'5D','5m':'5D','15m':'1M','30m':'1M','1h':'3M','1D':'1Y','1W':'5Y','1M':'Max'};
-let CS={iv:'1D',p:'1Y'},KC=null,tailT=null,FULL=false;
+let CS={iv:'1D',p:'1Y'},KC=null,tailT=null,FULL=false,PRESS=false;
+try{PRESS=localStorage.getItem('kc_press')=='1'}catch(e){}
+const vfmt=v=>v>=1e7?(v/1e7).toFixed(2)+' Cr':v>=1e5?(v/1e5).toFixed(2)+' L':v>=1e3?(v/1e3).toFixed(1)+' K':String(v);
+function press(){PRESS=!PRESS;try{localStorage.setItem('kc_press',PRESS?'1':'0')}catch(e){}document.getElementById('pbtn').className=PRESS?'on':'';
+ if(KC){const r=KC.ch.timeScale().getVisibleLogicalRange();KC.set(KC.bars,false);if(r)KC.ch.timeScale().setVisibleLogicalRange(r)}
+ document.getElementById('plg').style.display=PRESS?'flex':'none'}
+function book(b){const e=document.getElementById('kbook');if(!e)return;if(!b){e.style.display='none';return}e.style.display='block';
+ e.innerHTML=`<div class="bk"><div style="width:${b.pct}%"></div></div><div class="bkt"><span class="g">Bids ${vfmt(b.buy)} (${b.pct}%)</span><span>live order book</span><span class="rd">Asks ${vfmt(b.sell)} (${(100-b.pct).toFixed(1)}%)</span></div>`}
 try{Object.assign(CS,JSON.parse(localStorage.getItem('kc_tf')||'{}'))}catch(e){}
 function ewm(x,al){let p=null;return x.map(v=>{if(v==null||isNaN(v))return p;p=p==null?v:al*v+(1-al)*p;return p})}
 function emaA(x,n){return ewm(x,2/(n+1))}
@@ -162,16 +174,24 @@ function kchart(el,intraday){
  const [ch,cm,ca,cr,cst]=charts,NO={priceFormat:{type:'custom',formatter:()=>'',minMove:.01}};
  const L=(c,col,o)=>c.addLineSeries(Object.assign({color:col,lineWidth:1,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false},o||{}));
  const o={charts,labs,ch,cs:ch.addCandlestickSeries({upColor:'#089981',downColor:'#f23645',wickUpColor:'#089981',wickDownColor:'#f23645',borderVisible:false}),
+  vol:ch.addHistogramSeries({priceScaleId:'vol',priceFormat:{type:'volume'},priceLineVisible:false,lastValueVisible:false}),
+  buy:ch.addHistogramSeries({priceScaleId:'vol',priceFormat:{type:'volume'},priceLineVisible:false,lastValueVisible:false}),
   e9:L(ch,'#f7a600'),e21:L(ch,'#2962ff'),bu:L(ch,'#8e24aa'),bm:L(ch,'#8e24aa',{lineStyle:2}),bl:L(ch,'#8e24aa'),
   hist:cm.addHistogramSeries(Object.assign({priceLineVisible:false,lastValueVisible:false},NO)),mac:L(cm,'#90a4ae',NO),sig:L(cm,'#e53935',NO),
   adx:L(ca,'#90a4ae',Object.assign({lineWidth:2},NO)),pdi:L(ca,'#089981',NO),mdi:L(ca,'#f23645',NO),rsi:L(cr,'#7e57c2',NO),sk:L(cst,'#2962ff',NO),sd:L(cst,'#ef6c00',NO)};
+ ch.priceScale('vol').applyOptions({scaleMargins:{top:.8,bottom:0},visible:false});
  for(const [k,lv] of [['rsi',[20,80]],['sk',[30,70]]])for(const y of lv)o[k].createPriceLine({price:y,color:'#9598a1',lineWidth:1,lineStyle:2,axisLabelVisible:false,title:''});
  const K9=['e9','e21','bu','bm','bl','hist','mac','sig','adx','pdi','mdi','rsi','sk','sd'];
- o.set=(bars,fit)=>{o.bars=bars;o.cs.setData(bars);const I=ind(bars);o.I=I;K9.forEach(k=>o[k].setData(I[k]));
+ o.set=(bars,fit)=>{o.bars=bars;
+  const W=bars.map(b=>{const r=b.high-b.low;return r>0?(b.close-b.low)/r:.5});o.W=W;
+  o.cs.setData(PRESS?bars.map((b,i)=>{const w=W[i],c=w>=.65?'#00695c':w>=.5?'#80cbc4':w>.35?'#ef9a9a':'#c62828';return Object.assign({},b,{color:c,wickColor:c})}):bars);
+  const hasV=bars.some(b=>b.volume);
+  o.vol.setData(hasV?bars.map(b=>({time:b.time,value:b.volume||0,color:'rgba(242,54,69,.45)'})):[]);
+  o.buy.setData(hasV?bars.map((b,i)=>({time:b.time,value:(b.volume||0)*W[i],color:'rgba(8,153,129,.6)'})):[]);const I=ind(bars);o.I=I;K9.forEach(k=>o[k].setData(I[k]));
   if(fit)ch.timeScale().setVisibleLogicalRange({from:Math.max(0,bars.length-(intraday?120:150)),to:bars.length+3});o.legend()};
  const F=x=>x==null||isNaN(x)?'–':x.toFixed(1),at=(a,i)=>{for(let j=Math.min(i,a.length-1);j>=0;j--)if(a[j].value!=null)return a[j].value;return null};
  o.legend=(i)=>{const B=o.bars||[];if(!B.length)return;i=i==null||i<0||i>=B.length?B.length-1:i;const b=B[i],I=o.I,pv=i?B[i-1].close:b.open,ch_=b.close-pv;
-  labs[0].innerHTML=`O ${f2(b.open)} H ${f2(b.high)} L ${f2(b.low)} C <span class="${ch_>=0?'g':'rd'}">${f2(b.close)} (${ch_>=0?'+':''}${(100*ch_/pv).toFixed(2)}%)</span>`+(b.volume?` V ${Number(b.volume).toLocaleString('en-IN')}`:'');
+  labs[0].innerHTML=`O ${f2(b.open)} H ${f2(b.high)} L ${f2(b.low)} C <span class="${ch_>=0?'g':'rd'}">${f2(b.close)} (${ch_>=0?'+':''}${(100*ch_/pv).toFixed(2)}%)</span>`+(b.volume?` V ${vfmt(b.volume)}`:'')+`<br><span class="g">Buyers ${Math.round(100*o.W[i])}%</span> · <span class="rd">Sellers ${100-Math.round(100*o.W[i])}%</span>`;
   labs[1].textContent=`MACD ${F(at(I.mac,i))} / ${F(at(I.sig,i))}`;labs[2].textContent=`ADX ${F(at(I.adx,i))} +DI ${F(at(I.pdi,i))} -DI ${F(at(I.mdi,i))}`;
   labs[3].textContent=`RSI 14: ${F(at(I.rsi,i))}`;labs[4].textContent=`Stoch ${F(at(I.sk,i))} / ${F(at(I.sd,i))}`};
  charts.forEach(c=>c.subscribeCrosshairMove(p=>{if(!p||!p.time||!o.bars){o.legend();return}o.legend(o.bars.findIndex(b=>b.time===p.time))}));
@@ -182,9 +202,9 @@ async function bars(sym,tail){const r=await fetch(`/bars${Q}&s=${encodeURICompon
 async function drawChart(sym){clearInterval(tailT);const el=document.getElementById('kc');if(!el)return;
  document.querySelectorAll('#tfiv button').forEach(b=>b.className=b.dataset.v==CS.iv?'on':'');document.querySelectorAll('#tfp button').forEach(b=>b.className=b.dataset.v==CS.p?'on':'');
  document.getElementById('knote').textContent='loading '+CS.iv+' candles…';
- try{const d=await bars(sym);if(route().s!==sym)return;if(KC)KC.kill();KC=kchart(el,d.intraday);KC.set(d.bars,true);if(SD)KC.levels(SD.lines||[]);
+ try{const d=await bars(sym);if(route().s!==sym)return;if(KC)KC.kill();KC=kchart(el,d.intraday);KC.set(d.bars,true);if(SD)KC.levels(SD.lines||[]);book(d.book);
   document.getElementById('knote').textContent=d.note||(d.bars.length?`${d.bars.length} candles`:'no candles for this period');
-  if(d.intraday||CS.iv=='1D')tailT=setInterval(async()=>{if(route().s!==sym){clearInterval(tailT);return}try{const t=await bars(sym,1);if(!t.bars.length||!KC)return;
+  if(d.intraday||CS.iv=='1D')tailT=setInterval(async()=>{if(route().s!==sym){clearInterval(tailT);return}try{const t=await bars(sym,1);book(t.book);if(t.ltp){document.getElementById('kpx').textContent=f2(t.ltp);if(SD&&SD.prev)document.getElementById('kchg').innerHTML=pc(100*(t.ltp/SD.prev-1))}if(!t.bars.length||!KC)return;
     const B=KC.bars.slice(),first=t.bars[0].time;while(B.length&&B[B.length-1].time>=first)B.pop();const all=B.concat(t.bars);
     const rng=KC.ch.timeScale().getVisibleLogicalRange();KC.set(all,false);if(rng)KC.ch.timeScale().setVisibleLogicalRange(rng)}catch(e){}},d.intraday?10000:30000);
  }catch(err){document.getElementById('knote').textContent='Chart not available: '+err}}
@@ -192,17 +212,18 @@ function setTf(kind,v){if(kind=='p'){CS.p=v;CS.iv=AUTO[v]}else{CS.iv=v;CS.p=DEFP
 function full(){FULL=!FULL;document.body.classList.toggle('full',FULL);document.getElementById('fs').textContent=FULL?'✕':'⛶'}
 async function loadStock(sym){
   const m=document.getElementById('main');FULL=false;document.body.classList.remove('full');
-  m.innerHTML=`<div id="khead"><span class="big" id="kpx">–</span> <span id="kchg"></span><button id="fs" onclick="full()">⛶</button></div>
+  m.innerHTML=`<div id="khead"><span class="big" id="kpx">–</span> <span id="kchg"></span><button id="pbtn" class="${PRESS?'on':''}" onclick="press()">⚖ Pressure</button><button id="fs" onclick="full()">⛶</button></div>
+   <div id="kbook" style="display:none"></div>
    <div class="kbar" id="tfiv">${IVS.map(v=>`<button data-v="${v}" onclick="setTf('iv','${v}')">${v}</button>`).join('')}</div>
    <div class="kbar" id="tfp">${PERS.map(v=>`<button data-v="${v}" onclick="setTf('p','${v}')">${v}</button>`).join('')}</div>
-   <div id="kc"></div><div id="knote"></div><div id="kinfo"><div class="empty">loading…</div></div>`;
+   <div id="kc"></div><div id="plg" style="display:${PRESS?'flex':'none'}"><span><b style="background:#00695c"></b>strong buyers</span><span><b style="background:#80cbc4"></b>buyers</span><span><b style="background:#ef9a9a"></b>sellers</span><span><b style="background:#c62828"></b>strong sellers</span></div><div id="knote"></div><div id="kinfo"><div class="empty">loading…</div></div>`;
   drawChart(sym);
   try{const d=await (await fetch(`/stock${Q}&s=${encodeURIComponent(sym)}`)).json();if(d.error)throw d.error;if(route().s!==sym)return;SD=d;
     document.getElementById('ttl').textContent=d.name&&d.name!==d.sym?d.name:sym.replace(/^Y:|^\w+:/,'');
     if(d.ltp){document.getElementById('kpx').textContent=f2(d.ltp);if(d.prev)document.getElementById('kchg').innerHTML=pc(100*(d.ltp/d.prev-1))}
     if(KC)KC.levels(d.lines||[]);
     let h=`<div class="tags">${d.tags.map(t=>`<span>${esc(t)}</span>`).join('')}</div>`;
-    h+=`<div class="lv"><span><b style="background:#f7a600"></b>EMA 9</span><span><b style="background:#2962ff"></b>EMA 21</span><span><b style="background:#8e24aa"></b>Bollinger</span>${d.lines.map(l=>`<span><b style="background:${l.c}"></b>${esc(l.t)} ${f2(l.p)}</span>`).join('')}</div>`;
+    h+=`<div class="lv"><span><b style="background:linear-gradient(90deg,#089981 50%,#f23645 50%)"></b>Volume: buyers / sellers (estimated from where each candle closes)</span><span><b style="background:#f7a600"></b>EMA 9</span><span><b style="background:#2962ff"></b>EMA 21</span><span><b style="background:#8e24aa"></b>Bollinger</span>${d.lines.map(l=>`<span><b style="background:${l.c}"></b>${esc(l.t)} ${f2(l.p)}</span>`).join('')}</div>`;
     if(d.deals.length)h+='<div class="sec">Block deals (30 days)</div>'+card(d.deals.map(r=>`<div class="row"><div class="l"><div class="t" style="font-size:13px">${esc(r.client)}<span class="pill ${r.side=='BUY'?'':'r'}">${r.side}</span></div><div class="s">${esc(r.date)} · ${qty(r.qty)} @ ${f2(r.price)}</div></div><div class="r"><div class="p">${cr(r.cr)}</div></div></div>`));
     h+='<div class="sec">News (7 days)</div>'+card(d.news.map(newsRow),'no news found');
     document.getElementById('kinfo').innerHTML=h;

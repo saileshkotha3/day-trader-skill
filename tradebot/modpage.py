@@ -429,8 +429,19 @@ def chart(kite, sym, iv="1D", period="1Y", tail=False):
             return dict(error=f"{name}: not found on NSE/BSE")
         bars = _kite_bars(kite, tok, iv, days)
         ltp = None
+    book = None
+    if not sym.startswith("Y:"):   # live order book: total pending buy vs sell quantity (Kite quote)
+        try:
+            k = ("BSE:" if name.upper() == "SENSEX" else "NSE:") + name.upper()
+            q = kite.kc.quote([k])[k]
+            b, s_ = q.get("buy_quantity") or 0, q.get("sell_quantity") or 0
+            ltp = q.get("last_price") or ltp
+            if b + s_:
+                book = dict(buy=b, sell=s_, pct=round(100 * b / (b + s_), 1))
+        except Exception:
+            pass
     out = dict(sym=sym, iv=iv, period=period, bars=bars, ltp=ltp or (bars[-1]["close"] if bars else None), note=note,
-               intraday=iv not in ("1D", "1W", "1M"))
+               intraday=iv not in ("1D", "1W", "1M"), book=book)
     _cc[key] = (time.time(), out)
     if len(_cc) > 60:
         for k in sorted(_cc, key=lambda k: _cc[k][0])[:20]:

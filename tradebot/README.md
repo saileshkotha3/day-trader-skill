@@ -549,3 +549,8 @@ MACD 12,26,9, ADX 14 (+DI/-DI), RSI 14 (20/80), Stoch 5,5,5 (30/70); bot levels 
 as dashed lines. Touch a candle for O H L C V and indicator values. ⛶ = full screen. The last candle refreshes every 10 s
 (intraday). Limits (Kite data): 1m back 60 days, 5m 200 days, 15m 400 days, 1h about 3 years, daily/weekly/monthly about 25 years.
 Global indices come from Yahoo (1m back 7 days, 5-30m 60 days).
+Volume: bars at the bottom of the price pane, each split into BUYERS (green) and SELLERS (red), estimated from where the
+candle closes in its range (close at the high = 100% buyers, at the low = 100% sellers; Kite gives no real buy/sell split
+per candle). ⚖ Pressure colours candles by that split: dark green >= 65% buyers, light green 50-65, light red 35-50, dark
+red < 35. Touch a candle for "Buyers x% / Sellers y%". The bar above the chart is the LIVE order book from Kite: total
+pending bids vs asks right now (refreshes every 10 s).
