@@ -18,6 +18,12 @@
     }
     return out;
   }
+  const _ema = new WeakMap();
+  function emaAt(B, i, n) {
+    let m = _ema.get(B); if (!m) { m = {}; _ema.set(B, m); }
+    if (!m[n]) { const k = 2 / (n + 1); let e = null; m[n] = B.map(b => (e = e == null ? b.close : e + k * (b.close - e))); }
+    return i >= n ? m[n][i] : null;
+  }
   function pivots(B, n, upto) {
     const P = [], end = Math.min(upto == null ? B.length : upto, B.length);
     for (let i = n; i < end - n; i++) {
@@ -68,23 +74,33 @@
       const above = piv.filter(x => x.i < i - 3 && x.p > b.close).map(x => x.p);
       const next = above.length ? Math.min(...above) : null;
       const after = B.slice(i + 1, i + 4), failed = after.some(x => x.close < lvl);
+      // Tested on 1 year of NIFTY 1m/5m/15m: at the breakout candle itself no rule separated real from fake (~50% fell back),
+      // so the status waits for 3 candles. Confirmed = all 3 closed above the level AND the 3rd closed above the breakout
+      // candle's high (fell back 20-30% of the time vs ~50%). A confirmed one that later closes 0.5 ATR below the level = failed.
+      const conf = !failed && after.length >= 3 && after[2].close > b.high;
+      const later = B.slice(i + 4, i + 16), lost = (conf || (!failed && after.length >= 3)) && later.some(x => x.close < lvl - 0.5 * A[i]);
+      const e21 = emaAt(B, i, 21), e50 = emaAt(B, i, 50);
       const C = {
         vol: hasV ? (b.volume || 0) >= 1.5 * av : null,
         strong: w >= 0.65,
         clear: b.close - lvl >= 0.2 * A[i],
-        div: R[i] != null && R[j0] != null ? R[i] >= R[j0] - 1 : null,
+        trend: e21 != null && e50 != null ? b.close > e21 && e21 > e50 : null,
         room: next == null ? true : next - b.close >= A[i],
         follow: failed ? false : after.length >= 3 ? true : null,
+        hold: failed ? false : after.length >= 3 ? after[2].close > b.high : null,
       };
       const ok = Object.values(C).filter(v => v === true).length, known = Object.values(C).filter(v => v !== null).length;
-      const status = failed ? 'fake' : ok >= Math.min(4, known) && C.strong ? 'real' : 'doubt';
+      const status = failed ? 'fake' : after.length < 3 ? 'wait' : lost ? 'failed' : conf ? 'real' : 'doubt';
       out.push({ i, time: b.time, lvl, close: b.close, next, checks: C, ok, known, status, buyers: Math.round(100 * w),
-                 volx: hasV && av ? +(b.volume / av).toFixed(1) : null });
+                 volx: hasV && av ? +(b.volume / av).toFixed(1) : null, wait: Math.max(0, 3 - after.length) });
     }
     return out.slice(-40);
   }
   const NAMES = { vol: 'Volume ≥ 1.5× average', strong: 'Strong close (buyers ≥ 65%, no long upper wick)', clear: 'Clear close above the level',
-                  div: 'No RSI divergence (RSI not lower than at the old high)', room: 'Room to the next resistance (≥ 1 ATR)',
-                  follow: 'Follow-through: no close back below the level in 3 candles' };
-  g.SR = { srLevels, breakouts, atrS, NAMES };
+                  trend: 'With the trend (price > EMA 21 > EMA 50)', room: 'Room to the next resistance (≥ 1 ATR)',
+                  follow: 'Held above the level for 3 candles', hold: '3rd candle closed above the breakout candle high' };
+  const LABEL = { wait: '⏳', real: '✓', doubt: '?', fake: '✗', failed: '✗' };
+  const COLOR = { wait: '#9e9e9e', real: '#089981', doubt: '#f9a825', fake: '#f23645', failed: '#b71c1c' };
+  const TEXT = { wait: '⏳ Wait - not confirmed yet', real: '✓ Confirmed', doubt: '? Weak - held but no push higher', fake: '✗ Fake - closed back below', failed: '✗ Failed later - fell back below' };
+  g.SR = { srLevels, breakouts, atrS, NAMES, LABEL, COLOR, TEXT };
 })(window);

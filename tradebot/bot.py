@@ -140,10 +140,12 @@ class Telegram:
         self.chats = [int(c) for c in chat_ids if int(c)]
         self.offset = 0
 
-    KEYBOARD = {"keyboard": [["\U0001f7e2 Buy CE", "\U0001f534 Buy PE", "\U0001f4b0 Sell all"],   # fast paper trade (1-sec P&L)
-                             ["\U0001f4c8 Chart", "\U0001f7e2 Live", "\U0001f4fa View", "\U0001f6d2 Trade"],   # Start/Stop/Status/Signal/Hours/Help: type them or use Menu
-                             ["\U0001f4ca Web chart", "\U0001f4c5 Today", "\U0001f4d0 Levels", "\U0001f511 Login"],
-                             ["\U0001f4cb Modules", "\u2699\ufe0f Settings", "\U0001f9ea Backtest", "\U0001f504 Update"]],
+    # Main buttons: pages on the left, fast paper trade on the right. Chart / Live / View / Trade / Levels / Backtest still work
+    # as /chart /live /view /trade /levels /backtest (Menu button), they are just off the keyboard.
+    KEYBOARD = {"keyboard": [["\U0001f4ca Web chart", "\U0001f7e2 Buy CE"],
+                             ["\U0001f4cb Modules", "\U0001f534 Buy PE"],
+                             ["\U0001f504 Update", "\U0001f4b0 Sell all"],
+                             ["\U0001f511 Login", "\U0001f4c5 Today", "\u2699\ufe0f Settings"]],
                 "resize_keyboard": True, "is_persistent": True}
     COMMANDS = [  # Telegram's blue Menu button (max 100); order = most used first
         ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("web", "REAL-TIME NIFTY chart (works away from home)"), ("weblog", "Web chart link problem? Shows the reason"), ("modules", "Your modules with unread counts (pinned)"), ("brief", "Morning brief now: market news, block deals, EARLY WATCH, your stocks' news"), ("news", "Check big news on your stocks now"), ("buyce", "FAST paper buy ATM CE, live P&L every sec"), ("buype", "FAST paper buy ATM PE, live P&L every sec"), ("sell", "FAST paper sell all open"), ("chart", "NIFTY 1m 5m 15m 30m chart (or /chart RELIANCE 5m 1d)"), ("kc", "Kite-style chart of any share, all periods: /kc RELIANCE"), ("live", "LIVE NIFTY chart every 5 sec + paper Buy/Sell under it"), ("view", "View-only live chart group: /view on | off"), ("dip", "Dip-reversal CE signal: paper log and record"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),

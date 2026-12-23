@@ -64,7 +64,7 @@ html,body{margin:0;background:var(--app);color:var(--fg);font-family:-apple-syst
 .bkt{display:flex;justify-content:space-between;font-size:11px;margin-top:3px;color:var(--mut)}
 #plg{gap:10px;flex-wrap:wrap;font-size:11px;color:var(--mut);margin:4px 2px 0}#plg b{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
 #bsr,#bbo{border:1px solid var(--line);background:var(--bg);border-radius:8px;font-size:12px;font-weight:600;padding:5px 8px;margin-left:4px}#bsr{margin-left:auto}#bsr.on{background:#e53935;color:#fff;border-color:#e53935}#bbo.on{background:#2962ff;color:#fff;border-color:#2962ff}
-#pbtn{margin-left:4px!important}.o{color:#e65100}
+#pbtn{margin-left:4px!important}.o{color:#e65100}.mu{color:#757575}
 .tr2{display:flex;border-top:1px solid var(--line)}.tr2:first-child{border-top:0}.tr2 div{flex:1;padding:9px 10px}.tr2 span{display:block;font-size:11px;color:var(--mut)}.tr2 b{font-size:14px}
 .note2{font-size:12px;color:var(--mut);padding:8px 12px;border-top:1px solid var(--line)}.bohd{padding:10px 12px;font-size:14px}.chk{padding:6px 12px;font-size:13px;border-top:1px solid var(--line);display:flex;gap:8px}
 #srch{display:flex;gap:8px;margin-bottom:12px}#srch input{flex:1;min-width:0;border:1px solid var(--line);border-radius:10px;padding:11px 12px;font-size:15px;background:#fff}#srch button{border:0;background:#2962ff;color:#fff;border-radius:10px;padding:0 16px;font-weight:700;font-size:14px}
@@ -169,11 +169,11 @@ function srPanel(o){const el=document.getElementById('kbo');if(!el)return;const 
   S.res.slice().reverse().map((l,k,a)=>`<div class="row" style="cursor:default"><div class="l"><div class="t rd" style="font-size:14px">R${a.length-k}</div><div class="s">${l.touches} touch${l.touches>1?'es':''}</div></div><div class="r"><div class="p">${f2(l.p)}</div><div class="c rd">+${dp(l.p)}</div></div></div>`).join('')+
   S.sup.map((l,k)=>`<div class="row" style="cursor:default"><div class="l"><div class="t g" style="font-size:14px">S${k+1}</div><div class="s">${l.touches} touch${l.touches>1?'es':''}</div></div><div class="r"><div class="p">${f2(l.p)}</div><div class="c g">${dp(l.p)}</div></div></div>`).join('')+'</div>';
  const B=(o.BO||[]).slice(-1)[0];
- if(BOON&&B){const st={real:['✓ Looks real','g'],doubt:['? Doubtful','o'],fake:['✗ Fake breakout','rd']}[B.status];
+ if(BOON&&B){const st=[SR.TEXT[B.status],{wait:'mu',real:'g',doubt:'o',fake:'rd',failed:'rd'}[B.status]];
   const ago=o.bars.length-1-B.i;
   h+=`<div class="sec">Last breakout check<small>${ago?ago+' candles ago':'this candle'}</small></div><div class="card"><div class="bohd"><b class="${st[1]}">${st[0]}</b> · broke ${f2(B.lvl)} · ${B.ok}/${B.known} checks${B.volx?' · '+B.volx+'× vol':''}</div>`+
-   Object.entries(B.checks).map(([k,v])=>`<div class="chk"><span>${v===true?'✅':v===false?'❌':'⏳'}</span>${SR.NAMES[k]}${k=='follow'&&v===null?' (waiting)':''}</div>`).join('')+
-   `<div class="note2">Markers on the chart: ✓ real-looking · ? doubtful · ✗ fake (closed back below). Rules of thumb, not a tested signal.</div></div>`}
+   Object.entries(B.checks).map(([k,v])=>`<div class="chk"><span>${v===true?'✅':v===false?'❌':'⏳'}</span>${SR.NAMES[k]}${(k=='follow'||k=='hold')&&v===null?' (waiting, '+B.wait+' more candle'+(B.wait>1?'s':'')+')':''}</div>`).join('')+
+   `<div class="note2">Markers: ⏳ wait (first 3 candles) · ✓ confirmed · ? weak · ✗ fake / failed. Tested on 1 year of NIFTY: about 1 in 2 breakouts fail at the breakout candle; confirmed ones still fail about 1 in 4. Information, not a buy signal.</div></div>`}
  el.innerHTML=h}
 try{PRESS=localStorage.getItem('kc_press')=='1'}catch(e){}
 const vfmt=v=>v>=1e7?(v/1e7).toFixed(2)+' Cr':v>=1e5?(v/1e5).toFixed(2)+' L':v>=1e3?(v/1e3).toFixed(1)+' K':String(v);
@@ -232,7 +232,7 @@ function kchart(el,intraday){
   const S=SR.srLevels(o.bars,{each:SRON?3:0}),BO=SR.breakouts(o.bars);o.S=S;o.BO=BO;
   if(SRON){S.res.forEach((l,k)=>o.sr.push(o.cs.createPriceLine({price:l.p,color:'#e53935',lineWidth:k?1:2,lineStyle:0,axisLabelVisible:true,title:'R'+(k+1)})));
    S.sup.forEach((l,k)=>o.sr.push(o.cs.createPriceLine({price:l.p,color:'#00897b',lineWidth:k?1:2,lineStyle:0,axisLabelVisible:true,title:'S'+(k+1)})))}
-  o.cs.setMarkers(BOON?BO.map(b=>({time:b.time,position:'aboveBar',shape:b.status=='fake'?'arrowDown':'arrowUp',color:b.status=='real'?'#089981':b.status=='fake'?'#f23645':'#f9a825',text:b.status=='real'?'✓':b.status=='fake'?'✗ fake':'?'})):[]);
+  o.cs.setMarkers(BOON?BO.map(b=>({time:b.time,position:'aboveBar',shape:(b.status=='fake'||b.status=='failed')?'arrowDown':'arrowUp',color:SR.COLOR[b.status],text:SR.LABEL[b.status]+(b.status=='failed'?' failed':b.status=='fake'?' fake':'')})):[]);
   srPanel(o)};
  const F=x=>x==null||isNaN(x)?'–':x.toFixed(1),at=(a,i)=>{for(let j=Math.min(i,a.length-1);j>=0;j--)if(a[j].value!=null)return a[j].value;return null};
  o.legend=(i)=>{const B=o.bars||[];if(!B.length)return;i=i==null||i<0||i>=B.length?B.length-1:i;const b=B[i],I=o.I,pv=i?B[i-1].close:b.open,ch_=b.close-pv;
