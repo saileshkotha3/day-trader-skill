@@ -1411,6 +1411,8 @@ def swing_early(cfg, kite, tg, state):
         return
     state["slot"] = (n.date(), slot)
     try:
+        for m in stock_swing.fake_check(cfg, kite):   # alerted breakouts that fell back below the level
+            inbox.add(cfg, "breakout", m) if inbox.on(cfg) else tg.send(m)
         for m in stock_swing.early_check(cfg, kite, n.time(), n.date()):
             if inbox.on(cfg):
                 inbox.add(cfg, "breakout", m)   # rings too while push_modules has breakout

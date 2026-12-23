@@ -1265,6 +1265,37 @@ def vol_fraction(t):
     return 1.0
 
 
+def fake_check(cfg, kite):
+    """Breakouts alerted today that fell back more than 1% below their level -> one warning each (possible fake breakout)."""
+    try:
+        with open(WATCH) as fh:
+            W = json.load(fh)
+    except (OSError, ValueError):
+        return []
+    piv = {x["stock"]: x["pivot"] for x in W.get("stocks", [])}
+    todo = [s for s in W.get("alerted", []) if s in piv and s not in W.get("fake_warned", [])]
+    if not todo:
+        return []
+    try:
+        q = kite.kc.ltp(["NSE:" + s for s in todo])
+    except Exception as e:
+        print("fake check:", e)
+        return []
+    held = {p["stock"] for p in load_ledger().get("open", [])}
+    out = []
+    for s in todo:
+        ltp = (q.get("NSE:" + s) or {}).get("last_price")
+        if ltp and ltp < piv[s] * 0.99:
+            W.setdefault("fake_warned", []).append(s)
+            out.append(f"\u26a0\ufe0f POSSIBLE FAKE BREAKOUT {s}: now {ltp:,.2f}, back {100 * (1 - ltp / piv[s]):.1f}% below the breakout level "
+                       f"{piv[s]:,.2f}." + (" You hold it on paper: the stop still protects it; a close below the level is a warning sign."
+                                           if s in held else " Avoid chasing it until it closes back above the level."))
+    if out:
+        with open(WATCH, "w") as fh:
+            json.dump(W, fh, indent=1)
+    return out
+
+
 def early_check(cfg, kite, now_t, today):
     set_trend(cfg)
     """Called by the bot during market hours. Returns Telegram messages for new early breakouts (paper-buys them)."""

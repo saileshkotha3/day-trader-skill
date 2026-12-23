@@ -554,3 +554,16 @@ candle closes in its range (close at the high = 100% buyers, at the low = 100% s
 per candle). ⚖ Pressure colours candles by that split: dark green >= 65% buyers, light green 50-65, light red 35-50, dark
 red < 35. Touch a candle for "Buyers x% / Sellers y%". The bar above the chart is the LIVE order book from Kite: total
 pending bids vs asks right now (refreshes every 10 s).
+
+### Support / resistance and fake-breakout check
+- Stock charts: S/R button = nearest 3 resistances (red R1-R3) and supports (green S1-S3) from swing highs/lows
+  (grouped within half an ATR; touches shown). If you hold the stock on paper: entry, stop, R1/S1 distance and
+  reward:risk, with a warning when resistance is closer than your stop.
+- NIFTY live chart: while a paper trade is open, the nearest 5-min swing resistance and support are drawn and shown
+  under the trade (points away), with a warning when price is right at it.
+- ✓✗ button = every breakout above the previous 20 candles' high is marked: ✓ real-looking, ? doubtful, ✗ fake (closed
+  back below within 3 candles). Checks: volume >= 1.5x, strong close (buyers >= 65%), clear close above, no RSI
+  divergence, room to the next resistance (>= 1 ATR), follow-through. The last breakout's checklist is under the chart.
+- Telegram / 🚀 Breakouts: if a stock the bot alerted falls back more than 1% below its breakout level the same day ->
+  "POSSIBLE FAKE BREAKOUT" (once per stock).
+Rules of thumb, not backtested yet.

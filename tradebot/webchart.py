@@ -321,6 +321,9 @@ class Web:
                 if u.path == "/":
                     with open(os.path.join(HERE, "webchart.html"), encoding="utf-8") as f:
                         self._ok(f.read(), "text/html; charset=utf-8")
+                elif u.path == "/sr.js":
+                    with open(os.path.join(HERE, "sr.js"), encoding="utf-8") as f:
+                        self._ok(f.read(), "application/javascript; charset=utf-8")
                 elif u.path == "/m":
                     with open(os.path.join(HERE, "modules.html"), encoding="utf-8") as f:
                         self._ok(f.read(), "text/html; charset=utf-8")

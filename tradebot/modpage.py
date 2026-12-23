@@ -256,7 +256,13 @@ def stock(kite, sym):
             q, prev = qq["last_price"], (qq.get("ohlc") or {}).get("close")
     except Exception:
         pass
-    return dict(sym=sym, name=name, ltp=q, prev=prev, lines=lines, tags=tags, news=news, deals=deals)
+    trade = None   # your open swing paper trade in this stock (entry, stop, qty)
+    for t in _load("swing_paper.json", {}).get("open", []):
+        if t.get("stock") == sym:
+            trade = dict(entry=t.get("entry"), stop=t.get("stop"), qty=t.get("qty"), how=t.get("how", ""), since=t.get("entry_date"))
+            lines += [dict(p=t["entry"], c="#131722", t="your entry")]
+            break
+    return dict(sym=sym, name=name, ltp=q, prev=prev, lines=lines, tags=tags, news=news, deals=deals, trade=trade)
 
 
 # ---------------- 🌍 Indices module ----------------
