@@ -578,7 +578,23 @@ WEB = Web()
 
 def buttons(link):
     """Telegram inline buttons: open inside Telegram (Mini App) + open in the browser."""
-    rows = [[{"text": "\U0001f310 Open in browser", "url": link}]]
+    rows = [[{"text": "\U0001f310 Open in browser", "url": link}, {"text": "\U0001f5a5 Open on my PC", "callback_data": "tb:pc:chart"}]]
     if link.startswith("https://"):   # Telegram opens only https pages inside the app
         rows.insert(0, [{"text": "\U0001f4ca Open live chart in Telegram", "web_app": {"url": link}}])
     return rows
+
+
+def open_on_pc(page="chart"):
+    """Open the chart / Modules page in the PC's default browser (the bot runs on the PC). Returns an error text or None."""
+    if not getattr(WEB, "local", None):
+        return "Web chart is not running yet - tap \U0001f4ca Web chart first."
+    url = WEB.local.replace("/?k=", "/m?k=") if page == "modules" else WEB.local
+    try:
+        if os.name == "nt":
+            os.startfile(url)
+        else:
+            import webbrowser
+            webbrowser.open(url)
+    except Exception as e:
+        return f"Could not open the browser on the PC: {e}"
+    return None

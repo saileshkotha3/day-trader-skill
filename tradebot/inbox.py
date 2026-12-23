@@ -99,7 +99,7 @@ def markup(B=None, chat=0):
     rows = [b[i:i + 2] for i in range(0, len(b), 2)]
     lk = page_link()
     if lk and int(chat or 0) > 0:   # Telegram allows Mini App buttons in private chats only
-        rows.insert(0, [{"text": "\U0001f4f1 Open Modules page (live tables + charts)", "web_app": {"url": lk}}])
+        rows.insert(0, [{"text": "\U0001f4f1 Open Modules page", "web_app": {"url": lk}}, {"text": "\U0001f5a5 On my PC", "callback_data": "tb:pc:modules"}])
     return {"inline_keyboard": rows}
 
 

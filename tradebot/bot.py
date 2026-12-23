@@ -544,6 +544,12 @@ def handle(m, cfg, kite, tg, live):
                 MAN.show(cfg, kite, tg, chat, now(), MAN.sell(kite, None if act[1] == "all" else int(act[1]), now()), msg_id=here)
             else:
                 MAN.show(cfg, kite, tg, chat, now(), msg_id=here)
+        elif data.startswith("pc:"):   # "Open on my PC": open the page in the PC's browser
+            pg = data.split(":")[1]
+            if pg == "chart" or not getattr(webchart.WEB, "local", None):
+                webchart.WEB.start(cfg, kite, MAN, tg)
+            err = webchart.open_on_pc(pg)
+            tg.send(err or ("\U0001f5a5 Opened on your PC's screen" + (" (Modules page)." if pg == "modules" else " (live chart).")), chat)
         elif data.startswith("mod:"):   # pinned MODULES message: show this module's new messages
             for t in inbox.read(cfg, data.split(":", 1)[1]):
                 tg.send(t, chat)
