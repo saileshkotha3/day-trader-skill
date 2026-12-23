@@ -67,6 +67,7 @@ html,body{margin:0;background:var(--app);color:var(--fg);font-family:-apple-syst
 #pbtn{margin-left:4px!important}.o{color:#e65100}.mu{color:#757575}
 .tr2{display:flex;border-top:1px solid var(--line)}.tr2:first-child{border-top:0}.tr2 div{flex:1;padding:9px 10px}.tr2 span{display:block;font-size:11px;color:var(--mut)}.tr2 b{font-size:14px}
 .note2{font-size:12px;color:var(--mut);padding:8px 12px;border-top:1px solid var(--line)}.bohd{padding:10px 12px;font-size:14px}.chk{padding:6px 12px;font-size:13px;border-top:1px solid var(--line);display:flex;gap:8px}
+.ico{border:1px solid #e0e3eb;background:#fff;border-radius:6px;padding:3px 7px;font-size:13px;margin-left:4px;line-height:1.2}
 #srch{display:flex;gap:8px;margin-bottom:12px}#sbox{position:relative;flex:1;min-width:0}
 #srch #sx{display:none;color:#999!important;background:none!important;padding:6px!important;font-weight:400;position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:none;font-size:16px;color:#999;padding:6px}
 #sugg{display:none;position:absolute;left:0;right:0;top:calc(100% + 4px);background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 18px rgba(0,0,0,.12);z-index:20;overflow:hidden}
@@ -84,7 +85,7 @@ html.wide #kright .sec:first-child{margin-top:0}
 html.wide .tiles{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}html.wide .tile.wide{grid-column:span 2}
 body.full #main.stock{display:block}body.full #kright{display:none}
 </style></head><body>
-<div id="bar"><button id="back" onclick="history.back()">←</button><h1 id="ttl">📋 Modules</h1><span id="st"></span><a id="chartlink" href="#">📊 Chart</a></div>
+<div id="bar"><button id="back" onclick="history.back()">←</button><h1 id="ttl">📋 Modules</h1><span id="st"></span><button class="ico" id="obr" title="Open in browser" onclick="openBrowser()">🌐</button><button class="ico" id="opc" title="Open on my PC" onclick="openPC(route().s?'s/'+route().s:'modules')">🖥</button><a id="chartlink" href="#">📊 Chart</a></div>
 <div id="main"></div><div id="toast"></div>
 <script>
 const WIDE=matchMedia('(min-width:900px) and (min-aspect-ratio:4/3)').matches;if(WIDE)document.documentElement.classList.add('wide');
@@ -298,4 +299,11 @@ async function load(){
   }catch(e){document.getElementById('st').textContent='reconnecting…'}
 }
 draw();load();setInterval(load,5000);if(route().s)loadStock(route().s);
+</script><script>
+// 🌐 / 🖥 icons: open this page in the phone's browser (only shown inside Telegram) or on the PC screen (hidden on the PC itself)
+function inTg(){try{return !!(window.Telegram&&Telegram.WebApp&&Telegram.WebApp.initData)}catch(e){return false}}
+function openBrowser(){const u=location.href;try{if(inTg()){Telegram.WebApp.openLink(u);return}}catch(e){}window.open(u,'_blank')}
+function openPC(page){fetch('/openpc'+location.search+'&page='+encodeURIComponent(page),{method:'POST'}).then(r=>r.json()).then(d=>(window.toast||alert)(d.ok?'🖥 '+d.msg:d.msg)).catch(()=>(window.toast||alert)('Could not reach the PC'))}
+document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('obr'),p=document.getElementById('opc');
+ if(b&&!inTg())b.style.display='none';if(p&&/^(127\.0\.0\.1|localhost)$/.test(location.hostname))p.style.display='none'});
 </script></body></html>

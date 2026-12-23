@@ -172,11 +172,24 @@ class Telegram:
         ("lttest", "TEST: long-term vision (8 years)"), ("m17test", "TEST: NIFTY minute-17 options"),
         ("backtest", "TEST: options /backtest 2026-11-24 2026-11-27")]
 
+    def keyboard_for(self, chat):
+        """Main keyboard. With the https (Tailscale) link, Web chart and Modules open the page straight away inside
+        Telegram (no message first). Private chats only; otherwise / without https they stay normal buttons."""
+        try:
+            lk = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "web_link.txt")).read().strip()
+        except OSError:
+            lk = ""
+        if not lk.startswith("https://") or int(chat or 0) <= 0:
+            return self.KEYBOARD
+        pages = {"\U0001f4ca Web chart": lk, "\U0001f4cb Modules": lk.replace("/?k=", "/m?k=")}
+        rows = [[{"text": b, "web_app": {"url": pages[b]}} if b in pages else b for b in row] for row in self.KEYBOARD["keyboard"]]
+        return dict(self.KEYBOARD, keyboard=rows)
+
     def send(self, text, chat=None, keyboard=False, inline=None):
         for c in ([chat] if chat else self.chats):
             data = {"chat_id": c, "text": text[:4000], "disable_web_page_preview": True}
             if keyboard:
-                data["reply_markup"] = json.dumps(self.KEYBOARD)
+                data["reply_markup"] = json.dumps(self.keyboard_for(c))
             if inline:
                 data["reply_markup"] = json.dumps({"inline_keyboard": inline})
             try:

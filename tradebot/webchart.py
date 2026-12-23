@@ -288,6 +288,9 @@ class Web:
                     self.send_response(403)
                     self.end_headers()
                     return
+                if u.path == "/openpc":   # 🖥 icon on the pages: open this page in the PC's browser
+                    err = open_on_pc(q.get("page", ["chart"])[0])
+                    return self._ok(json.dumps({"ok": not err, "msg": err or "Opened on your PC"}), "application/json")
                 if u.path == "/mread":   # Modules page: this module's messages are read now
                     try:
                         import inbox
