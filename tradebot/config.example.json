@@ -199,5 +199,7 @@
   "chart_live_min": 10,
   "live_view_chat": "",
   "live_view_every": 5,
-  "live_view_link": ""
+  "live_view_link": "",
+  "good_short": true,
+  "good_near_pts": 20
 }

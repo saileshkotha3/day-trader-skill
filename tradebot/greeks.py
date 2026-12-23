@@ -280,8 +280,17 @@ def compact(kite, now, cfg=None, side=None, manual=False):
     px = {sd: (best[sd]["ask"] or best[sd]["ltp"]) for sd in sides}
     LAST_BEST.clear()
     LAST_BEST.update({sd: dict(sym=best[sd]["sym"], strike=best[sd]["strike"], px=px[sd], t=now) for sd in sides})
-    parts = [f"{sd} {best[sd]['strike']}" + (f" Rs {px[sd]:.1f}" if show_amt and px[sd] else "") for sd in sides]
-    line = f"NIFTY {s['exp']:%d %b} | " + " | ".join(parts)
+    short = (cfg or {}).get("good_short", True)
+    lots = int((cfg or {}).get("man_lots") or (cfg or {}).get("fav_lots", 10) or 10)
+    if short:   # short + crisp: one line per side, the amount for your lots on the same line
+        dot = {"CE": "\U0001f7e2", "PE": "\U0001f534"}
+        line = f"NIFTY \u00b7 {s['exp']:%d %b} expiry" + "".join(
+            f"\n{dot[sd]} {sd} {best[sd]['strike']}" + (f" \u20b9{px[sd]:.1f}" if px[sd] else "")
+            + (f" \u00b7 {lots} lots \u20b9{inr(px[sd] * best[sd]['lot'] * lots)}" if show_amt and px[sd] else "") for sd in sides)
+        show_amt = False
+    else:
+        parts = [f"{sd} {best[sd]['strike']}" + (f" Rs {px[sd]:.1f}" if show_amt and px[sd] else "") for sd in sides]
+        line = f"NIFTY {s['exp']:%d %b} | " + " | ".join(parts)
     if show_amt:
         lots = int((cfg or {}).get("man_lots") or (cfg or {}).get("fav_lots", 10) or 10)
         amts = [f"{sd} Rs {inr(px[sd] * best[sd]['lot'] * lots)}" for sd in sides if px[sd]]
@@ -289,7 +298,10 @@ def compact(kite, now, cfg=None, side=None, manual=False):
             line += f"\n{lots} lots: " + " | ".join(amts)
     if manual and (not dt.time(9, 15) <= now.time() <= fo_close(cfg) or now.weekday() >= 5):
         line += " (market closed)"
-    flow = direction_lines(kite, now)
+    flow = direction_lines(kite, now, short=short)
+    if short:
+        kl = key_levels(kite, now, cfg)
+        flow = (flow + "\n" if flow else "") + kl if kl else flow
     try:
         import dip   # dip-reversal CE setup (5-min, 10:30-13:00, up-days) - paper-tracked
         dl = dip.line(kite, now, LAST_BEST.get("CE"), cfg)
@@ -324,7 +336,37 @@ def direction_split(closes, first_open=None):
     return u, 100 - u, (closes[-1] - (first_open if first_open is not None else closes[0])) if closes else 0.0
 
 
-def direction_lines(kite, now, cfg_sr=True):
+def key_levels(kite, now, cfg=None):
+    """'Key S 25456 (-218) | R 25690 (+16)' = nearest 5-min swing low below / swing high above (today + yesterday),
+    plus one warning line when price is close to it: CE near resistance, PE near support (good_near_pts, default 20)."""
+    try:
+        from kite_io import NIFTY_TOKEN
+        c = kite.candles(NIFTY_TOKEN, now - dt.timedelta(days=4), now, "5minute")
+        c = c[c.index.date >= sorted(set(c.index.date))[-2]] if len(c) else c
+        if len(c) < 15:
+            return ""
+        h, l, px, n = list(c["high"]), list(c["low"]), float(c["close"].iloc[-1]), 3
+        hi = [h[i] for i in range(n, len(h) - n) if h[i] == max(h[i - n:i + n + 1])]
+        lo = [l[i] for i in range(n, len(l) - n) if l[i] == min(l[i - n:i + n + 1])]
+        hi += [max(h)]; lo += [min(l)]   # day/yesterday extremes count too
+        R = min([x for x in hi if x > px + 2], default=None)
+        S = max([x for x in lo if x < px - 2], default=None)
+        if R is None and S is None:
+            return ""
+        out = "Key " + " | ".join(t for t in (S and f"S {S:,.0f} ({S - px:+.0f})", R and f"R {R:,.0f} ({R - px:+.0f})") if t)
+        near = float((cfg or {}).get("good_near_pts", 20) or 20)
+        w = []
+        if R is not None and R - px <= near:
+            w.append(f"CE: resistance only {R - px:.0f} pts away")
+        if S is not None and px - S <= near:
+            w.append(f"PE: support only {px - S:.0f} pts away")
+        return out + ("\n\u26a0\ufe0f " + " \u00b7 ".join(w) if w else "")
+    except Exception as e:
+        print("key levels failed:", e)
+        return ""
+
+
+def direction_lines(kite, now, cfg_sr=True, short=False):
     """'Running 15 min (10:15-10:22)': the current 15-min candle so far, from its 10:15 open to now; then
     'Last 15 min' / 'Last 5 min' = the last 15 / 5 one-minute candles. All from NIFTY 1-min candles."""
     try:
@@ -347,17 +389,19 @@ def direction_lines(kite, now, cfg_sr=True):
         def sr(w):   # support = lowest low, resistance = highest high of that window, in points from the price now
             if not cfg_sr:
                 return ""
-            return f" | S {float(w['low'].min()) - px:+.0f} / R {float(w['high'].max()) - px:+.0f}"
+            a, b = float(w['low'].min()) - px, float(w['high'].max()) - px
+            return f" \u00b7 S{a:+.0f} R{b:+.0f}" if short else f" | S {a:+.0f} / R {b:+.0f}"
         start = now.replace(minute=now.minute - now.minute % 15, second=0, microsecond=0)   # 10:22 -> 10:15
         r = c[c.index >= start]
         if len(r):
             u, d, net = direction_split(list(r["close"]), r.iloc[0]["open"])
-            out.append(f"Running 15 min ({start:%H:%M}-{r.index[-1]:%H:%M}): {u}% up / {d}% down ({net:+.0f} pts){sr(r)}")
+            out.append(f"Run 15m {u}%\u2191 {net:+.0f}{sr(r)}" if short else
+                       f"Running 15 min ({start:%H:%M}-{r.index[-1]:%H:%M}): {u}% up / {d}% down ({net:+.0f} pts){sr(r)}")
         for n in (15, 5):
             w = c.iloc[-n:]
             before = c.iloc[-n - 1]["close"] if len(c) > n else w.iloc[0]["open"]
             u, d, net = direction_split(list(w["close"]), before)
-            out.append(f"Last {n} min: {u}% up / {d}% down ({net:+.0f} pts){sr(w)}")
+            out.append(f"Last {n}m {u}%\u2191 {net:+.0f}{sr(w)}" if short else f"Last {n} min: {u}% up / {d}% down ({net:+.0f} pts){sr(w)}")
         return "\n".join(out)
     except Exception:
         return ""
