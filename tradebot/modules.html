@@ -67,7 +67,11 @@ html,body{margin:0;background:var(--app);color:var(--fg);font-family:-apple-syst
 #pbtn{margin-left:4px!important}.o{color:#e65100}.mu{color:#757575}
 .tr2{display:flex;border-top:1px solid var(--line)}.tr2:first-child{border-top:0}.tr2 div{flex:1;padding:9px 10px}.tr2 span{display:block;font-size:11px;color:var(--mut)}.tr2 b{font-size:14px}
 .note2{font-size:12px;color:var(--mut);padding:8px 12px;border-top:1px solid var(--line)}.bohd{padding:10px 12px;font-size:14px}.chk{padding:6px 12px;font-size:13px;border-top:1px solid var(--line);display:flex;gap:8px}
-#srch{display:flex;gap:8px;margin-bottom:12px}#srch input{flex:1;min-width:0;border:1px solid var(--line);border-radius:10px;padding:11px 12px;font-size:15px;background:#fff}#srch button{border:0;background:#2962ff;color:#fff;border-radius:10px;padding:0 16px;font-weight:700;font-size:14px}
+#srch{display:flex;gap:8px;margin-bottom:12px}#sbox{position:relative;flex:1;min-width:0}
+#srch #sx{display:none;color:#999!important;background:none!important;padding:6px!important;font-weight:400;position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:none;font-size:16px;color:#999;padding:6px}
+#sugg{display:none;position:absolute;left:0;right:0;top:calc(100% + 4px);background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 18px rgba(0,0,0,.12);z-index:20;overflow:hidden}
+.sg{padding:9px 12px;border-top:1px solid var(--line);display:flex;gap:8px;align-items:baseline;cursor:pointer}.sg:first-child{border-top:0}.sg b{font-size:14px}.sg span{font-size:12px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#srch input{width:100%;box-sizing:border-box;padding-right:30px!important;border:1px solid var(--line);border-radius:10px;padding:11px 12px;font-size:15px;background:#fff}#srch button{border:0;background:#2962ff;color:#fff;border-radius:10px;padding:0 16px;font-weight:700;font-size:14px}
 #knote{font-size:11px;color:var(--mut);margin:4px 2px 0;min-height:14px}
 body.full #bar,body.full #kinfo,body.full #knote{display:none}body.full #main{padding:6px;max-width:none}
 body.full #kc{height:calc(100vh - 128px)}
@@ -101,7 +105,15 @@ function when(t){const d=new Date(t*1000);return d.toLocaleDateString('en-IN',{d
 function route(){const h=decodeURIComponent(location.hash.slice(1));return h.startsWith('s/')?{s:h.slice(2)}:h.startsWith('m/')?{m:h.slice(2)}:{}}
 function go(h){location.hash=h}
 window.onhashchange=()=>{clearInterval(tailT);if(KC){KC.kill();KC=null}FULL=false;document.body.classList.remove('full');if(CH){CH.remove();CH=null}SD=null;window.scrollTo(0,0);draw();const r=route();if(r.s)loadStock(r.s);if(r.m)markRead(r.m)};
-let NAMES=[];function loadNames(){if(NAMES.length)return;fetch('/names'+Q).then(r=>r.json()).then(a=>{NAMES=a;const d=document.getElementById('symlist');if(d)d.innerHTML=a.map(([k,v])=>`<option value="${k}">${esc(v)}</option>`).join('')}).catch(()=>{})}
+let NAMES=[];function loadNames(){if(NAMES.length)return;fetch('/names'+Q).then(r=>r.json()).then(a=>{NAMES=a;const i=document.querySelector('#srch input');if(i&&i.value)sugg(i.value)}).catch(()=>{})}
+function sugg(v){const el=document.getElementById('sugg'),x=document.getElementById('sx');v=(v||'').trim().toUpperCase();x.style.display=v?'block':'none';
+ if(!v){el.innerHTML='';el.style.display='none';return}
+ const a=NAMES.filter(([k])=>k.startsWith(v)),b=NAMES.filter(([k,n])=>!k.startsWith(v)&&(k.includes(v)||n.toUpperCase().includes(v)));
+ const hits=a.concat(b).slice(0,6);
+ el.innerHTML=hits.map(([k,n])=>`<div class="sg" onmousedown="event.preventDefault()" onclick="openSym('${k}')"><b>${k}</b><span>${esc(n)}</span></div>`).join('')||`<div class="sg" onclick="openSym('${esc(v)}')"><b>${esc(v)}</b><span>open this symbol</span></div>`;
+ el.style.display='block'}
+document.addEventListener('click',e=>{if(!e.target.closest('#sbox')){const el=document.getElementById('sugg');if(el)el.style.display='none'}});
+function clearQ(){const i=document.querySelector('#srch input');i.value='';sugg('');i.focus()}
 function openSym(v){v=(v||'').trim().toUpperCase().replace(/^NSE:/,'');if(!v)return;const hit=NAMES.find(([k,n])=>k==v||n.toUpperCase()==v);go('s/'+encodeURIComponent(hit?hit[0]:v.split(' ')[0]))}
 function srow(sym,sub,p,c,extra,key){return `<div class="row" ${key=='-'?'style="cursor:default"':`onclick="go('s/'+encodeURIComponent('${esc(key||sym)}'))"`}><div class="l"><div class="t">${esc(sym)}${extra||''}</div><div class="s">${sub||''}</div></div><div class="r"><div class="p">${p}</div><div class="c">${c||''}</div></div></div>`}
 const card=(rows,emp)=>`<div class="card">${rows.length?rows.join(''):`<div class="empty">${emp||'nothing right now'}</div>`}</div>`;
@@ -113,7 +125,7 @@ function history_(m){const it=D.items[m]||[];if(!it.length)return'';
 function chips(m,opts){const cur=filt[m]||opts[0][0];return `<div class="chip">${opts.map(([k,l])=>`<button class="${k==cur?'on':''}" onclick="filt['${m}']='${k}';draw()">${l}</button>`).join('')}</div>`}
 
 const SCREENS={
- home(){let h=`<form id="srch" onsubmit="event.preventDefault();openSym(this.q.value)"><input name="q" list="symlist" placeholder="🔍 Any share: RELIANCE, TCS, HDFCBANK…" autocomplete="off" autocapitalize="characters" onfocus="loadNames()"><button>Chart</button><datalist id="symlist">${NAMES.map(([k,v])=>`<option value="${k}">${esc(v)}</option>`).join('')}</datalist></form>`;
+ home(){let h=`<form id="srch" onsubmit="event.preventDefault();openSym(this.q.value)"><div id="sbox"><input name="q" placeholder="🔍 Any share: RELIANCE, TCS…" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="characters" enterkeyhint="go" onfocus="loadNames()" oninput="sugg(this.value)"><button type="button" id="sx" onclick="clearQ()">✕</button><div id="sugg"></div></div><button>Chart</button></form>`;
   h+=D.market_line?`<div class="mline">${esc(D.market_line).replace(/\n/g,'<br>')}</div>`:'';
   h+='<div class="tiles">'+D.labels.map(([m])=>`<div class="tile${m=='indices'?' wide':''}" onclick="go('m/${m}')"><span class="ic">${IC[m]}</span><div><b>${NM[m]}</b><div class="sm">${esc(D.summary[m]||'')}</div></div>${D.counts[m]?`<span class="bd">${D.counts[m]}</span>`:''}</div>`).join('')+'</div>';
   return h},
