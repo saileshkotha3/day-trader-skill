@@ -17,6 +17,8 @@ html,body{margin:0;background:var(--bg);color:var(--fg);font-family:-apple-syste
 .g{color:var(--up)}.r{color:var(--dn)}
 #grid{position:absolute;left:0;right:0;bottom:0;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:2px;background:var(--line)}
 #grid.one{grid-template-columns:1fr;grid-template-rows:1fr}
+html.wide #grid:not(.one){grid-template-rows:repeat(2,minmax(480px,1fr));overflow-y:auto}
+html.wide body{font-size:15px}html.wide .lab{font-size:13px}
 .cell{position:relative;background:var(--bg);min-width:0;min-height:0;display:flex;flex-direction:column}
 .pane{position:relative;min-height:0;border-top:1px solid var(--line)}.pane:first-of-type{border-top:0}
 .pl{position:absolute;top:1px;left:6px;z-index:4;font-size:10px;color:var(--mut);pointer-events:none}
@@ -81,8 +83,11 @@ function ind(a){const c=a.map(b=>b.close),h=a.map(b=>b.high),l=a.map(b=>b.low),T
 function ema(a,n){const k=2/(n+1);let p=null;return a.map(b=>{p=p==null?b.close:b.close*k+p*(1-k);return{time:b.time,value:p}})}
 function bb(a){const u=[],m=[],l=[];for(let i=19;i<a.length;i++){let s=0,q=0;for(let j=i-19;j<=i;j++){s+=a[j].close;q+=a[j].close*a[j].close}
  const mu=s/20,sd=Math.sqrt(Math.max(q/20-mu*mu,0));u.push({time:a[i].time,value:mu+2*sd});m.push({time:a[i].time,value:mu});l.push({time:a[i].time,value:mu-2*sd})}return[u,m,l]}
+const WIDE=matchMedia('(min-width:900px) and (min-aspect-ratio:4/3)').matches;   // PC / landscape tablet layout
+if(WIDE)document.documentElement.classList.add('wide');
 function make(cell){const m=+cell.dataset.m;
- const PANES=[['price',40],['MACD 12,26,9',14],['ADX 14 +DI -DI',14],['RSI 14',14],['Stoch 5,5,5',18]];
+ const PANES=WIDE?[['price',60],['MACD 12,26,9',10],['ADX 14 +DI -DI',10],['RSI 14',10],['Stoch 5,5,5',10]]
+                 :[['price',40],['MACD 12,26,9',14],['ADX 14 +DI -DI',14],['RSI 14',14],['Stoch 5,5,5',18]];
  const charts=[],labs=[];
  PANES.forEach(([nm,h],i)=>{const d=document.createElement('div');d.className='pane';d.style.height=h+'%';cell.appendChild(d);
   if(i){const lb=document.createElement('span');lb.className='pl';lb.textContent=nm;d.appendChild(lb);labs.push(lb)}
@@ -107,7 +112,7 @@ function make(cell){const m=+cell.dataset.m;
  const lv=a=>{for(let i=a.length-1;i>=0;i--)if(a[i].value!=null)return a[i].value;return NaN};
  o.draw=(full,keep)=>{const bars=agg(m),E9=ema(bars,9),E21=ema(bars,21),[U,M,Lo]=bb(bars),I=ind(bars);
   if(full||bars.length<o.n){cs.setData(bars);o.e9.setData(E9);o.e21.setData(E21);o.bu.setData(U);o.bm.setData(M);o.bl.setData(Lo);IK.forEach(k=>o[k].setData(I[k]));
-   if(!keep)ch.timeScale().setVisibleLogicalRange({from:Math.max(0,bars.length-(view?(m==1?90:60):40)),to:bars.length+2})}
+   if(!keep)ch.timeScale().setVisibleLogicalRange({from:Math.max(0,bars.length-(WIDE?(view?(m==1?180:120):75):(view?(m==1?90:60):40))),to:bars.length+3})}
   else if(bars.length){const z=a=>a[a.length-1];cs.update(z(bars));o.e9.update(z(E9));o.e21.update(z(E21));if(U.length){o.bu.update(z(U));o.bm.update(z(M));o.bl.update(z(Lo))}
    IK.forEach(k=>o[k].update(z(I[k])))}
   if(full||bars.length!==o.n)o.bo(bars);

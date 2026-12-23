@@ -70,10 +70,20 @@ html,body{margin:0;background:var(--app);color:var(--fg);font-family:-apple-syst
 #knote{font-size:11px;color:var(--mut);margin:4px 2px 0;min-height:14px}
 body.full #bar,body.full #kinfo,body.full #knote{display:none}body.full #main{padding:6px;max-width:none}
 body.full #kc{height:calc(100vh - 128px)}
+/* PC / landscape: wide page, chart fills the screen, info panel on the right */
+html.wide #main{max-width:1600px}
+html.wide #main.stock{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:16px;align-items:start}
+html.wide #main.stock #kc{height:calc(100vh - 250px);min-height:520px}
+html.wide #kright{position:sticky;top:64px;max-height:calc(100vh - 76px);overflow-y:auto}
+html.wide #kright .sec:first-child{margin-top:0}
+html.wide .tiles{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}html.wide .tile.wide{grid-column:span 2}
+body.full #main.stock{display:block}body.full #kright{display:none}
 </style></head><body>
 <div id="bar"><button id="back" onclick="history.back()">←</button><h1 id="ttl">📋 Modules</h1><span id="st"></span><a id="chartlink" href="#">📊 Chart</a></div>
 <div id="main"></div><div id="toast"></div>
 <script>
+const WIDE=matchMedia('(min-width:900px) and (min-aspect-ratio:4/3)').matches;if(WIDE)document.documentElement.classList.add('wide');
+
 const Q=location.search,K=new URLSearchParams(Q).get('k');
 document.getElementById('chartlink').href='/'+Q;
 try{const tg=window.Telegram&&Telegram.WebApp;if(tg){tg.ready();tg.expand();tg.setHeaderColor&&tg.setHeaderColor('#ffffff');tg.setBackgroundColor&&tg.setBackgroundColor('#f4f5f9')}}catch(e){}
@@ -132,6 +142,7 @@ function draw(){
   const r=route(),m=document.getElementById('main'),back=document.getElementById('back'),ttl=document.getElementById('ttl');
   back.style.display=(r.m||r.s)?'block':'none';
   if(r.s){ttl.textContent=SD&&SD.name&&SD.name!==SD.sym?SD.name:r.s.replace(/^Y:|^\w+:/,'');return}
+  m.classList.remove('stock');
   if(!D){m.innerHTML='<div class="empty">loading…</div>';return}
   ttl.textContent=r.m?`${IC[r.m]} ${NM[r.m]}`:'📋 Modules';
   m.innerHTML=(SCREENS[r.m]||SCREENS.home)();
@@ -187,7 +198,7 @@ function ind(a){const c=a.map(b=>b.close),h=a.map(b=>b.high),l=a.map(b=>b.low),T
  return{e9:P(e9),e21:P(e21),bu,bm,bl,mac:P(mac),sig:P(sig),hist:mac.map((v,i)=>({time:T[i],value:v-sig[i],color:v-sig[i]>=0?'rgba(8,153,129,.7)':'rgba(242,54,69,.7)'})),
   rsi:P(rsi),adx:P(adx),pdi:P(pdi),mdi:P(mdi),sk:P(sk),sd:P(sd)}}
 function kchart(el,intraday){
- const PANES=[['',46],['MACD',13],['ADX',13],['RSI 14',13],['Stoch',15]],charts=[],labs=[];el.innerHTML='';
+ const PANES=WIDE?[['',62],['MACD',9.5],['ADX',9.5],['RSI 14',9.5],['Stoch',9.5]]:[['',46],['MACD',13],['ADX',13],['RSI 14',13],['Stoch',15]],charts=[],labs=[];el.innerHTML='';
  PANES.forEach(([nm,h],i)=>{const d=document.createElement('div');d.className='kp';d.style.height=h+'%';el.appendChild(d);
   const lb=document.createElement('span');lb.className='kl';lb.textContent=nm;d.appendChild(lb);labs.push(lb);
   charts.push(LightweightCharts.createChart(d,{autoSize:true,layout:{background:{color:'#fff'},textColor:'#131722',fontSize:10},
@@ -242,11 +253,12 @@ function setTf(kind,v){if(kind=='p'){CS.p=v;CS.iv=AUTO[v]}else{CS.iv=v;CS.p=DEFP
 function full(){FULL=!FULL;document.body.classList.toggle('full',FULL);document.getElementById('fs').textContent=FULL?'✕':'⛶'}
 async function loadStock(sym){
   const m=document.getElementById('main');FULL=false;document.body.classList.remove('full');
-  m.innerHTML=`<div id="khead"><span class="big" id="kpx">–</span> <span id="kchg"></span><button id="bsr" class="${SRON?'on':''}" onclick="tog('sr')">S/R</button><button id="bbo" class="${BOON?'on':''}" onclick="tog('bo')">✓✗</button><button id="pbtn" class="${PRESS?'on':''}" onclick="press()">⚖</button><button id="fs" onclick="full()">⛶</button></div>
+  m.classList.add('stock');
+  m.innerHTML=`<div id="kleft"><div id="khead"><span class="big" id="kpx">–</span> <span id="kchg"></span><button id="bsr" class="${SRON?'on':''}" onclick="tog('sr')">S/R</button><button id="bbo" class="${BOON?'on':''}" onclick="tog('bo')">✓✗</button><button id="pbtn" class="${PRESS?'on':''}" onclick="press()">⚖</button><button id="fs" onclick="full()">⛶</button></div>
    <div id="kbook" style="display:none"></div>
    <div class="kbar" id="tfiv">${IVS.map(v=>`<button data-v="${v}" onclick="setTf('iv','${v}')">${v}</button>`).join('')}</div>
    <div class="kbar" id="tfp">${PERS.map(v=>`<button data-v="${v}" onclick="setTf('p','${v}')">${v}</button>`).join('')}</div>
-   <div id="kc"></div><div id="plg" style="display:${PRESS?'flex':'none'}"><span><b style="background:#00695c"></b>strong buyers</span><span><b style="background:#80cbc4"></b>buyers</span><span><b style="background:#ef9a9a"></b>sellers</span><span><b style="background:#c62828"></b>strong sellers</span></div><div id="knote"></div><div id="kbo"></div><div id="kinfo"><div class="empty">loading…</div></div>`;
+   <div id="kc"></div><div id="plg" style="display:${PRESS?'flex':'none'}"><span><b style="background:#00695c"></b>strong buyers</span><span><b style="background:#80cbc4"></b>buyers</span><span><b style="background:#ef9a9a"></b>sellers</span><span><b style="background:#c62828"></b>strong sellers</span></div><div id="knote"></div></div><div id="kright"><div id="kbo"></div><div id="kinfo"><div class="empty">loading…</div></div></div>`;
   drawChart(sym);
   try{const d=await (await fetch(`/stock${Q}&s=${encodeURIComponent(sym)}`)).json();if(d.error)throw d.error;if(route().s!==sym)return;SD=d;
     document.getElementById('ttl').textContent=d.name&&d.name!==d.sym?d.name:sym.replace(/^Y:|^\w+:/,'');
