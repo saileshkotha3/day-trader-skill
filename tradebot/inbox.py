@@ -15,7 +15,7 @@ import requests
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(HERE, "data")
 FILE = os.path.join(DATA, "inbox.json")
-MODS = [("deals", "\U0001f4bc Block deals"), ("news", "\U0001f4f0 News"), ("vcp", "\U0001f4d0 VCP"),
+MODS = [("indices", "\U0001f30d Indices"), ("deals", "\U0001f4bc Block deals"), ("news", "\U0001f4f0 News"), ("vcp", "\U0001f4d0 VCP"),
         ("breakout", "\U0001f680 Breakouts"), ("watch", "\U0001f440 Early watch"), ("lt", "\U0001f4c8 Long-term")]
 LABEL = dict(MODS)
 KEEP = 30
@@ -95,7 +95,7 @@ def page_link():
 
 def markup(B=None, chat=0):
     c = counts(B)
-    b = [{"text": f"{lab} ({c[m]})" if c[m] else lab, "callback_data": f"tb:mod:{m}"} for m, lab in MODS]
+    b = [{"text": f"{lab} ({c[m]})" if c[m] else lab, "callback_data": f"tb:mod:{m}"} for m, lab in MODS if m != "indices"]   # indices live on the page only
     rows = [b[i:i + 2] for i in range(0, len(b), 2)]
     lk = page_link()
     if lk and int(chat or 0) > 0:   # Telegram allows Mini App buttons in private chats only

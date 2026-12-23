@@ -529,3 +529,15 @@ pinned Telegram message. Tabs per module with green unread badges (read after 2-
 - 🚀 Breakouts: stocks that broke out + retest zone; 💼 Block deals: net Rs cr per stock (10 days), price vs buy avg
 - 📈 Long-term: added price vs now; 📰 News / 📐 VCP: the messages
 - Tap any stock -> daily candle chart (EMA 21/50) with its buy-above, stop, retest, block-buy and long-term levels.
+
+### 📋 Modules app (replaces the tab page)
+Home: tiles with unread badges and a live one-line summary - 🌍 Indices, 💼 Block deals, 📰 News, 📐 VCP, 🚀 Breakouts,
+👀 Early watch, 📈 Long-term. Tap a tile -> its own screen with live data (prices every 5 s); phone Back works.
+- 🌍 Indices: India (NIFTY, Bank NIFTY, Fin NIFTY, Sensex, Midcap, Smallcap, VIX - Kite live), Sectors (best to worst),
+  Global (US / Europe / Asia, crude, gold, dollar index, USD/INR, US 10Y - Yahoo Finance public feed, every 60 s)
+- 💼 Block deals: latest session deal by deal (buyer/seller, qty, price, Rs cr), net 10 days, net buys, net sells
+- 📰 News: your stocks (good / bad filters, tap opens the article), market headlines (every 10 min)
+- 📐 VCP: setups with the shrinking swing ranges, volume dry-up, distance to pivot (saved by the 3:50 scan: data/modules_scan.json)
+- 🚀 Breakouts: live breakouts today + the last scan's breakouts (grade, volume) + retest zone
+- 👀 Early watch / 📈 Long-term: live tables. Each module keeps its message history at the bottom.
+Tap any stock or index -> stock screen: price, which modules it is in, daily chart (EMA 21/50 + levels), 30-day block deals, 7-day news.

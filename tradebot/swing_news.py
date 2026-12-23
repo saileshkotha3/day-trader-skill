@@ -65,6 +65,7 @@ def parse_rss(xml):
         t = re.search(r"<title>(.*?)</title>", it, re.S)
         d = re.search(r"<pubDate>(.*?)</pubDate>", it, re.S)
         src = re.search(r"<source[^>]*>(.*?)</source>", it, re.S)
+        lk = re.search(r"<link>(.*?)</link>", it, re.S)
         if not t:
             continue
         title = html.unescape(re.sub(r"<!\[CDATA\[|\]\]>", "", t.group(1))).strip()
@@ -75,7 +76,8 @@ def parse_rss(xml):
             when = parsedate_to_datetime(d.group(1)).date() if d else None
         except (TypeError, ValueError):
             when = None
-        out.append(dict(date=when, title=title, source=html.unescape(src.group(1)) if src else "Google News"))
+        out.append(dict(date=when, title=title, source=html.unescape(src.group(1)) if src else "Google News",
+                        link=html.unescape(lk.group(1)).strip() if lk else ""))
     return out
 
 

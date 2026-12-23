@@ -155,6 +155,20 @@ def _mark_seen(news):
     _save(SEEN, {k: v for k, v in S.items() if v > cut})
 
 
+def store(sym, why, items):
+    """Keep the latest headlines per stock for the Modules app (data/news_items.json)."""
+    import swing_news as SN
+    N = _load(os.path.join(DATA, "news_items.json"), {})
+    old = {x["title"]: x for x in N.get(sym, {}).get("items", [])}
+    for x in items:
+        sc, ev = SN.score(x["title"])
+        old[x["title"]] = dict(title=x["title"][:220], source=x.get("source", ""), date=str(x.get("date") or ""),
+                               s=sc, ev=bool(ev), link=x.get("link", ""))
+    rows = sorted(old.values(), key=lambda r: r["date"], reverse=True)[:12]
+    N[sym] = dict(why=why, t=time.time(), items=rows)
+    _save(os.path.join(DATA, "news_items.json"), N)
+
+
 def big_news(cfg):
     """New strongly positive/negative headlines today for your stocks -> list of alert texts."""
     import swing_news as SN
@@ -177,6 +191,7 @@ def big_news(cfg):
             items += nse.announcements(sym, 1)
         except Exception:
             pass
+        store(sym, why, items)
         for x in items:
             sc, ev = SN.score(x["title"])
             key = f"{sym}|{x['title'][:80]}"

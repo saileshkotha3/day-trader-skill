@@ -937,6 +937,7 @@ def run_scan(cfg, kite):
     except Exception as e:
         market_ok, mline = True, f"NIFTY check failed ({e}); market filter skipped"
     watch, breakouts, retests = [], [], []
+    app = dict(day=str(day), market=mline, breakouts=[], vcp=[])   # structured copy for the Modules app page
     for s, B in data.items():
         F, i = feats[s], len(B) - 1
         if B[i]["d"] != day:
@@ -944,6 +945,9 @@ def run_scan(cfg, kite):
         if F["E"][i] and F["D"][i]:
             lvl, stp = max(b["h"] for b in B[i - 20:i]), initial_stop(B, i)
             gr = "A" if B[i]["v"] >= 2 * (F["f"]["v50"][i] or 1) else "B"
+            app["breakouts"].append(dict(sym=s, close=round(B[i]["c"], 2), level=round(lvl, 2), stop=round(stp, 2), grade=gr,
+                                         vol=round(B[i]["v"] / (F["f"]["v50"][i] or 1), 1), vcp=bool(F["V"][i]),
+                                         w=bool(F["W"][i]), m=bool(F["M"][i])))
             breakouts.append((s, f"[{gr}] {s} {B[i]['c']:.2f} broke {lvl:.2f} | retest zone {lvl:.2f}-{lvl*RETEST_BAND:.2f} | SL {stp:.2f}"
                               + (" VCP" if F["V"][i] else "") + (" W" if F["W"][i] else "") + (" M" if F["M"][i] else "")))
         rt = find_retest(B, F, i) if i >= 262 else None
@@ -956,6 +960,10 @@ def run_scan(cfg, kite):
             pivot = max(b["h"] for b in B[i - 19:i + 1])
             stop = max(min(b["l"] for b in B[i - 9:i + 1]), pivot * 0.92)
             v = F["f"]["v10"][i] / F["f"]["v50"][i]
+            if vcp:
+                app["vcp"].append(dict(sym=s, close=round(B[i]["c"], 2), pivot=round(pivot, 2), stop=round(stop, 2),
+                                       r=[round(100 * rng(i - 39, i - 19), 1), round(100 * rng(i - 19, i - 9), 1), round(100 * rng(i - 9, i + 1), 1)],
+                                       vol=round(v, 2), gap=round(100 * (pivot / B[i]["c"] - 1), 1)))
             watch.append((not vcp, pivot / B[i]["c"] - 1, f"{'VCP ' if vcp else ''}{s}: {B[i]['c']:.2f}, buy above {pivot:.2f} "
                           f"({100*(pivot/B[i]['c']-1):+.1f}%) on 1.5x vol, stop {stop:.2f}, vol 10/50 {v:.2f}"))
     watch.sort()
@@ -1098,6 +1106,12 @@ def run_scan(cfg, kite):
                 retest_watch.append(dict(stock=s, level=round(level, 2), breakout=B[k]["d"], v50=F["f"]["v50"][i],
                                          stop=round(min(b["l"] for b in B[i - 8:i + 1]), 2), token=int(TOKENS.get(s, 0))))
             break
+    try:
+        app["vcp"].sort(key=lambda x: x["gap"])
+        with open(os.path.join(DATA, "modules_scan.json"), "w") as fh:
+            json.dump(app, fh, indent=1, default=str)
+    except Exception as e:
+        print("modules_scan save failed:", e)
     with open(WATCH, "w") as fh:
         json.dump(dict(date=day, market_ok=market_ok, stocks=tomorrow, alerted=[], retests=retest_watch, retest_alerted=[]), fh, indent=1)
     L = load_ledger()
