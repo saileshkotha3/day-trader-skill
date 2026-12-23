@@ -330,6 +330,37 @@ def _india(kite):
         return _iq["v"]
 
 
+_gf = {"day": None, "sym": None, "t": 0, "v": {}}
+
+
+def _gift(kite):
+    """GIFT Nifty near-month future from Kite's NSEIX segment (needs NSE IX data on the account). {} if not available."""
+    import time as _t
+    if _t.time() - _gf["t"] < 5:
+        return _gf["v"]
+    _gf["t"] = _t.time()
+    try:
+        today = dt.date.today()
+        if _gf["day"] != today:
+            _gf["day"], _gf["sym"] = today, None
+            try:
+                rows = [r for r in kite.kc.instruments("NSEIX") if "NIFTY" in (r.get("name") or r.get("tradingsymbol") or "").upper()
+                        and "BANK" not in (r.get("name") or "").upper() and "FIN" not in (r.get("name") or "").upper()
+                        and r.get("instrument_type") == "FUT" and r.get("expiry") and r["expiry"] >= today]
+                if rows:
+                    _gf["sym"] = "NSEIX:" + min(rows, key=lambda r: r["expiry"])["tradingsymbol"]
+            except Exception as e:
+                print("GIFT Nifty instruments:", e)
+            if not _gf["sym"]:
+                _gf["sym"] = "NSEIX:GIFT NIFTY"
+        q = kite.kc.quote([_gf["sym"]]).get(_gf["sym"]) or {}
+        if q.get("last_price"):
+            _gf["v"] = dict(ltp=q["last_price"], prev=(q.get("ohlc") or {}).get("close") or None)
+    except Exception as e:
+        print("GIFT Nifty:", e)
+    return _gf["v"]
+
+
 def indices(kite):
     I, G = _india(kite), _global()
 
@@ -337,6 +368,11 @@ def indices(kite):
         return dict(x, sym=k, name=name, ltp=q.get("ltp"), chg=(q["ltp"] - q["prev"]) if q.get("ltp") and q.get("prev") else None,
                     pct=_pct(q.get("ltp"), q.get("prev")))
     india = [row(k, n, I.get(k, {})) for k, n in INDIA]
+    gq = _gift(kite) if kite else {}
+    nf = I.get("NSE:NIFTY 50", {}).get("ltp")
+    g = row("GIFT", "GIFT Nifty", gq, note=(f"{gq['ltp'] - nf:+,.0f} vs NIFTY" if gq.get("ltp") and nf else
+                                            "" if gq.get("ltp") else "not in your Kite data (needs NSE IX)"))
+    india.insert(1, g)
     sect = sorted((row(k, n, I.get(k, {})) for k, n in SECTORS), key=lambda r: -(r["pct"] if r["pct"] is not None else -99))
     glob = [row("Y:" + s, n, G.get(s, {}), region=g) for s, n, g in GLOBAL]
     return dict(india=india, sectors=sect, global_=glob)

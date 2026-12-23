@@ -567,3 +567,8 @@ pending bids vs asks right now (refreshes every 10 s).
 - Telegram / 🚀 Breakouts: if a stock the bot alerted falls back more than 1% below its breakout level the same day ->
   "POSSIBLE FAKE BREAKOUT" (once per stock).
 Rules of thumb, not backtested yet.
+- NIFTY web chart (all 4 timeframes): ▲ breakouts above / ▼ breakdowns below the last 20 candles, each marked
+  ✓ / ? / ✗ fake (closed candles only, NIFTY FUT volume). The chart label shows the latest one; a 1m/5m fake pops a toast.
+  ✓✗ button next to 📋 Modules turns markers off/on.
+- 🌍 Indices: GIFT Nifty (near-month NSE IX future via Kite) with its gap vs NIFTY 50. Shows "not in your Kite data" if
+  your Kite account has no NSE IX data.

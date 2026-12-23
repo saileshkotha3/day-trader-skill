@@ -28,6 +28,7 @@ html,body{margin:0;background:var(--bg);color:var(--fg);font-family:-apple-syste
 #tr{display:flex;flex-direction:column;gap:3px}
 .trow{display:flex;align-items:center;gap:8px;font-size:13px}.trow .sell{margin-left:auto;border:0;background:#ef5350;color:#fff;border-radius:6px;padding:5px 10px;font-size:13px;font-weight:600}
 #modbtn{background:#e8f0fe;color:#2962ff;border-radius:6px;padding:4px 8px;font-size:12px;font-weight:600;text-decoration:none}
+#bobtn{border:1px solid #e0e3eb;background:#fff;border-radius:6px;padding:3px 7px;font-size:12px;font-weight:700;margin-left:4px}#bobtn.on{background:#2962ff;color:#fff;border-color:#2962ff}
 #goodbtn{border:0;background:#fff3e0;color:#e65100;border-radius:6px;padding:4px 8px;font-size:12px;font-weight:600;margin-left:6px}
 #pop{position:fixed;left:8px;right:8px;bottom:8px;z-index:20;background:#fff;border:2px solid #f9a825;border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.25);padding:10px 12px;display:none;max-width:520px;margin:0 auto}
 #pop h3{margin:0 0 6px;font-size:15px}#pop pre{margin:0 0 8px;white-space:pre-wrap;font-family:inherit;font-size:13px;line-height:1.4}
@@ -41,10 +42,10 @@ html,body{margin:0;background:var(--bg);color:var(--fg);font-family:-apple-syste
 #bsell:disabled{background:#e0e3eb;color:#9aa0a6!important}
 #grid{bottom:58px!important}#pop{bottom:66px!important}
 </style></head><body>
-<div id="hd"><span id="px">--</span><span id="chg"></span><button id="goodbtn">⭐ Good now</button><a id="modbtn" href="#">📋 Modules</a><span id="tm"><span id="dot"></span><span id="tt">connecting</span></span></div>
+<div id="hd"><span id="px">--</span><span id="chg"></span><button id="goodbtn">⭐ Good now</button><a id="modbtn" href="#">📋 Modules</a><button id="bobtn" onclick="BOON=!BOON;try{localStorage.setItem('wc_bo',BOON?'1':'0')}catch(e){};this.className=BOON?'on':'';C.forEach(o=>o.draw(true,true))">✓✗</button><span id="tm"><span id="dot"></span><span id="tt">connecting</span></span></div>
 <div id="tf"><button data-m="0" class="on">4 charts</button><button data-m="1">1m</button><button data-m="5">5m</button><button data-m="15">15m</button><button data-m="30">30m</button></div>
 <div id="tr"></div><div id="srinfo" style="display:none;padding:0 12px;font-size:12px"></div><div id="err"></div>
-<div id="lg">EMA 9 <b style="color:#f7a600">━</b> EMA 21 <b style="color:#2962ff">━</b> Bollinger <b style="color:#8e24aa">━</b> CPR TC/BC <b style="color:#e91e63">─</b> P <b style="color:#2962ff">─</b> PDH/PDL <b style="color:#787b86">┄</b> Buy <b style="color:#26a69a">┅</b></div>
+<div id="lg">EMA 9 <b style="color:#f7a600">━</b> EMA 21 <b style="color:#2962ff">━</b> Bollinger <b style="color:#8e24aa">━</b> CPR TC/BC <b style="color:#e91e63">─</b> P <b style="color:#2962ff">─</b> PDH/PDL <b style="color:#787b86">┄</b> Buy <b style="color:#26a69a">┅</b> · ▲▼ breakout ✓ real ? doubtful ✗ fake</div>
 <div id="pop"><button class="x" onclick="hidePop()">✕</button><h3 id="ph"></h3><pre id="pt"></pre><div class="row" id="pb"></div></div>
 <div id="toast"></div>
 <div id="bar"><button id="bce">🟢 Buy CE</button><button id="bpe">🔴 Buy PE</button><button id="bsell" disabled>💰 Sell</button></div>
@@ -52,6 +53,7 @@ html,body{margin:0;background:var(--bg);color:var(--fg);font-family:-apple-syste
 <script>
 try{Telegram.WebApp.ready();Telegram.WebApp.expand();Telegram.WebApp.setHeaderColor('#ffffff');Telegram.WebApp.setBackgroundColor('#ffffff')}catch(e){}
 const K=new URLSearchParams(location.search).get('k');
+let BOON=true;try{BOON=localStorage.getItem('wc_bo')!='0'}catch(e){}
 const css=getComputedStyle(document.documentElement),V=n=>css.getPropertyValue(n).trim();
 const grid=document.getElementById('grid');
 function place(){const top=Math.max(...['tf','tr','srinfo','err'].map(i=>document.getElementById(i).getBoundingClientRect().bottom))+16;grid.style.top=top+'px';document.getElementById('lg').style.top=(top-14)+'px'}
@@ -108,10 +110,25 @@ function make(cell){const m=+cell.dataset.m;
    if(!keep)ch.timeScale().setVisibleLogicalRange({from:Math.max(0,bars.length-(view?(m==1?90:60):40)),to:bars.length+2})}
   else if(bars.length){const z=a=>a[a.length-1];cs.update(z(bars));o.e9.update(z(E9));o.e21.update(z(E21));if(U.length){o.bu.update(z(U));o.bm.update(z(M));o.bl.update(z(Lo))}
    IK.forEach(k=>o[k].update(z(I[k])))}
+  if(full||bars.length!==o.n)o.bo(bars);
   o.n=bars.length;
   const F=x=>isNaN(x)?'-':x.toFixed(1);
   labs[0].textContent=`MACD ${F(lv(I.mac))} / ${F(lv(I.sig))}`;labs[1].textContent=`ADX ${F(lv(I.adx))} +DI ${F(lv(I.pdi))} -DI ${F(lv(I.mdi))}`;
   labs[2].textContent=`RSI 14: ${F(lv(I.rsi))}`;labs[3].textContent=`Stoch ${F(lv(I.sk))} / ${F(lv(I.sd))}`};
+ const lab=cell.querySelector('.lab');
+ o.bo=bars=>{if(!window.SR||!BOON){cs.setMarkers([]);lab.textContent=m+'m';return}
+  const B=bars.slice(0,-1).map(b=>({time:b.time,open:b.open,high:b.high,low:b.low,close:b.close,volume:b.v||0}));   // closed candles only
+  const up=SR.breakouts(B),dn=SR.breakouts(B.map(b=>({time:b.time,open:-b.open,high:-b.low,low:-b.high,close:-b.close,volume:b.volume})));
+  const col=st=>st=='real'?'#089981':st=='fake'?'#f23645':'#f9a825',tx=st=>st=='real'?'✓':st=='fake'?'✗':'?';
+  const mk=up.map(b=>({time:b.time,position:'aboveBar',shape:'arrowUp',color:col(b.status),text:tx(b.status),_b:b,_u:1}))
+   .concat(dn.map(b=>({time:b.time,position:'belowBar',shape:'arrowDown',color:col(b.status),text:tx(b.status),_b:b,_u:0}))).sort((a,b)=>a.time-b.time);
+  cs.setMarkers(mk.map(({_b,_u,...x})=>x));
+  const L=mk[mk.length-1];
+  if(L){const st={real:'✓',doubt:'?',fake:'✗ fake'}[L._b.status],lvl=Math.abs(L._b.lvl).toFixed(0);
+   lab.innerHTML=`${m}m <span style="font-weight:600;color:${col(L._b.status)}">· ${L._u?'↑':'↓'}${lvl} ${st}</span>`;
+   const key=m+':'+L.time+':'+L._b.status;
+   if(L._b.status=='fake'&&(m==1||m==5)&&o.lastFake!==key&&o.n){toast(`⚠️ ${m}m fake ${L._u?'breakout above':'breakdown below'} ${lvl}`)}o.lastFake=key}
+  else lab.textContent=m+'m'};
  o.cpr=()=>{o.lines.forEach(l=>cs.removePriceLine(l));o.lines=[];if(!cpr)return;
   const add=(p,c,t,s)=>o.lines.push(cs.createPriceLine({price:p,color:c,lineWidth:1,lineStyle:s,axisLabelVisible:false,title:''}));
   add(cpr.tc,'#e91e63','TC',0);add(cpr.p,'#2962ff','P',0);add(cpr.bc,'#e91e63','BC',0);add(cpr.pdh,'#787b86','PDH',2);add(cpr.pdl,'#787b86','PDL',2)};
@@ -176,4 +193,4 @@ document.getElementById('bpe').onclick=()=>{toast('Buying good PE...');act('buy'
 document.getElementById('bsell').onclick=()=>act('sell',{id:'all'});
 document.getElementById('goodbtn').onclick=()=>{toast('Working out good CE / PE...');act('good',{}).then(()=>{})};
 place();load().then(stream);setInterval(()=>load(true),5*60*1000);
-</script><script>document.getElementById('modbtn').href='/m'+location.search</script></body></html>
+</script><script>document.getElementById('modbtn').href='/m'+location.search</script><script>document.getElementById('bobtn').className=BOON?'on':''</script></body></html>
