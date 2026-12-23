@@ -583,3 +583,12 @@ Rules of thumb, not backtested yet.
   "Key S .. | R .." = nearest 5-min swing levels, "⚠️ CE: resistance only 16 pts away" when within good_near_pts (20).
 - Keyboard: Web chart / Modules / Update on the left, Buy CE / Buy PE / Sell all on the right, Login / Today / Settings.
   /chart /live /view /trade /levels /backtest still work from the Menu.
+
+### 🔁 Failed-breakout reversal paper book + right-hand keyboard
+- frevpaper.py: 5-min breakout that held 3 candles then failed (dark-red ✗) -> within 15 min, 1-min price < EMA9 < EMA21,
+  RSI < 45, MACD hist < 0, -DI > +DI with ADX > 20 (mirror for CE) -> paper buy the opposite ATM option (frev_lots 10),
+  exit at the 5-min middle Bollinger band, stop beyond the failed high/low (+0.1 ATR) or 15:15. Max 3/day, no new
+  setups after 14:45. Backtest 1 year: ~34 trades, 81-92% wins, ~+Rs 49k at 10 lots; worst trade ~-Rs 12.8k.
+  Entry one minute earlier gave only +Rs 28k: sensitive, needs 2-3 months of paper. /frev (🔁) results, /frev on|off.
+- Keyboard: top row icons 🔑 login · 📅 today · ⚙️ settings · 🔄 update · 🔁 paper results; then name (left) + icon
+  (right) for Web chart 📊, Modules 📋, Buy CE 🟢, Buy PE 🔴, Sell all 💰 (both do the same).

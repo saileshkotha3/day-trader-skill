@@ -143,13 +143,14 @@ class Telegram:
 
     # Main buttons: pages on the left, fast paper trade on the right. Chart / Live / View / Trade / Levels / Backtest still work
     # as /chart /live /view /trade /levels /backtest (Menu button), they are just off the keyboard.
-    # Right-hand layout: favourites on the RIGHT half (thumb), small icon-only buttons on the LEFT half.
-    # 🔑 login · 📅 today · ⚙️ settings · 🔄 update · 🔁 failed-breakout paper book. Other commands: Menu / typing.
-    KEYBOARD = {"keyboard": [["\U0001f511", "\U0001f4ca Web chart"],
-                             ["\U0001f4c5", "\U0001f4cb Modules"],
-                             ["\u2699\ufe0f", "\U0001f7e2 Buy CE"],
-                             ["\U0001f504", "\U0001f534 Buy PE"],
-                             ["\U0001f501", "\U0001f4b0 Sell all"]],
+    # Right-hand layout: small icon row on top (🔑 login · 📅 today · ⚙️ settings · 🔄 update · 🔁 failed-breakout paper),
+    # then the favourites: name on the LEFT, icon on the RIGHT - both buttons of a row do the same thing.
+    KEYBOARD = {"keyboard": [["\U0001f511", "\U0001f4c5", "\u2699\ufe0f", "\U0001f504", "\U0001f501"],
+                             ["Web chart", "\U0001f4ca"],
+                             ["Modules", "\U0001f4cb"],
+                             ["Buy CE", "\U0001f7e2"],
+                             ["Buy PE", "\U0001f534"],
+                             ["Sell all", "\U0001f4b0"]],
                 "resize_keyboard": True, "is_persistent": True}
     COMMANDS = [  # Telegram's blue Menu button (max 100); order = most used first
         ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("web", "REAL-TIME NIFTY chart (works away from home)"), ("weblog", "Web chart link problem? Shows the reason"), ("modules", "Your modules with unread counts (pinned)"), ("brief", "Morning brief now: market news, block deals, EARLY WATCH, your stocks' news"), ("news", "Check big news on your stocks now"), ("buyce", "FAST paper buy ATM CE, live P&L every sec"), ("buype", "FAST paper buy ATM PE, live P&L every sec"), ("sell", "FAST paper sell all open"), ("chart", "NIFTY 1m 5m 15m 30m chart (or /chart RELIANCE 5m 1d)"), ("kc", "Kite-style chart of any share, all periods: /kc RELIANCE"), ("frev", "Failed-breakout paper trades: results (/frev on|off)"), ("live", "LIVE NIFTY chart every 5 sec + paper Buy/Sell under it"), ("view", "View-only live chart group: /view on | off"), ("dip", "Dip-reversal CE signal: paper log and record"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
@@ -185,7 +186,8 @@ class Telegram:
             lk = ""
         if not lk.startswith("https://") or int(chat or 0) <= 0:
             return self.KEYBOARD
-        pages = {"\U0001f4ca Web chart": lk, "\U0001f4cb Modules": lk.replace("/?k=", "/m?k=")}
+        mp = lk.replace("/?k=", "/m?k=")
+        pages = {"\U0001f4ca Web chart": lk, "Web chart": lk, "\U0001f4ca": lk, "\U0001f4cb Modules": mp, "Modules": mp, "\U0001f4cb": mp}
         rows = [[{"text": b, "web_app": {"url": pages[b]}} if b in pages else b for b in row] for row in self.KEYBOARD["keyboard"]]
         return dict(self.KEYBOARD, keyboard=rows)
 
@@ -654,7 +656,8 @@ def handle(m, cfg, kite, tg, live):
         return
     if "request_token=" in text and not text.lower().startswith("/token"):
         text = "/token " + text.split()[-1]  # pasted the login page address directly
-    ICONS = {"\U0001f511": "/login", "\U0001f4c5": "/today", "\u2699": "/config", "\U0001f504": "/update", "\U0001f501": "/frev"}
+    ICONS = {"\U0001f511": "/login", "\U0001f4c5": "/today", "\u2699": "/config", "\U0001f504": "/update", "\U0001f501": "/frev",
+             "\U0001f4ca": "/web", "\U0001f4cb": "/modules"}
     if text.strip().replace("\ufe0f", "") in ICONS:   # icon-only keyboard buttons (left half)
         text = ICONS[text.strip().replace("\ufe0f", "")]
     word = "".join(ch for ch in text.lower() if ch.isalpha() or ch == " ").strip()
@@ -1834,7 +1837,8 @@ def main():
     def fast_text(m):
         """Typed /buyce, /buype, /sell: paper buy ATM / sell everything, answered from the fast lane."""
         t = (m.get("text") or "").strip().lower().split("@")[0]
-        t = {"\U0001f7e2 buy ce": "/buyce", "\U0001f534 buy pe": "/buype", "\U0001f4b0 sell all": "/sell"}.get(t, t)   # keyboard buttons
+        t = {"\U0001f7e2 buy ce": "/buyce", "\U0001f534 buy pe": "/buype", "\U0001f4b0 sell all": "/sell", "buy ce": "/buyce",
+             "buy pe": "/buype", "sell all": "/sell", "\U0001f7e2": "/buyce", "\U0001f534": "/buype", "\U0001f4b0": "/sell"}.get(t, t)   # keyboard buttons
         chat = (m.get("chat") or {}).get("id")
         if t not in ("/buyce", "/buype", "/sell") or chat not in tg.chats:   # /ce and /pe stay the best-option info
             return False
