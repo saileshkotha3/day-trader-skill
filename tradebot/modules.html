@@ -293,7 +293,8 @@ async function load(){
     const tot=Object.values(d.counts).reduce((a,b)=>a+b,0);
     if(lastTot!=null&&tot>lastTot){const n=d.labels.find(([k])=>d.counts[k]>(D?D.counts[k]:0));toast('New: '+(n?n[1]:'message'));try{navigator.vibrate&&navigator.vibrate(150)}catch(e){}}
     lastTot=tot;D=d;document.getElementById('st').textContent=(tot?tot+' new · ':'')+new Date().toLocaleTimeString('en-IN',{hour12:false,hour:'2-digit',minute:'2-digit',second:'2-digit'});
-    const r=route();if(!r.s){const y=window.scrollY;draw();window.scrollTo(0,y)}if(r.m)markRead(r.m);
+    const r=route(),typing=document.activeElement&&document.activeElement.closest&&document.activeElement.closest('#srch');
+    if(!r.s&&!typing){const y=window.scrollY;draw();window.scrollTo(0,y)}if(r.m)markRead(r.m);   // never redraw while typing in search (it closed the phone keyboard)
   }catch(e){document.getElementById('st').textContent='reconnecting…'}
 }
 draw();load();setInterval(load,5000);if(route().s)loadStock(route().s);
