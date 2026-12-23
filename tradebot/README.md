@@ -574,3 +574,12 @@ Rules of thumb, not backtested yet.
   your Kite account has no NSE IX data.
 - Any share: search box at the top of the Modules page (NIFTY 500 names suggested; any NSE/BSE symbol works) or
   /kc RELIANCE in Telegram -> Kite-style chart with all timeframes and periods (buttons: in Telegram / browser / on my PC).
+
+### Breakout rules v2 (tested on 1 year of NIFTY), short good alert, simpler keyboard
+- Breakout markers: ⏳ wait (first 3 candles) · ✓ confirmed (held 3 candles AND the 3rd closed above the breakout
+  candle high) · ? weak · ✗ fake (closed back below within 3) · ✗ failed (fell 0.5 ATR back below later). At the
+  breakout candle ~50% fail; confirmed ones fail 20-30%. Win rate is still ~50% either way: use as a filter, not a signal.
+- Good alert is short (/set good_short false = old format): one line per side, "Run 15m 64%↑ +21 · S-11 R+11" per window,
+  "Key S .. | R .." = nearest 5-min swing levels, "⚠️ CE: resistance only 16 pts away" when within good_near_pts (20).
+- Keyboard: Web chart / Modules / Update on the left, Buy CE / Buy PE / Sell all on the right, Login / Today / Settings.
+  /chart /live /view /trade /levels /backtest still work from the Menu.
