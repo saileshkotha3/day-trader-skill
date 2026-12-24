@@ -937,7 +937,8 @@ def trap_rows(data, feats, day, look=10):
                 out.append(dict(sym=s, close=round(C[i], 2), level=round(lvl, 2), low=round(low, 2), days=i - j,
                                 dip=round(100 * (low / lvl - 1), 1), stop=round(low * 0.995, 2),
                                 vol=round(B[i]["v"] / v50, 1) if v50 else None, rsi=round(F["f"]["rsi"][i] or 0),
-                                trend=bool(F["D"][i]), up=round(100 * (C[i] / lvl - 1), 1)))
+                                trend=bool(F["D"][i]), up=round(100 * (C[i] / lvl - 1), 1),
+                                kind="fake" if i - j <= 3 else "failed"))
             break
     out.sort(key=lambda r: (not r["trend"], -(r["vol"] or 0)))
     return out
@@ -961,7 +962,8 @@ def fbo_rows(data, feats, day, look=10):
                 v50 = F["f"]["v50"][i] or 0
                 out.append(dict(sym=s, close=round(C[i], 2), level=round(lvl, 2), top=round(top, 2), days=i - j,
                                 peak=round(100 * (top / lvl - 1), 1), vol=round(B[i]["v"] / v50, 1) if v50 else None,
-                                rsi=round(F["f"]["rsi"][i] or 0), trend=bool(F["D"][i]), down=round(100 * (C[i] / lvl - 1), 1)))
+                                rsi=round(F["f"]["rsi"][i] or 0), trend=bool(F["D"][i]), down=round(100 * (C[i] / lvl - 1), 1),
+                                kind="fake" if i - j <= 3 else "failed"))
             break
     out.sort(key=lambda r: -(r["vol"] or 0))
     return out
@@ -969,17 +971,17 @@ def fbo_rows(data, feats, day, look=10):
 
 def trap_text(rows, day, fbo=()):
     head = (f"\U0001faa4 FAILED BREAKDOWNS {day} ({len(rows)})\nBroke below 20-day support, today closed back above it. "
-            "Watchlist only - not tested; check the chart before any buy.")
+            "Watchlist only - not tested; check the chart before any buy.\n\u2717 fake = back within 3 days, \u2717 failed = held 3+ days, then back")
     tail = ""
     if fbo:
         tail = ("\n\n\U0001f53b FAILED BREAKOUTS (%d) - broke above 20-day high, today closed back below it. Avoid new buys; "
                 "review if you hold it.\n" % len(fbo)) + "\n".join(
-            f"\U0001f53b {r['sym']} {r['close']:,.2f} \u00b7 resistance {r['level']:,.2f} (went to {r['peak']:+.1f}%, {r['days']}d)"
+            f"\U0001f53b {r['sym']} \u2717 {r.get('kind', 'failed')} {r['close']:,.2f} \u00b7 resistance {r['level']:,.2f} (went to {r['peak']:+.1f}%, {r['days']}d)"
             + (f" \u00b7 vol {r['vol']}x" if r['vol'] else "") for r in fbo[:30])
     if not rows:
         return head + "\n\nnone today" + tail
     OK, WARN = "\u2705", "\u26a0\ufe0f"   # no backslashes inside f-string braces (older Python)
-    ln = [f"{OK if r['trend'] else WARN} {r['sym']} {r['close']:,.2f} \u00b7 support {r['level']:,.2f} "
+    ln = [f"{OK if r['trend'] else WARN} {r['sym']} \u2717 {r.get('kind', 'failed')} {r['close']:,.2f} \u00b7 support {r['level']:,.2f} "
           f"(dipped {r['dip']:+.1f}%, {r['days']}d) \u00b7 SL {r['stop']:,.2f}" + (f" \u00b7 vol {r['vol']}x" if r['vol'] else "")
           for r in rows[:30]]
     return head + "\n\u2705 uptrend  \u26a0\ufe0f downtrend (riskier)\n\n" + "\n".join(ln) + tail

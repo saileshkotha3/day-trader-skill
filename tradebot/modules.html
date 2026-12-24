@@ -157,10 +157,10 @@ const SCREENS={
   return h+history_('watch')},
  trap(){const T=D.traps||[],F=D.fbo||[],cur=filt.trap||'up';
   let h=chips('trap',[['up',`🟢 Failed breakdowns (${T.length})`],['down',`🔻 Failed breakouts (${F.length})`]]);
-  if(cur=='up'){h+=`<div class="mline">Broke BELOW 20-day support, then closed back above it (sellers failed - possible bounce). ✅ uptrend, ⚠️ downtrend (riskier). Watchlist only, not tested. Scan ${esc(D.scan_day||'')}.</div>`;
-   h+=card(T.map(t=>srow(t.sym,`${t.trend?'✅':'⚠️'} support ${f2(t.level)} · dipped ${t.dip}% (${t.days}d) · SL ${f2(t.stop)}${t.vol?' · vol '+t.vol+'x':''}`,f2(t.ltp||t.close),t.now!=null?pc(t.now)+' vs support':'')),'none - filled by the evening swing scan')}
-  else{h+=`<div class="mline">Broke ABOVE 20-day high, then closed back below it (buyers failed). Avoid new buys; review if you hold it. Scan ${esc(D.scan_day||'')}.</div>`;
-   h+=card(F.map(t=>srow(t.sym,`🔻 resistance ${f2(t.level)} · went to ${t.peak>0?'+':''}${t.peak}% (${t.days}d)${t.vol?' · vol '+t.vol+'x':''}`,f2(t.ltp||t.close),t.now!=null?pc(t.now)+' vs level':'',t.held?'<span class="pill o">YOU HOLD</span>':'')),'none - filled by the evening swing scan')}
+  if(cur=='up'){h+=`<div class="mline">Broke BELOW 20-day support, then closed back above it (sellers failed - possible bounce). ✗ fake = back within 3 days, ✗ failed = held 3+ days then back. Tap a share for its chart with ✓✗ markers. ✅ uptrend, ⚠️ downtrend (riskier). Watchlist only, not tested. Scan ${esc(D.scan_day||'')}.</div>`;
+   h+=card(T.map(t=>srow(t.sym,`${t.trend?'✅':'⚠️'} support ${f2(t.level)} · dipped ${t.dip}% (${t.days}d) · SL ${f2(t.stop)}${t.vol?' · vol '+t.vol+'x':''}`,f2(t.ltp||t.close),t.now!=null?pc(t.now)+' vs support':'',KT(t.kind))),'none - filled by the evening swing scan')}
+  else{h+=`<div class="mline">Broke ABOVE 20-day high, then closed back below it (buyers failed). ✗ fake = back within 3 days, ✗ failed = held 3+ days then back. Avoid new buys; review if you hold it. Scan ${esc(D.scan_day||'')}.</div>`;
+   h+=card(F.map(t=>srow(t.sym,`🔻 resistance ${f2(t.level)} · went to ${t.peak>0?'+':''}${t.peak}% (${t.days}d)${t.vol?' · vol '+t.vol+'x':''}`,f2(t.ltp||t.close),t.now!=null?pc(t.now)+' vs level':'',KT(t.kind)+(t.held?'<span class="pill o">YOU HOLD</span>':''))),'none - filled by the evening swing scan')}
   return h+history_('trap')},
  lt(){return card(D.lt.map(r=>srow(r.sym,`added ${esc(r.added||'?')} @ ${f2(r.price)}`,f2(r.ltp),pc(r.since))),'empty: add with /lt add ITC RELIANCE')+history_('lt')},
 };
@@ -173,8 +173,9 @@ async function shareText(t){t=String(t||'').trim();if(!t){toast('Nothing to shar
 async function sendTo(to){const box=document.getElementById('shbox');
   try{const r=await (await fetch('/sharesend'+Q+'&to='+encodeURIComponent(to),{method:'POST',body:box._t})).json();toast(r.msg)}catch(e){toast('Send failed')}
   box.style.display='none'}
+const KT=k=>`<span class="pill" style="background:${k=='fake'?'#f23645':'#b71c1c'};color:#fff">✗ ${k||'failed'}</span>`;
 function shareMod(m){let t='';
-  if(m=='trap'){const T=D.traps||[];const F=D.fbo||[],cur=filt.trap||'up';t=cur=='down'?`🔻 Failed breakouts (${D.scan_day||''})\nBroke above resistance, fell back below. Watchlist, not advice.\n`+F.slice(0,20).map(x=>`🔻 ${x.sym} ${f2(x.ltp||x.close)} · resistance ${f2(x.level)}\n   📈 https://www.tradingview.com/chart/?symbol=NSE:${x.sym.replace(/[&-]/g,'_')}`).join('\n'):`🪤 Failed breakdowns (${D.scan_day||''})\nBroke below support, closed back above. Watchlist, not advice.\n`+T.slice(0,20).map(x=>`${x.trend?'✅':'⚠️'} ${x.sym} ${f2(x.ltp||x.close)} · support ${f2(x.level)} · SL ${f2(x.stop)}\n   📈 https://www.tradingview.com/chart/?symbol=NSE:${x.sym.replace(/[&-]/g,'_')}`).join('\n')}
+  if(m=='trap'){const T=D.traps||[];const F=D.fbo||[],cur=filt.trap||'up';t=cur=='down'?`🔻 Failed breakouts (${D.scan_day||''})\nBroke above resistance, fell back below. Watchlist, not advice.\n`+F.slice(0,20).map(x=>`🔻 ${x.sym} ✗ ${x.kind||'failed'} ${f2(x.ltp||x.close)} · resistance ${f2(x.level)}\n   📈 https://www.tradingview.com/chart/?symbol=NSE:${x.sym.replace(/[&-]/g,'_')}`).join('\n'):`🪤 Failed breakdowns (${D.scan_day||''})\nBroke below support, closed back above. Watchlist, not advice.\n`+T.slice(0,20).map(x=>`${x.trend?'✅':'⚠️'} ${x.sym} ✗ ${x.kind||'failed'} ${f2(x.ltp||x.close)} · support ${f2(x.level)} · SL ${f2(x.stop)}\n   📈 https://www.tradingview.com/chart/?symbol=NSE:${x.sym.replace(/[&-]/g,'_')}`).join('\n')}
   else{const it=(D.items[m]||[])[0];t=it?(IC[m]+' '+NM[m]+'\n'+it.text):''}
   shareText(t)}
 function draw(){
