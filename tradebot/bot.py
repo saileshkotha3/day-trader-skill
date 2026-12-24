@@ -154,7 +154,7 @@ class Telegram:
                              ["Sell all", "\U0001f4b0"]],
                 "resize_keyboard": True, "is_persistent": True}
     COMMANDS = [  # Telegram's blue Menu button (max 100); order = most used first
-        ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("web", "REAL-TIME NIFTY chart (works away from home)"), ("weblog", "Web chart link problem? Shows the reason"), ("modules", "Your modules with unread counts (pinned)"), ("brief", "Morning brief now: market news, block deals, EARLY WATCH, your stocks' news"), ("news", "Check big news on your stocks now"), ("buyce", "FAST paper buy ATM CE, live P&L every sec"), ("buype", "FAST paper buy ATM PE, live P&L every sec"), ("sell", "FAST paper sell all open"), ("chart", "NIFTY 1m 5m 15m 30m chart (or /chart RELIANCE 5m 1d)"), ("kc", "Kite-style chart of any share, all periods: /kc RELIANCE"), ("frev", "Failed-breakout paper trades: results (/frev on|off)"), ("day", "My day: chart with all my paper trades"), ("viewers", "People you share lists with (private)"), ("live", "LIVE NIFTY chart every 5 sec + paper Buy/Sell under it"), ("view", "View-only live chart group: /view on | off"), ("dip", "Dip-reversal CE signal: paper log and record"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
+        ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("web", "REAL-TIME NIFTY chart (works away from home)"), ("weblog", "Web chart link problem? Shows the reason"), ("modules", "Your modules with unread counts (pinned)"), ("brief", "Morning brief now: market news, block deals, EARLY WATCH, your stocks' news"), ("news", "Check big news on your stocks now"), ("buyce", "FAST paper buy ATM CE, live P&L every sec"), ("buype", "FAST paper buy ATM PE, live P&L every sec"), ("sell", "FAST paper sell all open"), ("chart", "NIFTY 1m 5m 15m 30m chart (or /chart RELIANCE 5m 1d)"), ("kc", "Kite-style chart of any share, all periods: /kc RELIANCE"), ("frev", "Failed-breakout paper trades: results (/frev on|off)"), ("day", "My day: chart with all my paper trades"), ("viewers", "People you share lists with (private)"), ("applink", "App link (for an OPEN button in the chat list)"), ("live", "LIVE NIFTY chart every 5 sec + paper Buy/Sell under it"), ("view", "View-only live chart group: /view on | off"), ("dip", "Dip-reversal CE signal: paper log and record"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
         ("plan", "Buy / wait / don't buy: /plan RBLBANK (add a date or 'full')"), ("swing", "Stock swing scan now"),
         ("swingpaper", "Swing paper books (trail, run, big move)"), ("bigmove", "Big-move candidates (3-4 month holds)"),
         ("sectors", "Sector status: today / 1W / 1M / 3M"), ("movers", "Intraday movers now + levels"),
@@ -1074,6 +1074,15 @@ def handle(m, cfg, kite, tg, live):
             if lk.startswith("https://"):
                 row.insert(0, {"text": "\U0001f4d2 My day", "web_app": {"url": lk}})
             tg.send("\U0001f4d2 My day: NIFTY chart with your paper trades and the day's P&L.", chat, inline=[row])
+    elif cmd == "/applink":   # the app's fixed link, for BotFather -> Configure Mini App (an OPEN button in the chat list)
+        webchart.WEB.start(cfg, kite, MAN, tg)
+        lk = webchart.WEB.link() or ""
+        if not lk.startswith("https://"):
+            tg.send("The app needs the Tailscale https link first (tap \U0001f4ca Web chart once, then /applink again).", chat)
+        else:
+            tg.send("\U0001f3e0 Your app link (stays the same every day; opens only on your own Tailscale devices):\n\n"
+                    + lk.replace("/?k=", "/app?k=") + "\n\nTo get an OPEN button next to this bot in your chat list:\n"
+                    "BotFather -> /mybots -> this bot -> Bot Settings -> Configure Mini App -> Enable Mini App -> paste the link.", chat)
     elif cmd == "/viewers":   # 🔒 people you share lists with
         txt, rows = viewers.manage()
         tg.send(txt, chat, inline=rows)
