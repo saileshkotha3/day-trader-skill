@@ -439,7 +439,7 @@ instead of waiting for the charts and other checks in the main loop, which could
 
 After a fast paper buy (`/buyce`, `/buype`, Buy under a good alert, Buy under the live chart) the buy reply itself is edited
 every `pl_every` seconds (default 1 = every second) with the live P&L: net Rs after charges, points, gross, charges and the current bid.
-When you sell (button, `/sell`, target/stop or 15:20 square-off) the same message shows the final result.
+When you sell (button, `/sell`, target/stop, or the square-off: 15:40 normally, 15:25 for a contract expiring that day; F&O trades till 15:45 from 07 Dec 2026) the same message shows the final result.
 If the price did not move, that second is skipped (Telegram allows about 1 edit a second). Slower: `/set pl_every 2`.
 
 No chart after a Buy (default): the buy message with the 1-sec P&L is all you get until the trade is closed.

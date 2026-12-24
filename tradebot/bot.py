@@ -1583,7 +1583,8 @@ def set_config(cfg, args):
         else:
             new = raw
             if key in ("first_entry", "last_entry", "flat_by", "sw_scan_time", "sw_deals_time", "lt_time", "m17_first", "t88_first", "t88_last", "t88_flat", "greeks_first", "greeks_last", "fo_close", "fav_first", "fav_last", "fav_flat", "man_flat"):
-                S.hhmm(new)  # raises if not HH:MM
+                if not (key == "man_flat" and new.lower() == "auto"):
+                    S.hhmm(new)  # raises if not HH:MM ("auto" allowed for man_flat = 5 min before the F&O close)
             if key == "lt_day" and new[:3].title() not in DAYS:
                 raise ValueError("use Mon, Tue, Wed, Thu or Fri")
             if key == "lt_day":

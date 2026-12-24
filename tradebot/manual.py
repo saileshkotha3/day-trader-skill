@@ -7,7 +7,9 @@
   [Sell all] [Refresh]
 While a position is open the panel is edited in place every man_refresh seconds (default 5) with the live price and
 P&L (gross, charges, net). Optional auto exits: man_target / man_stop in Rs net (0 = off). Everything still open is
-closed at man_flat (default 15:20) because F&O closes at 15:30.
+closed at man_flat: "auto" (default) = 15:40, 5 min before the F&O close (fo_close 15:45, NSE timings from 07 Dec 2026);
+a contract that EXPIRES TODAY is closed at 15:25 (expiring index contracts stop trading at 15:30). Old saved values
+15:15 / 15:20 are read as "auto". Cash market (and the NIFTY index) still runs 09:15-15:30.
 /trade lots 10 | target 1000 | stop 1000 | refresh 5 | history | reset
 Charges: Zerodha-style F&O option charges (strategy.charges).
 """
@@ -20,7 +22,20 @@ import strategy as S
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(HERE, "data")
 BOOK = os.path.join(DATA, "manual_paper.json")
-DEFAULTS = dict(man_lots=10, man_target=0, man_stop=0, man_refresh=5, man_flat="15:20")
+DEFAULTS = dict(man_lots=10, man_target=0, man_stop=0, man_refresh=5, man_flat="auto")
+
+
+def flat_time(cfg):
+    """Panel square-off time: man_flat, or for "auto" (and the old defaults 15:15/15:20) fo_close - 5 min (15:40)."""
+    v = str(g(cfg, "man_flat")).strip()
+    if v.lower() in ("auto", "15:15", "15:20", ""):
+        import greeks
+        c = dt.datetime.combine(dt.date.today(), greeks.fo_close(cfg)) - dt.timedelta(minutes=5)
+        return c.time()
+    return S.hhmm(v)
+
+
+EXPIRY_FLAT = dt.time(15, 25)   # contract expiring today: expiring index options stop trading at 15:30
 
 
 def g(cfg, k):
@@ -93,8 +108,8 @@ class Engine:
         """Paper-buy the NIFTY ATM CE/PE, or the exact contract `symbol` (from a Greeks alert's Buy button)."""
         if not kite.logged_in():
             return "Kite is not logged in - send /login first."
-        if now.weekday() >= 5 or not (dt.time(9, 15) <= now.time() < S.hhmm(g(cfg, "man_flat"))):
-            return f"Market closed for this panel (paper buys 09:15-{g(cfg, 'man_flat')} on weekdays)."
+        if now.weekday() >= 5 or not (dt.time(9, 15) <= now.time() < flat_time(cfg)):
+            return f"Market closed for this panel (paper buys 09:15-{flat_time(cfg):%H:%M} on weekdays)."
         # prices = (spot, ltp, bid, ask) already fetched this instant (fresh good scan at the tap): no second call
         spot = float(prices[0]) if prices else float(kite.kc.ltp(["NSE:NIFTY 50"])["NSE:NIFTY 50"]["last_price"])
         inst = kite.instruments()
@@ -112,6 +127,9 @@ class Engine:
                 return f"No NIFTY {strike} {side} contract found."
         row = inst[inst["instrument_token"] == o["token"]]
         lot = int(row["lot_size"].iloc[0]) if not row.empty and "lot_size" in row else int(cfg.get("lot_size", S.LOT))
+        exp = str(row["expiry"].iloc[0])[:10] if not row.empty and "expiry" in row else ""
+        if exp == now.date().isoformat() and now.time() >= EXPIRY_FLAT:
+            return f"{o['symbol']} expires today and stops trading at 15:30 - no new paper buys after {EXPIRY_FLAT:%H:%M}."
         ltp, bid, ask = (prices[1], prices[2] or prices[1], prices[3] or prices[1]) if prices else _quote(kite, o["symbol"])
         if ask <= 0:
             return f"No live price for {o['symbol']} right now."
@@ -119,7 +137,7 @@ class Engine:
             B = load()
             qty = int(g(cfg, "man_lots")) * lot
             p = dict(id=B.get("next_id", 1), symbol=o["symbol"], side=side, strike=strike, qty=qty, lots=int(g(cfg, "man_lots")),
-                     entry=ask, time=now.strftime("%Y-%m-%d %H:%M:%S"), spot=spot, last=ltp)
+                     entry=ask, time=now.strftime("%Y-%m-%d %H:%M:%S"), spot=spot, last=ltp, expiry=exp)
             B["next_id"] = p["id"] + 1
             B["open"].append(p)
             save(B)
@@ -163,7 +181,7 @@ class Engine:
         lines = [f"PAPER TRADE PANEL - NIFTY options, {g(cfg, 'man_lots')} lot(s) per buy  ({now:%H:%M:%S})"]
         tgt, stp = g(cfg, "man_target"), g(cfg, "man_stop")
         lines.append(f"Auto exit: target {('+Rs ' + str(tgt)) if tgt else 'off'}, stop {('-Rs ' + str(stp)) if stp else 'off'}, "
-                     f"all out at {g(cfg, 'man_flat')}")
+                     f"all out at {flat_time(cfg):%H:%M}")
         tot = 0.0
         if B["open"]:
             lines.append("")
@@ -246,9 +264,13 @@ class Engine:
         self.last_edit = _t.time()
         B = self._refresh_prices(kite)
         msgs = []
-        if now.time() >= S.hhmm(g(cfg, "man_flat")) or now.weekday() >= 5:
-            msgs.append(self.sell(kite, None, now, why=f"{g(cfg, 'man_flat')} square-off"))
+        if now.time() >= flat_time(cfg) or now.weekday() >= 5:
+            msgs.append(self.sell(kite, None, now, why=f"{flat_time(cfg):%H:%M} square-off"))
         else:
+            for p in list(B["open"]):   # contract expiring today: out at 15:25 (it stops trading at 15:30)
+                if p.get("expiry") == now.date().isoformat() and now.time() >= EXPIRY_FLAT:
+                    msgs.append(self.sell(kite, p["id"], now, why=f"expiry day {EXPIRY_FLAT:%H:%M} square-off"))
+            B = load()
             tgt, stp = float(g(cfg, "man_target")), float(g(cfg, "man_stop"))
             for p in list(B["open"]):
                 net = _pnl(p, p.get("bid") or p.get("last") or p["entry"])[2]
