@@ -391,17 +391,18 @@ def direction_lines(kite, now, cfg_sr=True, short=False):
                 return ""
             a, b = float(w['low'].min()) - px, float(w['high'].max()) - px
             return f" \u00b7 S{a:+.0f} R{b:+.0f}" if short else f" | S {a:+.0f} / R {b:+.0f}"
+        arrow = lambda u, d: f"{d}%\u2193" if d > u else f"{u}%\u2191"   # show the stronger side: 60%↓ or 60%↑
         start = now.replace(minute=now.minute - now.minute % 15, second=0, microsecond=0)   # 10:22 -> 10:15
         r = c[c.index >= start]
         if len(r):
             u, d, net = direction_split(list(r["close"]), r.iloc[0]["open"])
-            out.append(f"Run 15m {u}%\u2191 {net:+.0f}{sr(r)}" if short else
+            out.append(f"Run 15m {arrow(u, d)} {net:+.0f}{sr(r)}" if short else
                        f"Running 15 min ({start:%H:%M}-{r.index[-1]:%H:%M}): {u}% up / {d}% down ({net:+.0f} pts){sr(r)}")
         for n in (15, 5):
             w = c.iloc[-n:]
             before = c.iloc[-n - 1]["close"] if len(c) > n else w.iloc[0]["open"]
             u, d, net = direction_split(list(w["close"]), before)
-            out.append(f"Last {n}m {u}%\u2191 {net:+.0f}{sr(w)}" if short else f"Last {n} min: {u}% up / {d}% down ({net:+.0f} pts){sr(w)}")
+            out.append(f"Last {n}m {arrow(u, d)} {net:+.0f}{sr(w)}" if short else f"Last {n} min: {u}% up / {d}% down ({net:+.0f} pts){sr(w)}")
         return "\n".join(out)
     except Exception:
         return ""
