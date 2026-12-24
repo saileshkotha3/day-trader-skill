@@ -188,7 +188,15 @@ class Telegram:
         if not lk.startswith("https://") or int(chat or 0) <= 0:
             return self.KEYBOARD
         mp = lk.replace("/?k=", "/m?k=")
-        pages = {"\U0001f4d2": lk.replace("/?k=", "/d?k="), "\U0001f4ca Web chart": lk, "Web chart": lk, "\U0001f4ca": lk, "\U0001f4cb Modules": mp, "Modules": mp, "\U0001f4cb": mp}
+        ap = lk.replace("/?k=", "/app?k=")   # 📊 opens the one app (live chart first in market hours, dashboard otherwise)
+        if getattr(self, "_menu", {}).get(chat) != ap:   # Telegram's menu button (next to the message box) opens the app too
+            try:
+                requests.post(self.base + "/setChatMenuButton", timeout=10, data={"chat_id": chat, "menu_button": json.dumps(
+                    {"type": "web_app", "text": "App", "web_app": {"url": ap}})})
+                self.__dict__.setdefault("_menu", {})[chat] = ap
+            except requests.RequestException:
+                pass
+        pages = {"\U0001f4d2": lk.replace("/?k=", "/d?k="), "\U0001f4ca Web chart": ap, "Web chart": ap, "\U0001f4ca": ap, "\U0001f4cb Modules": mp, "Modules": mp, "\U0001f4cb": mp}
         rows = [[{"text": b, "web_app": {"url": pages[b]}} if b in pages else b for b in row] for row in self.KEYBOARD["keyboard"]]
         return dict(self.KEYBOARD, keyboard=rows)
 

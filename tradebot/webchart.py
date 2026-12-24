@@ -331,6 +331,9 @@ class Web:
                 if u.path == "/":
                     with open(os.path.join(HERE, "webchart.html"), encoding="utf-8") as f:
                         self._ok(f.read(), "text/html; charset=utf-8")
+                elif u.path == "/app":   # one app: Home dashboard + live chart + Modules + My day (chart first in market hours)
+                    with open(os.path.join(HERE, "app.html"), encoding="utf-8") as f:
+                        self._ok(f.read(), "text/html; charset=utf-8")
                 elif u.path == "/d":   # 📒 My day: one day's chart with your paper trades
                     with open(os.path.join(HERE, "day.html"), encoding="utf-8") as f:
                         self._ok(f.read(), "text/html; charset=utf-8")

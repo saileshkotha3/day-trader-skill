@@ -610,3 +610,9 @@ Files: daytrades.py, day.html (served at /d by the web chart).
   EMA 21/50, S/R lines and every breakout / breakdown marked ✓ ? wait ✗ fake ✗ failed (same rules as sr.js) + details.
   Viewers can't use any command, but can TYPE A SHARE NAME (RBLBANK, RBL bank, Tata Motors) and get that share's chart
   picture with S/R and ✓ ✗ fake ✗ failed marks (forward-protected, max 20 a day each, needs your Kite login). ✖ Remove in /viewers.
+
+### 🏠 One app (Dashboard + live chart)
+📊 Web chart (and Telegram's menu button "App" next to the message box) opens /app: bottom tabs Home · Chart · Modules ·
+My day · Settings. 09:15-15:30 on weekdays it opens on the live chart (the same web chart, every feature); otherwise on
+the Home dashboard (NIFTY, today's paper P&L, last good alert, a tile per module with unread counts). Buy CE · Buy PE ·
+Sell are always at the bottom right (right thumb). Paper only.

@@ -1,0 +1,82 @@
+<!doctype html>
+<html><head><meta name="color-scheme" content="light"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>TradeBot</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:#f3f4f8;color:#131722}
+#view{position:absolute;left:0;right:0;top:0;bottom:46px}
+iframe{border:0;width:100%;height:100%;display:none;background:#fff}iframe.on{display:block}
+#home{position:absolute;inset:0;overflow-y:auto;display:none;padding-bottom:64px}#home.on{display:block}
+#tabs{position:fixed;left:0;right:0;bottom:0;height:46px;background:#fff;border-top:1px solid #e0e3eb;display:flex;z-index:10;padding-bottom:env(safe-area-inset-bottom)}
+#tabs button{flex:1;border:0;background:none;font-size:10.5px;color:#787b86;padding:3px 0}#tabs button b{display:block;font-size:18px;line-height:1.2}
+#tabs button.on{color:#2962ff;font-weight:700}
+.hd{display:flex;justify-content:space-between;align-items:center;padding:12px 14px 4px}.hd b{font-size:17px}
+.ok{font-size:12px;color:#089981}.bad{font-size:12px;color:#f23645}
+.card{background:#fff;margin:8px 12px;border:1px solid #e0e3eb;border-radius:14px;padding:11px 12px}
+.px{font-size:26px;font-weight:700}.g{color:#089981}.r{color:#f23645}.m{color:#787b86;font-size:12px}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 12px}
+.t{background:#fff;border:1px solid #e0e3eb;border-radius:14px;padding:10px;font-size:12px;min-height:44px;position:relative}.t b{display:block;font-size:13.5px;margin-bottom:2px}
+.bd{position:absolute;top:8px;right:8px;background:#26a69a;color:#fff;border-radius:10px;font-size:11px;padding:1px 7px;font-weight:700}
+#bar{position:fixed;right:8px;bottom:54px;z-index:11;display:none;gap:6px}#bar.on{display:flex}
+#bar button{border:0;border-radius:12px;padding:12px 14px;font-size:14px;font-weight:700;color:#fff;box-shadow:0 2px 8px rgba(0,0,0,.18)}
+#bce{background:#26a69a}#bpe{background:#ef5350}#bsell{background:#f9a825;color:#000!important}
+#toast{position:fixed;left:50%;transform:translateX(-50%);top:14px;z-index:30;background:#263238;color:#fff;font-size:13px;padding:8px 12px;border-radius:8px;display:none;max-width:90%}
+.alert{white-space:pre-wrap;font-size:12.5px;line-height:1.45}
+</style></head><body>
+<div id="view">
+ <div id="home"></div>
+ <iframe id="f_chart" title="chart"></iframe><iframe id="f_mod" title="modules"></iframe><iframe id="f_day" title="my day"></iframe>
+</div>
+<div id="bar"><button id="bce">🟢 Buy CE</button><button id="bpe">🔴 Buy PE</button><button id="bsell">💰 Sell</button></div>
+<div id="tabs">
+ <button data-t="home"><b>🏠</b>Home</button><button data-t="chart"><b>📊</b>Chart</button><button data-t="mod"><b>📋</b>Modules</button>
+ <button data-t="day"><b>📒</b>My day</button><button data-t="set"><b>⚙️</b>Settings</button>
+</div>
+<div id="toast"></div>
+<script>
+try{Telegram.WebApp.ready();Telegram.WebApp.expand();Telegram.WebApp.setHeaderColor('#ffffff')}catch(e){}
+const Q=location.search,K=new URLSearchParams(Q).get('k');
+const SRC={chart:'/'+Q,mod:'/m'+Q,day:'/d'+Q};
+const $=i=>document.getElementById(i);
+function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(e._t);e._t=setTimeout(()=>e.style.display='none',2500)}
+function ist(){return new Date(Date.now()+5.5*3600e3)}
+function marketOpen(){const d=ist(),m=d.getUTCHours()*60+d.getUTCMinutes(),w=d.getUTCDay();return w>0&&w<6&&m>=555&&m<=930}
+let cur=null;
+function show(t,hash){
+ if(t=='set'){try{Telegram.WebApp.openTelegramLink?null:null}catch(e){};toast('Settings: send /config in the chat (switches coming here next)');return}
+ cur=t;document.querySelectorAll('#tabs button').forEach(b=>b.className=b.dataset.t==t?'on':'');
+ $('home').className=t=='home'?'on':'';
+ for(const k of ['chart','mod','day']){const f=$('f_'+k);
+  if(k==t){const want=SRC[k]+(hash?'#'+hash:'');if(!f.src||hash)f.src=want;f.className='on'}else f.className=''}
+ $('bar').className=t=='home'||t=='mod'||t=='day'?'on':'';   // the chart page has its own Buy/Sell bar
+ if(t=='home')loadHome();
+}
+document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>show(b.dataset.t));
+async function act(path,args){try{const u=new URLSearchParams(Object.assign({k:K},args));const r=await (await fetch('/'+path+'?'+u,{method:'POST'})).json();toast(r.msg||'done');if(cur=='home')loadHome()}catch(e){toast('Failed: '+e)}}
+$('bce').onclick=()=>{toast('Buying good CE...');act('buy',{side:'CE'})};
+$('bpe').onclick=()=>{toast('Buying good PE...');act('buy',{side:'PE'})};
+$('bsell').onclick=()=>act('sell',{id:'all'});
+const rs=n=>(n>=0?'+':'−')+'₹'+Math.abs(Math.round(n)).toLocaleString('en-IN');
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function J(u){try{return await (await fetch(u+(u.includes('?')?'&':'?')+'k='+K,{cache:'no-store'})).json()}catch(e){return {}}}
+async function loadHome(){
+ const [d,day,md]=await Promise.all([J('/data'),J('/daydata?d='+ist().toISOString().slice(0,10)),J('/mdata')]);
+ const c=d.candles||[],spot=d.spot,prev=d.cpr&&d.cpr.pdc,chg=spot&&prev?spot-prev:null;
+ const tr=d.trades||[],open=tr.reduce((a,t)=>a+(t.net||0),0);
+ const S=md.summary||{},C=md.counts||{};
+ const tile=(ic,name,sub,go,n)=>`<div class="t" onclick="${go}">${n?`<span class="bd">${n}</span>`:''}<b>${ic} ${name}</b>${esc(sub||'')}</div>`;
+ let h=`<div class="hd"><b>🏠 TradeBot</b><span class="${d.error?'bad':'ok'}">● ${d.error?'Kite not logged in':'Kite OK · '+(d.time||'')}</span></div>`;
+ h+=`<div class="card" onclick="show('chart')"><span class="m">NIFTY 50 ${marketOpen()?'· market open':'· market closed'}</span><div class="px">${spot?spot.toLocaleString('en-IN',{maximumFractionDigits:2}):'--'} ${chg!=null?`<span class="${chg>=0?'g':'r'}" style="font-size:14px">${chg>=0?'+':''}${chg.toFixed(1)} (${(100*chg/prev).toFixed(2)}%)</span>`:''}</div>
+  <div style="font-size:13px;margin-top:3px">Today paper: <b class="${(day.total||0)>=0?'g':'r'}">${rs(day.total||0)}</b> · ${day.n||0} closed${tr.length?` · <b>${tr.length} open ${rs(open)}</b>`:''}</div></div>`;
+ if(d.alert&&d.alert.text)h+=`<div class="card" onclick="show('chart')"><b>⭐ Last good alert ${esc(d.alert.time||'')}</b><div class="alert">${esc(d.alert.text).split('\n').slice(0,4).join('\n')}</div></div>`;
+ h+='<div class="tiles">'+
+  tile('🪤','Failed breakouts',S.trap,"show('mod','m/trap')",C.trap)+tile('🚀','Breakouts',S.breakout,"show('mod','m/breakout')",C.breakout)+
+  tile('👀','Early watch',S.watch,"show('mod','m/watch')",C.watch)+tile('📐','VCP',S.vcp,"show('mod','m/vcp')",C.vcp)+
+  tile('📰','News',S.news,"show('mod','m/news')",C.news)+tile('💼','Block deals',S.deals,"show('mod','m/deals')",C.deals)+
+  tile('📒','My day',`${(day.trades||[]).length} trades today`,"show('day')")+tile('🌍','Indices',S.indices,"show('mod','m/indices')")+'</div>';
+ h+=`<div class="m" style="padding:10px 14px">During market hours (9:15-3:30) this app opens on the live chart. Paper trading only.</div>`;
+ $('home').innerHTML=h;
+}
+show(marketOpen()?'chart':'home');
+setInterval(()=>{if(cur=='home')loadHome()},20000);
+</script></body></html>
