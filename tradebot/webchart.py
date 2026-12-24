@@ -291,6 +291,13 @@ class Web:
                 if u.path == "/openpc":   # 🖥 icon on the pages: open this page in the PC's browser
                     err = open_on_pc(q.get("page", ["chart"])[0])
                     return self._ok(json.dumps({"ok": not err, "msg": err or "Opened on your PC"}), "application/json")
+                if u.path == "/sharesend":   # 🔒 Modules page: send this list to a viewer, forward-protected
+                    import viewers
+                    n = int(self.headers.get("Content-Length") or 0)
+                    text = self.rfile.read(n).decode("utf-8", "replace") if n else ""
+                    sent = viewers.send(web.cfg, text, q.get("to", ["all"])[0]) if text.strip() else []
+                    return self._ok(json.dumps({"ok": bool(sent), "msg": ("Sent to " + ", ".join(sent)) if sent else "Nothing sent"}),
+                                    "application/json")
                 if u.path == "/mread":   # Modules page: this module's messages are read now
                     try:
                         import inbox
@@ -341,6 +348,9 @@ class Web:
                 elif u.path == "/m":
                     with open(os.path.join(HERE, "modules.html"), encoding="utf-8") as f:
                         self._ok(f.read(), "text/html; charset=utf-8")
+                elif u.path == "/viewers":
+                    import viewers
+                    self._ok(json.dumps([[c, v["name"]] for c, v in viewers.load()["viewers"].items()]), "application/json")
                 elif u.path == "/names":   # share search list (NIFTY 500 symbols + names)
                     try:
                         import brief

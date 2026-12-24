@@ -598,3 +598,13 @@ Keyboard 📒 (top icon row) or /day opens a page with the NIFTY chart (1m / 5m)
 every paper trade marked (▲ buy with its number, ▼ sell with the net Rs), the day's total after charges, and a list
 (time in -> out, contract, buy -> sell, net). Includes the Buy CE / Buy PE panel trades and the 🔁 failed-breakout book.
 Files: daytrades.py, day.html (served at /d by the web chart).
+
+### 🪤 Failed breakouts module + 🔒 private sharing
+- Evening swing scan (NIFTY 500): 🟢 FAILED BREAKDOWNS = first close under the 20-day low in the last 10 sessions, today
+  the first close back above it (✅ Daily uptrend / ⚠️ downtrend). 🔻 FAILED BREAKOUTS = first close over the 20-day high,
+  today the first close back below it ("YOU HOLD" if it is in your swing paper book). Watchlist only - NOT backtested.
+  Modules page tile 🪤 Failed breakouts (two tabs) and the module inbox (stock_swing.trap_rows / fbo_rows).
+- 🔒 Share (viewers.py): /viewers -> ➕ Add person makes a one-time invite link (24 h); the person opens it and taps Start.
+  "📤 Share privately" under a module message, or 🔒 Share on the Modules page -> pick a person / All. The bot sends the
+  list with Telegram protect_content (no forward / copy / save), with a free TradingView chart link per share.
+  Viewers can't use any command. ✖ Remove in /viewers.

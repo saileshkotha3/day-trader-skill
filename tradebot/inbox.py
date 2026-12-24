@@ -16,7 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(HERE, "data")
 FILE = os.path.join(DATA, "inbox.json")
 MODS = [("indices", "\U0001f30d Indices"), ("deals", "\U0001f4bc Block deals"), ("news", "\U0001f4f0 News"), ("vcp", "\U0001f4d0 VCP"),
-        ("breakout", "\U0001f680 Breakouts"), ("watch", "\U0001f440 Early watch"), ("lt", "\U0001f4c8 Long-term")]
+        ("breakout", "\U0001f680 Breakouts"), ("watch", "\U0001f440 Early watch"), ("lt", "\U0001f4c8 Long-term"), ("trap", "\U0001faa4 Failed breakouts")]
 LABEL = dict(MODS)
 KEEP = 30
 
@@ -133,6 +133,25 @@ def dashboard(cfg, chat):
         B = load()
         B.setdefault("dash", {})[str(chat)] = mid
         save(B)
+
+
+def chart_url(sym):
+    """Free TradingView chart (no login) - TradingView writes NSE symbols with _ for & and - (M&M -> M_M)."""
+    return "https://www.tradingview.com/chart/?symbol=NSE:" + sym.replace("&", "_").replace("-", "_")
+
+
+def _with_chart(line):
+    """Share lines that start with ✅ / ⚠️ SYMBOL get that share's chart link on the next line."""
+    p = line.split()
+    if len(p) > 1 and p[0].replace("\ufe0f", "") in ("\u2705", "\u26a0", "\U0001f53b") and p[1].replace("&", "").replace("-", "").isalnum():
+        return line + "\n   \U0001f4c8 " + chart_url(p[1])
+    return line
+
+
+def latest(module):
+    """Latest message text of a module (for private sharing), with chart links added to share lines."""
+    L = load()["items"].get(module, [])
+    return "\n".join(_with_chart(x) for x in L[-1]["text"].split("\n")) if L else ""
 
 
 def read(cfg, module):

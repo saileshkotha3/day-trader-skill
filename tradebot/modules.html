@@ -84,6 +84,8 @@ html.wide #kright{position:sticky;top:64px;max-height:calc(100vh - 76px);overflo
 html.wide #kright .sec:first-child{margin-top:0}
 html.wide .tiles{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}html.wide .tile.wide{grid-column:span 2}
 body.full #main.stock{display:block}body.full #kright{display:none}
+.shr{border:1px solid #2962ff;background:#e8f0fe;color:#2962ff;border-radius:8px;padding:6px 12px;font-size:14px;font-weight:700}
+#shbox{position:fixed;left:10px;right:10px;bottom:14px;z-index:40;background:#fff;border:2px solid #2962ff;border-radius:12px;padding:12px;display:none;box-shadow:0 6px 24px rgba(0,0,0,.25);max-width:480px;margin:0 auto}#shbox b{display:block;font-size:15px}#shbox small{display:block;color:#787b86;margin:2px 0 8px}#shbox button{display:block;width:100%;margin:5px 0;border:0;border-radius:8px;padding:11px;font-size:15px;font-weight:700;background:#2962ff;color:#fff}#shbox button.cx{background:#f0f3fa;color:#131722}
 </style></head><body>
 <div id="bar"><button id="back" onclick="history.back()">←</button><h1 id="ttl">📋 Modules</h1><span id="st"></span><button class="ico" id="obr" title="Open in browser" onclick="openBrowser()">🌐</button><button class="ico" id="opc" title="Open on my PC" onclick="openPC(route().s?'s/'+route().s:'modules')">🖥</button><a id="chartlink" href="#">📊 Chart</a></div>
 <div id="main"></div><div id="toast"></div>
@@ -94,8 +96,8 @@ const Q=location.search,K=new URLSearchParams(Q).get('k');
 document.getElementById('chartlink').href='/'+Q;
 try{const tg=window.Telegram&&Telegram.WebApp;if(tg){tg.ready();tg.expand();tg.setHeaderColor&&tg.setHeaderColor('#ffffff');tg.setBackgroundColor&&tg.setBackgroundColor('#f4f5f9')}}catch(e){}
 let D=null,SD=null,CH=null,readT=null,lastTot=null,open_={},showHist={},filt={};
-const IC={indices:'🌍',deals:'💼',news:'📰',vcp:'📐',breakout:'🚀',watch:'👀',lt:'📈'};
-const NM={indices:'Indices',deals:'Block deals',news:'News',vcp:'VCP',breakout:'Breakouts',watch:'Early watch',lt:'Long-term'};
+const IC={indices:'🌍',deals:'💼',news:'📰',vcp:'📐',breakout:'🚀',watch:'👀',lt:'📈',trap:'🪤'};
+const NM={indices:'Indices',deals:'Block deals',news:'News',vcp:'VCP',breakout:'Breakouts',watch:'Early watch',lt:'Long-term',trap:'Failed breakouts'};
 const f2=x=>x==null?'–':Number(x).toLocaleString('en-IN',{maximumFractionDigits:2,minimumFractionDigits:2});
 const pc=x=>x==null?'<span style="color:#999">–</span>':`<span class="${x>=0?'g':'rd'}">${x>=0?'+':''}${Number(x).toFixed(2)}%</span>`;
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -153,8 +155,28 @@ const SCREENS={
  watch(){let h=`<div class="mline">Tomorrow's setups from the ${esc(D.scan||'last')} scan: VCP + uptrend + RSI > 55. Alert + paper buy when price crosses the pivot on volume. ${D.live?'Live prices.':'Prices need Kite login.'}</div>`;
   h+=card(D.watch.map(r=>srow(r.sym,`pivot ${f2(r.pivot)} · stop ${f2(r.stop)}${r.rsi?' · RSI '+r.rsi:''}`,f2(r.ltp),r.to_pivot==null?'':`${r.to_pivot.toFixed(1)}% to pivot`,r.status?`<span class="pill">${esc(r.status)}</span>`:(r.to_pivot!=null&&r.to_pivot<=2?'<span class="pill o">NEAR</span>':''))),'the list is made by the 3:50 PM scan');
   return h+history_('watch')},
+ trap(){const T=D.traps||[],F=D.fbo||[],cur=filt.trap||'up';
+  let h=chips('trap',[['up',`🟢 Failed breakdowns (${T.length})`],['down',`🔻 Failed breakouts (${F.length})`]]);
+  if(cur=='up'){h+=`<div class="mline">Broke BELOW 20-day support, then closed back above it (sellers failed - possible bounce). ✅ uptrend, ⚠️ downtrend (riskier). Watchlist only, not tested. Scan ${esc(D.scan_day||'')}.</div>`;
+   h+=card(T.map(t=>srow(t.sym,`${t.trend?'✅':'⚠️'} support ${f2(t.level)} · dipped ${t.dip}% (${t.days}d) · SL ${f2(t.stop)}${t.vol?' · vol '+t.vol+'x':''}`,f2(t.ltp||t.close),t.now!=null?pc(t.now)+' vs support':'')),'none - filled by the evening swing scan')}
+  else{h+=`<div class="mline">Broke ABOVE 20-day high, then closed back below it (buyers failed). Avoid new buys; review if you hold it. Scan ${esc(D.scan_day||'')}.</div>`;
+   h+=card(F.map(t=>srow(t.sym,`🔻 resistance ${f2(t.level)} · went to ${t.peak>0?'+':''}${t.peak}% (${t.days}d)${t.vol?' · vol '+t.vol+'x':''}`,f2(t.ltp||t.close),t.now!=null?pc(t.now)+' vs level':'',t.held?'<span class="pill o">YOU HOLD</span>':'')),'none - filled by the evening swing scan')}
+  return h+history_('trap')},
  lt(){return card(D.lt.map(r=>srow(r.sym,`added ${esc(r.added||'?')} @ ${f2(r.price)}`,f2(r.ltp),pc(r.since))),'empty: add with /lt add ITC RELIANCE')+history_('lt')},
 };
+async function shareText(t){t=String(t||'').trim();if(!t){toast('Nothing to share yet');return}
+  let V=[];try{V=await (await fetch('/viewers'+Q)).json()}catch(e){}
+  const box=document.getElementById('shbox');box.innerHTML=`<b>🔒 Send privately to</b><small>Forward-protected: only that person can read it.</small>`+
+   (V.length?V.map(([c,n])=>`<button onclick="sendTo('${c}')">📤 ${esc(n)}</button>`).join('')+(V.length>1?`<button onclick="sendTo('all')">📤 All (${V.length})</button>`:''):'<p>No viewers yet. In Telegram send /viewers → ➕ Add person.</p>')+
+   `<button class="cx" onclick="this.parentNode.style.display='none'">Cancel</button>`;
+  box._t=t;box.style.display='block'}
+async function sendTo(to){const box=document.getElementById('shbox');
+  try{const r=await (await fetch('/sharesend'+Q+'&to='+encodeURIComponent(to),{method:'POST',body:box._t})).json();toast(r.msg)}catch(e){toast('Send failed')}
+  box.style.display='none'}
+function shareMod(m){let t='';
+  if(m=='trap'){const T=D.traps||[];const F=D.fbo||[],cur=filt.trap||'up';t=cur=='down'?`🔻 Failed breakouts (${D.scan_day||''})\nBroke above resistance, fell back below. Watchlist, not advice.\n`+F.slice(0,20).map(x=>`🔻 ${x.sym} ${f2(x.ltp||x.close)} · resistance ${f2(x.level)}\n   📈 https://www.tradingview.com/chart/?symbol=NSE:${x.sym.replace(/[&-]/g,'_')}`).join('\n'):`🪤 Failed breakdowns (${D.scan_day||''})\nBroke below support, closed back above. Watchlist, not advice.\n`+T.slice(0,20).map(x=>`${x.trend?'✅':'⚠️'} ${x.sym} ${f2(x.ltp||x.close)} · support ${f2(x.level)} · SL ${f2(x.stop)}\n   📈 https://www.tradingview.com/chart/?symbol=NSE:${x.sym.replace(/[&-]/g,'_')}`).join('\n')}
+  else{const it=(D.items[m]||[])[0];t=it?(IC[m]+' '+NM[m]+'\n'+it.text):''}
+  shareText(t)}
 function draw(){
   const r=route(),m=document.getElementById('main'),back=document.getElementById('back'),ttl=document.getElementById('ttl');
   back.style.display=(r.m||r.s)?'block':'none';
@@ -162,7 +184,7 @@ function draw(){
   m.classList.remove('stock');
   if(!D){m.innerHTML='<div class="empty">loading…</div>';return}
   ttl.textContent=r.m?`${IC[r.m]} ${NM[r.m]}`:'📋 Modules';
-  m.innerHTML=(SCREENS[r.m]||SCREENS.home)();
+  m.innerHTML=(r.m?`<div style="text-align:right;padding:6px 10px 0"><button class="shr" onclick="shareMod('${r.m}')">🔒 Share</button></div>`:'')+(SCREENS[r.m]||SCREENS.home)();
 }
 // ---------- Kite-style chart ----------
 const IVS=['1m','3m','5m','15m','30m','1h','1D','1W','1M'],PERS=['1D','5D','1M','3M','6M','1Y','3Y','5Y','Max'];
@@ -306,4 +328,5 @@ function openBrowser(){const u=location.href;try{if(inTg()){Telegram.WebApp.open
 function openPC(page){fetch('/openpc'+location.search+'&page='+encodeURIComponent(page),{method:'POST'}).then(r=>r.json()).then(d=>(window.toast||alert)(d.ok?'🖥 '+d.msg:d.msg)).catch(()=>(window.toast||alert)('Could not reach the PC'))}
 document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('obr'),p=document.getElementById('opc');
  if(b&&!inTg())b.style.display='none';if(p&&/^(127\.0\.0\.1|localhost)$/.test(location.hostname))p.style.display='none'});
-</script></body></html>
+</script><div id="shbox"></div>
+</body></html>

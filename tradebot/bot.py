@@ -109,6 +109,7 @@ import m17paper
 import itm_compare
 import t88paper
 import frevpaper
+import viewers
 import greeks
 import favtrade
 import manual
@@ -153,7 +154,7 @@ class Telegram:
                              ["Sell all", "\U0001f4b0"]],
                 "resize_keyboard": True, "is_persistent": True}
     COMMANDS = [  # Telegram's blue Menu button (max 100); order = most used first
-        ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("web", "REAL-TIME NIFTY chart (works away from home)"), ("weblog", "Web chart link problem? Shows the reason"), ("modules", "Your modules with unread counts (pinned)"), ("brief", "Morning brief now: market news, block deals, EARLY WATCH, your stocks' news"), ("news", "Check big news on your stocks now"), ("buyce", "FAST paper buy ATM CE, live P&L every sec"), ("buype", "FAST paper buy ATM PE, live P&L every sec"), ("sell", "FAST paper sell all open"), ("chart", "NIFTY 1m 5m 15m 30m chart (or /chart RELIANCE 5m 1d)"), ("kc", "Kite-style chart of any share, all periods: /kc RELIANCE"), ("frev", "Failed-breakout paper trades: results (/frev on|off)"), ("day", "My day: chart with all my paper trades"), ("live", "LIVE NIFTY chart every 5 sec + paper Buy/Sell under it"), ("view", "View-only live chart group: /view on | off"), ("dip", "Dip-reversal CE signal: paper log and record"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
+        ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("web", "REAL-TIME NIFTY chart (works away from home)"), ("weblog", "Web chart link problem? Shows the reason"), ("modules", "Your modules with unread counts (pinned)"), ("brief", "Morning brief now: market news, block deals, EARLY WATCH, your stocks' news"), ("news", "Check big news on your stocks now"), ("buyce", "FAST paper buy ATM CE, live P&L every sec"), ("buype", "FAST paper buy ATM PE, live P&L every sec"), ("sell", "FAST paper sell all open"), ("chart", "NIFTY 1m 5m 15m 30m chart (or /chart RELIANCE 5m 1d)"), ("kc", "Kite-style chart of any share, all periods: /kc RELIANCE"), ("frev", "Failed-breakout paper trades: results (/frev on|off)"), ("day", "My day: chart with all my paper trades"), ("viewers", "People you share lists with (private)"), ("live", "LIVE NIFTY chart every 5 sec + paper Buy/Sell under it"), ("view", "View-only live chart group: /view on | off"), ("dip", "Dip-reversal CE signal: paper log and record"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
         ("plan", "Buy / wait / don't buy: /plan RBLBANK (add a date or 'full')"), ("swing", "Stock swing scan now"),
         ("swingpaper", "Swing paper books (trail, run, big move)"), ("bigmove", "Big-move candidates (3-4 month holds)"),
         ("sectors", "Sector status: today / 1W / 1M / 3M"), ("movers", "Intraday movers now + levels"),
@@ -529,7 +530,22 @@ class Live:
 def handle(m, cfg, kite, tg, live):
     chat = (m.get("chat") or {}).get("id")
     if chat not in tg.chats:
-        if m.get("text", "").startswith("/start"):
+        txt = m.get("text", "") or ""
+        if txt.startswith("/start v_"):   # one-time invite link from 🔒 private sharing
+            who = (m.get("from") or {})
+            name = (who.get("first_name", "") + " " + who.get("last_name", "")).strip() or who.get("username", "")
+            if viewers.join(chat, txt.split("v_", 1)[1].strip(), name):
+                tg.send("\U0001f512 Done. You will receive the lists the owner shares with you here.", chat)
+                for c in tg.chats:
+                    if int(c) > 0:
+                        tg.send(f"\U0001f512 {name or chat} joined your viewers. Share with \U0001f4e4 under a module message.", c)
+            else:
+                tg.send("This invite link is used or expired. Ask for a new one.", chat)
+            return
+        if viewers.is_viewer(chat):
+            tg.send("\U0001f512 This bot only sends you the lists its owner shares with you.", chat)
+            return
+        if txt.startswith("/start"):
             if str(chat).startswith("-"):   # a group: offer it as the view-only live chart group
                 tg.send(f"This group's chat id is {chat}.\nTo show the live 4-chart view here, send this in your main TradeBot chat:\n"
                         f"/set live_view_chat {chat}", chat)
@@ -572,8 +588,23 @@ def handle(m, cfg, kite, tg, live):
             err = webchart.open_on_pc(pg)
             tg.send(err or ("\U0001f5a5 Opened on your PC's screen" + (" (Modules page)." if pg == "modules" else f" ({pg[2:]} chart)." if pg.startswith("s/") else " (live chart).")), chat)
         elif data.startswith("mod:"):   # pinned MODULES message: show this module's new messages
-            for t in inbox.read(cfg, data.split(":", 1)[1]):
-                tg.send(t, chat)
+            mod = data.split(":", 1)[1]
+            for t in inbox.read(cfg, mod):
+                tg.send(t, chat, inline=[[{"text": "\U0001f4e4 Share privately", "callback_data": f"tb:shrpick:{mod}"}]]
+                        if "nothing yet" not in t else None)
+        elif data.startswith("shrpick:"):   # 🔒 pick who gets this module's latest list
+            tg.send("\U0001f512 Send to whom? (forward-protected, only that person)", chat, inline=viewers.picker(data.split(":", 1)[1]))
+        elif data.startswith("shr:"):
+            _, mod, to = data.split(":", 2)
+            text = inbox.latest(mod)
+            sent = viewers.send(cfg, text, to) if text else []
+            tg.send(f"\U0001f512 Sent to {', '.join(sent)}." if sent else "Nothing sent (no viewer or no list yet).", chat)
+        elif data == "vw:add":
+            tg.send("\u2795 Send this ONE-TIME link to the person (WhatsApp/SMS). They open it and tap Start. Valid 24 h, works once:\n"
+                    + viewers.invite(cfg), chat)
+        elif data.startswith("vw:del:"):
+            v = viewers.remove(data.split(":", 2)[2])
+            tg.send(f"\u2716 Removed {v['name']}." if v else "Already removed.", chat)
         elif data.startswith("day:"):
             if hasattr(live, "set_choice"):
                 tg.send(live.set_choice(data.split(":", 1)[1]) + "\n" + live.day_text(), chat)
@@ -1029,6 +1060,9 @@ def handle(m, cfg, kite, tg, live):
             if lk.startswith("https://"):
                 row.insert(0, {"text": "\U0001f4d2 My day", "web_app": {"url": lk}})
             tg.send("\U0001f4d2 My day: NIFTY chart with your paper trades and the day's P&L.", chat, inline=[row])
+    elif cmd == "/viewers":   # 🔒 people you share lists with
+        txt, rows = viewers.manage()
+        tg.send(txt, chat, inline=rows)
     elif cmd == "/frev":   # 🔁 failed-breakout reversal paper book: results / on / off
         if args and args[0].lower() in ("on", "off"):
             tg.send(set_config(cfg, ["frev_on", "true" if args[0].lower() == "on" else "false"]), chat)

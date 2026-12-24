@@ -915,6 +915,76 @@ def update_paper(cfg, data, feats, L, day, market_ok=True, market_retest=True):
     return msgs
 
 
+LAST_TRAP = ""
+
+
+def trap_rows(data, feats, day, look=10):
+    """FAILED BREAKDOWN (bear trap): a close below the 20-day low (support) in the last `look` sessions, every close
+    since then still below it, and TODAY the first close back above it. Watchlist only - NOT backtested."""
+    out = []
+    for s, B in data.items():
+        F, i = feats[s], len(B) - 1
+        if B[i]["d"] != day or i < 80:
+            continue
+        C, L = [b["c"] for b in B], [b["l"] for b in B]
+        for j in range(i - 1, i - look - 1, -1):
+            lvl = min(L[j - 20:j])
+            if not C[j] < lvl or C[j - 1] < min(L[j - 21:j - 1]):   # j must be the FIRST close under support
+                continue
+            if C[i] > lvl and all(C[k] <= lvl for k in range(j, i)):
+                low = min(L[j:i + 1])
+                v50 = F["f"]["v50"][i] or 0
+                out.append(dict(sym=s, close=round(C[i], 2), level=round(lvl, 2), low=round(low, 2), days=i - j,
+                                dip=round(100 * (low / lvl - 1), 1), stop=round(low * 0.995, 2),
+                                vol=round(B[i]["v"] / v50, 1) if v50 else None, rsi=round(F["f"]["rsi"][i] or 0),
+                                trend=bool(F["D"][i]), up=round(100 * (C[i] / lvl - 1), 1)))
+            break
+    out.sort(key=lambda r: (not r["trend"], -(r["vol"] or 0)))
+    return out
+
+
+def fbo_rows(data, feats, day, look=10):
+    """FAILED BREAKOUT: a close above the 20-day high (resistance) in the last `look` sessions, every close since
+    then still above it, and TODAY the first close back below it. A warning list (avoid / review if holding)."""
+    out = []
+    for s, B in data.items():
+        F, i = feats[s], len(B) - 1
+        if B[i]["d"] != day or i < 80:
+            continue
+        C, H = [b["c"] for b in B], [b["h"] for b in B]
+        for j in range(i - 1, i - look - 1, -1):
+            lvl = max(H[j - 20:j])
+            if not C[j] > lvl or C[j - 1] > max(H[j - 21:j - 1]):   # j must be the FIRST close over resistance
+                continue
+            if C[i] < lvl and all(C[k] >= lvl for k in range(j, i)):
+                top = max(H[j:i + 1])
+                v50 = F["f"]["v50"][i] or 0
+                out.append(dict(sym=s, close=round(C[i], 2), level=round(lvl, 2), top=round(top, 2), days=i - j,
+                                peak=round(100 * (top / lvl - 1), 1), vol=round(B[i]["v"] / v50, 1) if v50 else None,
+                                rsi=round(F["f"]["rsi"][i] or 0), trend=bool(F["D"][i]), down=round(100 * (C[i] / lvl - 1), 1)))
+            break
+    out.sort(key=lambda r: -(r["vol"] or 0))
+    return out
+
+
+def trap_text(rows, day, fbo=()):
+    head = (f"\U0001faa4 FAILED BREAKDOWNS {day} ({len(rows)})\nBroke below 20-day support, today closed back above it. "
+            "Watchlist only - not tested; check the chart before any buy.")
+    tail = ""
+    if fbo:
+        tail = ("\n\n\U0001f53b FAILED BREAKOUTS (%d) - broke above 20-day high, today closed back below it. Avoid new buys; "
+                "review if you hold it.\n" % len(fbo)) + "\n".join(
+            f"\U0001f53b {r['sym']} {r['close']:,.2f} \u00b7 resistance {r['level']:,.2f} (went to {r['peak']:+.1f}%, {r['days']}d)"
+            + (f" \u00b7 vol {r['vol']}x" if r['vol'] else "") for r in fbo[:30])
+    if not rows:
+        return head + "\n\nnone today" + tail
+    OK, WARN = "\u2705", "\u26a0\ufe0f"   # no backslashes inside f-string braces (older Python)
+    ln = [f"{OK if r['trend'] else WARN} {r['sym']} {r['close']:,.2f} \u00b7 support {r['level']:,.2f} "
+          f"(dipped {r['dip']:+.1f}%, {r['days']}d) \u00b7 SL {r['stop']:,.2f}" + (f" \u00b7 vol {r['vol']}x" if r['vol'] else "")
+          for r in rows[:30]]
+    return head + "\n\u2705 uptrend  \u26a0\ufe0f downtrend (riskier)\n\n" + "\n".join(ln) + tail
+
+
 def run_scan(cfg, kite):
     set_trend(cfg)
     data = load_all(kite, 2.5, cfg)
@@ -1107,6 +1177,11 @@ def run_scan(cfg, kite):
                                          stop=round(min(b["l"] for b in B[i - 8:i + 1]), 2), token=int(TOKENS.get(s, 0))))
             break
     try:
+        app["traps"] = trap_rows(data, feats, day)
+        app["fbo"] = fbo_rows(data, feats, day)
+    except Exception as e:
+        print("trap scan failed:", e)
+    try:
         app["vcp"].sort(key=lambda x: x["gap"])
         with open(os.path.join(DATA, "modules_scan.json"), "w") as fh:
             json.dump(app, fh, indent=1, default=str)
@@ -1197,6 +1272,11 @@ def run_scan(cfg, kite):
                 notify.whatsapp(cfg, short)
         except Exception as e:
             bm = f"BIG MOVE section failed: {type(e).__name__}: {e}"
+    global LAST_TRAP
+    try:
+        LAST_TRAP = trap_text(app.get("traps", []), day, app.get("fbo", []))
+    except Exception as e:
+        LAST_TRAP = f"Failed-breakdown scan failed: {type(e).__name__}: {e}"
     return [head, seg1, seg2, paper_report(cfg)] + ([bm] if bm else []) + [extra]
 
 
@@ -1475,6 +1555,9 @@ def main():
             for part, mod in zip(parts, mods):
                 tg_send(cfg, part, module=mod)
                 safe_print(part + "\n")
+            if LAST_TRAP:
+                tg_send(cfg, LAST_TRAP, module="trap")
+                safe_print(LAST_TRAP + "\n")
     except Exception as e:
         print("stock_swing failed:", e)
         tg_send(cfg, f"Stock swing {mode} failed: {type(e).__name__}: {e}")

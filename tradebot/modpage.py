@@ -122,7 +122,7 @@ def data(kite):
     last_day = max((r["date"] for r in rows), default=None)
     today = [r for r in rows if r["date"] == last_day]
     want = ([s["stock"] for s in W.get("stocks", [])] + [r["stock"] for r in W.get("retests", [])] + list(L)
-            + [s for s, _ in net] + [b["sym"] for b in S.get("breakouts", [])] + [v["sym"] for v in S.get("vcp", [])[:30]])
+            + [s for s, _ in net] + [b["sym"] for b in S.get("breakouts", [])] + [t["sym"] for t in S.get("traps", [])[:30]] + [t["sym"] for t in S.get("fbo", [])[:30]] + [v["sym"] for v in S.get("vcp", [])[:30]])
     px = _ltp(kite, want)
     alerted = set(W.get("alerted", []))
 
@@ -148,6 +148,12 @@ def data(kite):
 
     vcp = [dict(v, ltp=px.get(v["sym"]), gap_now=_pct(v["pivot"], px.get(v["sym"])) if px.get(v["sym"]) else v["gap"])
            for v in S.get("vcp", [])[:40]]
+
+    traps = [dict(t, ltp=px.get(t["sym"]), now=_pct(px.get(t["sym"]), t["level"]) if px.get(t["sym"]) else None)
+             for t in S.get("traps", [])[:30]]
+    held = {p.get("stock") for p in _load("swing_paper.json", {}).get("open", [])}
+    fbo = [dict(t, ltp=px.get(t["sym"]), now=_pct(px.get(t["sym"]), t["level"]) if px.get(t["sym"]) else None, held=t["sym"] in held)
+           for t in S.get("fbo", [])[:30]]
 
     deals_today = [dict(sym=r["symbol"], side=r["side"], client=r["client"][:40], qty=r["qty"], price=r["price"],
                         cr=round(r["cr"], 1), ltp=px.get(r["symbol"])) for r in sorted(today, key=lambda r: -r["cr"])]
@@ -177,13 +183,15 @@ def data(kite):
         breakout=f"{sum(1 for b in brk if b['src'] == 'live today')} live today · {len(S.get('breakouts', []))} in last scan"
         + (f" · {len(retest)} retest" if retest else ""),
         watch=f"{len(watch)} stocks · {near} near pivot · {len(alerted)} broke out" if watch else "after the 3:50 scan",
+        trap=(f"{len(traps)} bounced up · {len(fbo)} fell back" + (f" · {sum(t['held'] for t in fbo)} you hold" if any(t['held'] for t in fbo) else "")
+              if (traps or fbo) else "after the 3:50 scan"),
         lt=(f"{len(lt)} picks · avg {sum(up) / len(up):+.1f}%" if up else f"{len(lt)} picks") if lt else "add with /lt add ITC")
     ix = indices(kite)
     nf = next((r for r in ix["india"] if r["name"] == "NIFTY 50"), {})
     sp = next((r for r in ix["global_"] if r["name"] == "S&P 500"), {})
     fmt = lambda r: f"{r['name']} {r['pct']:+.2f}%" if r.get("pct") is not None else ""
     summary["indices"] = " · ".join(x for x in (fmt(nf), fmt(sp)) if x) or "loading…"
-    return dict(counts=inbox.counts(B), labels=inbox.MODS, summary=summary, indices=ix, items=items, watch=watch, breakout=brk,
+    return dict(counts=inbox.counts(B), labels=inbox.MODS, summary=summary, traps=traps, fbo=fbo, scan_day=S.get("day"), indices=ix, items=items, watch=watch, breakout=brk,
                 retest=retest, vcp=vcp, deals_today=deals_today, deals_net=deals_net, deals_day=last_day, lt=lt,
                 market=market, mine=mine[:40], scan=W.get("date"), market_line=S.get("market", ""), live=bool(px), t=time.time())
 
