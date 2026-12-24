@@ -145,7 +145,7 @@ class Telegram:
     # as /chart /live /view /trade /levels /backtest (Menu button), they are just off the keyboard.
     # Right-hand layout: small icon row on top (🔑 login · 📅 today · ⚙️ settings · 🔄 update · 🔁 failed-breakout paper),
     # then the favourites: name on the LEFT, icon on the RIGHT - both buttons of a row do the same thing.
-    KEYBOARD = {"keyboard": [["\U0001f511", "\U0001f4c5", "\u2699\ufe0f", "\U0001f504", "\U0001f501"],
+    KEYBOARD = {"keyboard": [["\U0001f511", "\U0001f4c5", "\u2699\ufe0f", "\U0001f504", "\U0001f501", "\U0001f4d2"],
                              ["Web chart", "\U0001f4ca"],
                              ["Modules", "\U0001f4cb"],
                              ["Buy CE", "\U0001f7e2"],
@@ -153,7 +153,7 @@ class Telegram:
                              ["Sell all", "\U0001f4b0"]],
                 "resize_keyboard": True, "is_persistent": True}
     COMMANDS = [  # Telegram's blue Menu button (max 100); order = most used first
-        ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("web", "REAL-TIME NIFTY chart (works away from home)"), ("weblog", "Web chart link problem? Shows the reason"), ("modules", "Your modules with unread counts (pinned)"), ("brief", "Morning brief now: market news, block deals, EARLY WATCH, your stocks' news"), ("news", "Check big news on your stocks now"), ("buyce", "FAST paper buy ATM CE, live P&L every sec"), ("buype", "FAST paper buy ATM PE, live P&L every sec"), ("sell", "FAST paper sell all open"), ("chart", "NIFTY 1m 5m 15m 30m chart (or /chart RELIANCE 5m 1d)"), ("kc", "Kite-style chart of any share, all periods: /kc RELIANCE"), ("frev", "Failed-breakout paper trades: results (/frev on|off)"), ("live", "LIVE NIFTY chart every 5 sec + paper Buy/Sell under it"), ("view", "View-only live chart group: /view on | off"), ("dip", "Dip-reversal CE signal: paper log and record"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
+        ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("web", "REAL-TIME NIFTY chart (works away from home)"), ("weblog", "Web chart link problem? Shows the reason"), ("modules", "Your modules with unread counts (pinned)"), ("brief", "Morning brief now: market news, block deals, EARLY WATCH, your stocks' news"), ("news", "Check big news on your stocks now"), ("buyce", "FAST paper buy ATM CE, live P&L every sec"), ("buype", "FAST paper buy ATM PE, live P&L every sec"), ("sell", "FAST paper sell all open"), ("chart", "NIFTY 1m 5m 15m 30m chart (or /chart RELIANCE 5m 1d)"), ("kc", "Kite-style chart of any share, all periods: /kc RELIANCE"), ("frev", "Failed-breakout paper trades: results (/frev on|off)"), ("day", "My day: chart with all my paper trades"), ("live", "LIVE NIFTY chart every 5 sec + paper Buy/Sell under it"), ("view", "View-only live chart group: /view on | off"), ("dip", "Dip-reversal CE signal: paper log and record"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
         ("plan", "Buy / wait / don't buy: /plan RBLBANK (add a date or 'full')"), ("swing", "Stock swing scan now"),
         ("swingpaper", "Swing paper books (trail, run, big move)"), ("bigmove", "Big-move candidates (3-4 month holds)"),
         ("sectors", "Sector status: today / 1W / 1M / 3M"), ("movers", "Intraday movers now + levels"),
@@ -187,7 +187,7 @@ class Telegram:
         if not lk.startswith("https://") or int(chat or 0) <= 0:
             return self.KEYBOARD
         mp = lk.replace("/?k=", "/m?k=")
-        pages = {"\U0001f4ca Web chart": lk, "Web chart": lk, "\U0001f4ca": lk, "\U0001f4cb Modules": mp, "Modules": mp, "\U0001f4cb": mp}
+        pages = {"\U0001f4d2": lk.replace("/?k=", "/d?k="), "\U0001f4ca Web chart": lk, "Web chart": lk, "\U0001f4ca": lk, "\U0001f4cb Modules": mp, "Modules": mp, "\U0001f4cb": mp}
         rows = [[{"text": b, "web_app": {"url": pages[b]}} if b in pages else b for b in row] for row in self.KEYBOARD["keyboard"]]
         return dict(self.KEYBOARD, keyboard=rows)
 
@@ -657,7 +657,7 @@ def handle(m, cfg, kite, tg, live):
     if "request_token=" in text and not text.lower().startswith("/token"):
         text = "/token " + text.split()[-1]  # pasted the login page address directly
     ICONS = {"\U0001f511": "/login", "\U0001f4c5": "/today", "\u2699": "/config", "\U0001f504": "/update", "\U0001f501": "/frev",
-             "\U0001f4ca": "/web", "\U0001f4cb": "/modules"}
+             "\U0001f4ca": "/web", "\U0001f4cb": "/modules", "\U0001f4d2": "/day"}
     if text.strip().replace("\ufe0f", "") in ICONS:   # icon-only keyboard buttons (left half)
         text = ICONS[text.strip().replace("\ufe0f", "")]
     word = "".join(ch for ch in text.lower() if ch.isalpha() or ch == " ").strip()
@@ -1018,6 +1018,17 @@ def handle(m, cfg, kite, tg, live):
                 tg.send(greeks.build_text(kite, now(), cfg, side), chat)
             except Exception as e:
                 tg.send(f"Greeks failed: {e}", chat)
+    elif cmd in ("/day", "/mytrades"):   # 📒 one day's chart with your paper trades
+        webchart.WEB.start(cfg, kite, MAN, tg)
+        lk = webchart.WEB.link() or getattr(webchart.WEB, "local", None) or ""
+        if not lk:
+            tg.send("Web chart is not running yet - tap \U0001f4ca Web chart first.", chat)
+        else:
+            lk = lk.replace("/?k=", "/d?k=")
+            row = [{"text": "\U0001f310 Open in browser", "url": lk}]
+            if lk.startswith("https://"):
+                row.insert(0, {"text": "\U0001f4d2 My day", "web_app": {"url": lk}})
+            tg.send("\U0001f4d2 My day: NIFTY chart with your paper trades and the day's P&L.", chat, inline=[row])
     elif cmd == "/frev":   # 🔁 failed-breakout reversal paper book: results / on / off
         if args and args[0].lower() in ("on", "off"):
             tg.send(set_config(cfg, ["frev_on", "true" if args[0].lower() == "on" else "false"]), chat)

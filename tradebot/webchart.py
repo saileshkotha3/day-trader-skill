@@ -324,6 +324,17 @@ class Web:
                 if u.path == "/":
                     with open(os.path.join(HERE, "webchart.html"), encoding="utf-8") as f:
                         self._ok(f.read(), "text/html; charset=utf-8")
+                elif u.path == "/d":   # 📒 My day: one day's chart with your paper trades
+                    with open(os.path.join(HERE, "day.html"), encoding="utf-8") as f:
+                        self._ok(f.read(), "text/html; charset=utf-8")
+                elif u.path == "/daydata":
+                    try:
+                        import daytrades
+                        qs = parse_qs(u.query)
+                        out = daytrades.data(kite, qs.get("d", [""])[0] or None, qs.get("iv", ["1"])[0])
+                    except Exception as e:
+                        out = dict(error=f"{type(e).__name__}: {e}")
+                    self._ok(json.dumps(out, default=str), "application/json")
                 elif u.path == "/sr.js":
                     with open(os.path.join(HERE, "sr.js"), encoding="utf-8") as f:
                         self._ok(f.read(), "application/javascript; charset=utf-8")

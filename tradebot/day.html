@@ -1,0 +1,55 @@
+<!doctype html>
+<html><head><meta name="color-scheme" content="light"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>My day</title>
+<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+body{margin:0;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#131722;background:#fff}
+#hd{display:flex;gap:6px;align-items:center;padding:8px 10px;flex-wrap:wrap}
+#hd button,#hd input{border:1px solid #e0e3eb;background:#fff;border-radius:6px;padding:6px 9px;font-size:14px}
+#hd button.on{background:#2962ff;color:#fff;border-color:#2962ff}
+#sum{padding:2px 12px 6px;font-size:15px;font-weight:700}
+#ch{height:52vh;min-height:300px;border-top:1px solid #e0e3eb;border-bottom:1px solid #e0e3eb}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px 8px;border-bottom:1px solid #f0f3fa;text-align:left}
+td:last-child{white-space:nowrap}th{color:#787b86;font-weight:600;font-size:12px}.g{color:#089981}.r{color:#f23645}.m{color:#787b86}
+#err{color:#f23645;padding:4px 12px;font-size:13px}#err:empty{display:none}
+html.wide #wrap{display:grid;grid-template-columns:1fr 420px}html.wide #ch{height:calc(100vh - 90px)}
+</style></head><body>
+<div id="hd"><b>📒 My day</b><button onclick="go(-1)">◀</button><input type="date" id="dt" onchange="load()"><button onclick="go(1)">▶</button>
+<button id="i1" class="on" onclick="setIv('1')">1m</button><button id="i5" onclick="setIv('5')">5m</button><a id="wc" style="margin-left:auto;font-size:13px">📊 Live chart</a></div>
+<div id="sum">…</div><div id="err"></div>
+<div id="wrap"><div id="ch"></div><div><table><thead><tr><th>In → Out</th><th>Trade</th><th>Buy → Sell</th><th>Net Rs</th></tr></thead><tbody id="tb"></tbody></table></div></div>
+<script>
+try{Telegram.WebApp.ready();Telegram.WebApp.expand()}catch(e){}
+if(innerWidth>=900&&innerWidth/innerHeight>4/3)document.documentElement.className='wide';
+const K=new URLSearchParams(location.search).get('k');let IV='1';
+document.getElementById('wc').href='/?k='+K;
+const today=new Date(Date.now()+5.5*3600e3).toISOString().slice(0,10);
+const D=document.getElementById('dt');D.value=(location.hash.slice(1)||today);D.max=today;
+const ch=LightweightCharts.createChart(document.getElementById('ch'),{layout:{background:{color:'#fff'},textColor:'#131722'},
+ grid:{vertLines:{color:'#f0f3fa'},horzLines:{color:'#f0f3fa'}},timeScale:{timeVisible:true,secondsVisible:false},rightPriceScale:{borderColor:'#e0e3eb'}});
+const cs=ch.addCandlestickSeries({upColor:'#26a69a',downColor:'#ef5350',borderVisible:false,wickUpColor:'#26a69a',wickDownColor:'#ef5350'});
+new ResizeObserver(()=>{const e=document.getElementById('ch');ch.resize(e.clientWidth,e.clientHeight)}).observe(document.getElementById('ch'));
+const k=n=>(n>=0?'+':'−')+(Math.abs(n)>=1000?(Math.abs(n)/1000).toFixed(1)+'k':Math.abs(n));
+const rs=n=>(n>=0?'+':'−')+'₹'+Math.abs(n).toLocaleString('en-IN');
+function setIv(v){IV=v;i1.className=v=='1'?'on':'';i5.className=v=='5'?'on':'';load()}
+function go(n){const d=new Date(D.value+'T12:00:00Z');do{d.setUTCDate(d.getUTCDate()+n)}while(d.getUTCDay()%6==0);const s=d.toISOString().slice(0,10);if(s>today)return;D.value=s;load()}
+function snap(ts){if(!ts)return null;const b=IV=='5'?300:60;return ts-ts%b}
+async function load(){
+ location.hash=D.value;document.getElementById('sum').textContent='loading…';
+ let r;try{r=await (await fetch('/daydata?k='+K+'&d='+D.value+'&iv='+IV)).json()}catch(e){r={error:String(e)}}
+ document.getElementById('err').textContent=r.error||r.err||'';if(r.error)return;
+ cs.setData(r.candles.map(c=>({time:c[0],open:c[1],high:c[2],low:c[3],close:c[4]})));
+ const M=[];
+ r.trades.forEach((t,i)=>{const n=i+1;
+  if(t.ts_in)M.push({time:snap(t.ts_in),position:'belowBar',color:'#2962ff',shape:'arrowUp',text:`${n} ${t.side}`});
+  if(t.ts_out)M.push({time:snap(t.ts_out),position:'aboveBar',color:t.net>=0?'#089981':'#f23645',shape:'arrowDown',text:`${n} ${k(t.net)}`})});
+ M.sort((a,b)=>a.time-b.time);cs.setMarkers(M);ch.timeScale().fitContent();
+ const s=document.getElementById('sum');
+ s.innerHTML=r.trades.length?`${r.n} closed · ${r.wins} win${r.wins==1?'':'s'} · <span class="${r.total>=0?'g':'r'}">${rs(r.total)}</span> after charges`+(r.open?` · ${r.open} open`:''):'<span class="m">No paper trades on this day.</span>';
+ document.getElementById('tb').innerHTML=r.trades.map((t,i)=>`<tr><td>${i+1}. ${t.t_in||'…'} → ${t.open?'open':(t.t_out||'…')}</td>
+  <td>${t.sym||''}<br><span class="m">${t.book}${t.why?' · '+t.why:''}</span></td><td>${(+t.entry).toFixed(2)} → ${t.open?((+t.last||0).toFixed(2)+' now'):(+t.exit).toFixed(2)}</td>
+  <td class="${t.net>=0?'g':'r'}">${t.net==null?'–':rs(t.net)}</td></tr>`).join('');
+}
+load();
+</script></body></html>

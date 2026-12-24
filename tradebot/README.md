@@ -592,3 +592,9 @@ Rules of thumb, not backtested yet.
   Entry one minute earlier gave only +Rs 28k: sensitive, needs 2-3 months of paper. /frev (🔁) results, /frev on|off.
 - Keyboard: top row icons 🔑 login · 📅 today · ⚙️ settings · 🔄 update · 🔁 paper results; then name (left) + icon
   (right) for Web chart 📊, Modules 📋, Buy CE 🟢, Buy PE 🔴, Sell all 💰 (both do the same).
+
+### 📒 My day (one tap)
+Keyboard 📒 (top icon row) or /day opens a page with the NIFTY chart (1m / 5m) of any day - ◀ ▶ or the date box - with
+every paper trade marked (▲ buy with its number, ▼ sell with the net Rs), the day's total after charges, and a list
+(time in -> out, contract, buy -> sell, net). Includes the Buy CE / Buy PE panel trades and the 🔁 failed-breakout book.
+Files: daytrades.py, day.html (served at /d by the web chart).
