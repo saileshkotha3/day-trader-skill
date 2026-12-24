@@ -100,6 +100,16 @@ def _charts(cfg, kite, ids, text):
     import sharechart
     api = f"https://api.telegram.org/bot{cfg['telegram_bot_token']}/sendPhoto"
     with _lock:
+        try:   # 1) the list itself as a picture, like the Modules screen
+            card = sharechart.card_from_text(text)
+            for c in ids if card else []:
+                with open(card, "rb") as fh:
+                    requests.post(api, timeout=60, files={"photo": fh}, data={"chat_id": c, "protect_content": "true",
+                                                                               "caption": "\U0001f512 Shared privately - list"})
+        except Exception as e:
+            print("share list card:", e)
+        if kite is None:
+            return
         for sym, line in share_syms(text)[:MAX_CHARTS]:
             try:
                 png, details = sharechart.for_symbol(kite, sym, line)
@@ -130,7 +140,7 @@ def send(cfg, text, to="all", kite=None):
                 sent.append(V[c]["name"])
         except requests.RequestException as e:
             print("viewer send failed:", e)
-    if sent and kite is not None and share_syms(text):
+    if sent and share_syms(text):   # list picture always; chart pictures need the Kite login
         ok = [c for c in ids if V[c]["name"] in sent]
         __import__("threading").Thread(target=_charts, args=(cfg, kite, ok, text), daemon=True).start()
     return sent

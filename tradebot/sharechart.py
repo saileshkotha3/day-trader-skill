@@ -157,3 +157,62 @@ def for_symbol(kite, sym, info=""):
     if d.get("error") or not d.get("bars"):
         raise RuntimeError(d.get("error") or "no candles")
     return render(sym, d["bars"], info)
+
+
+def list_card(title, rows, note="", path=None):
+    """Picture of a module list, like the Modules screen. rows: dict(sym, tag ('fake'/'failed'/''), icon, sub, price, chg)."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.patches import FancyBboxPatch
+    n = max(1, len(rows))
+    h = 1.3 + 0.62 * n + (0.4 if note else 0)
+    fig = plt.figure(figsize=(6, h), dpi=150)
+    fig.patch.set_facecolor("#f3f4f8")
+    ax = fig.add_axes([0, 0, 1, 1])
+    ax.set_xlim(0, 6)
+    ax.set_ylim(0, h)
+    ax.axis("off")
+    ax.text(0.25, h - 0.45, title, fontsize=13, fontweight="bold", va="center", color="#131722")
+    y = h - 0.85
+    if note:
+        ax.text(0.25, y, note, fontsize=7.5, color="#787b86", va="center")
+        y -= 0.4
+    ax.add_patch(FancyBboxPatch((0.2, y - 0.62 * n + 0.08), 5.6, 0.62 * n - 0.1, boxstyle="round,pad=0.02,rounding_size=0.12",
+                                fc="white", ec="#e0e3eb", lw=0.8))
+    for k, r in enumerate(rows):
+        top = y - 0.62 * k
+        t = ax.text(0.4, top - 0.2, r["sym"], fontsize=10.5, fontweight="bold", va="center", color="#131722")
+        if r.get("tag"):
+            bb = t.get_window_extent(renderer=fig.canvas.get_renderer())
+            w = ax.transData.inverted().transform((bb.x1, bb.y0))[0] + 0.12
+            ax.text(w, top - 0.2, f" \u2717 {r['tag']} ", fontsize=7.5, color="white", va="center", fontweight="bold",
+                    bbox=dict(boxstyle="round,pad=0.25", fc=COLOR.get(r["tag"], "#b71c1c"), ec="none"))
+        ax.text(0.4, top - 0.45, r.get("sub", ""), fontsize=7.3, color="#5d606b", va="center")
+        ax.text(5.6, top - 0.2, r.get("price", ""), fontsize=10, fontweight="bold", ha="right", va="center", color="#131722")
+        c = r.get("chg", "")
+        ax.text(5.6, top - 0.45, c, fontsize=7.5, ha="right", va="center", color="#f23645" if c.startswith("-") else "#089981")
+        if k < len(rows) - 1:
+            ax.plot([0.3, 5.7], [top - 0.6, top - 0.6], color="#eef0f4", lw=0.8)
+    os.makedirs(OUT, exist_ok=True)
+    path = path or os.path.join(OUT, "list.png")
+    fig.savefig(path, facecolor=fig.get_facecolor())
+    plt.close(fig)
+    return path
+
+
+def card_from_text(text):
+    """Build the list picture from a shared module text (lines '✅/⚠️/🔻 SYM ✗ kind price · ...')."""
+    import re
+    lines = [x for x in text.split("\n") if x.strip()]
+    title = "".join(ch for ch in (lines[0] if lines else "List") if ord(ch) < 0x2600).strip()
+    rows = []
+    for ln in lines:
+        p = ln.split()
+        if len(p) > 3 and p[2] == "\u2717":
+            rest = " ".join(p[4:])
+            m = re.match(r"([\d,.]+)\s*\u00b7?\s*(.*)", rest)
+            price, sub = (m.group(1), m.group(2)) if m else ("", rest)
+            icon = {"\u2705": "uptrend", "\u26a0": "downtrend"}.get(p[0].replace("\ufe0f", ""), "")
+            rows.append(dict(sym=p[1], tag=p[3], price=price, sub=(icon + " \u00b7 " if icon else "") + sub[:70]))
+    return list_card(title or "List", rows[:25], "\u2717 fake = back within 3 days   \u2717 failed = held 3+ days, then back   (not advice)") if rows else None
