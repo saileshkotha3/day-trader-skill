@@ -616,3 +616,9 @@ Files: daytrades.py, day.html (served at /d by the web chart).
 My day · Settings. 09:15-15:30 on weekdays it opens on the live chart (the same web chart, every feature); otherwise on
 the Home dashboard (NIFTY, today's paper P&L, last good alert, a tile per module with unread counts). Buy CE · Buy PE ·
 Sell are always at the bottom right (right thumb). Paper only.
+
+### 🌙 Night lock (wife's OTP)
+/nightlock → ➕ Add guardian → send the one-time link to your wife; she taps Start on HER phone. Then 🌙 Switch ON.
+23:00-06:00 the bot and the app are locked (alerts still come). Request unlock → a 6-digit OTP goes only to her Telegram
+(works once, 10 min; 3 wrong = blocked 1 h). After her OTP it stays unlocked until morning; next night it locks again.
+Change times: /nightlock times 23:00 06:00. Only the guardian can switch it off (/nightlock off from her phone).

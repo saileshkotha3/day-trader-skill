@@ -291,6 +291,15 @@ class Web:
                 if u.path == "/openpc":   # 🖥 icon on the pages: open this page in the PC's browser
                     err = open_on_pc(q.get("page", ["chart"])[0])
                     return self._ok(json.dumps({"ok": not err, "msg": err or "Opened on your PC"}), "application/json")
+                if u.path in ("/nlreq", "/nlotp"):   # 🌙 lock page: request the guardian OTP / unlock
+                    import nightlock
+                    if u.path == "/nlreq":
+                        return self._ok(json.dumps({"msg": nightlock.request(web.cfg)}), "application/json")
+                    ok, msg = nightlock.check(web.cfg, q.get("code", [""])[0])
+                    return self._ok(json.dumps({"ok": ok, "msg": msg}), "application/json")
+                import nightlock as _nl
+                if _nl.is_locked():
+                    return self._ok(json.dumps({"msg": "Locked for the night"}), "application/json")
                 if u.path == "/sharesend":   # 🔒 Modules page: send this list to a viewer, forward-protected
                     import viewers
                     n = int(self.headers.get("Content-Length") or 0)
@@ -328,6 +337,11 @@ class Web:
                     self.send_response(403)
                     self.end_headers()
                     return
+                import nightlock as _nl
+                if _nl.is_locked():   # 🌙 every page shows the lock screen; data stays closed
+                    if u.path in ("/", "/app", "/m", "/d"):
+                        return self._ok(_nl.page(), "text/html; charset=utf-8")
+                    return self._ok(json.dumps({"error": "locked for the night"}), "application/json")
                 if u.path == "/":
                     with open(os.path.join(HERE, "webchart.html"), encoding="utf-8") as f:
                         self._ok(f.read(), "text/html; charset=utf-8")

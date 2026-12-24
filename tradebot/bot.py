@@ -110,6 +110,7 @@ import itm_compare
 import t88paper
 import frevpaper
 import viewers
+import nightlock
 import greeks
 import favtrade
 import manual
@@ -154,7 +155,7 @@ class Telegram:
                              ["Sell all", "\U0001f4b0"]],
                 "resize_keyboard": True, "is_persistent": True}
     COMMANDS = [  # Telegram's blue Menu button (max 100); order = most used first
-        ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("web", "REAL-TIME NIFTY chart (works away from home)"), ("weblog", "Web chart link problem? Shows the reason"), ("modules", "Your modules with unread counts (pinned)"), ("brief", "Morning brief now: market news, block deals, EARLY WATCH, your stocks' news"), ("news", "Check big news on your stocks now"), ("buyce", "FAST paper buy ATM CE, live P&L every sec"), ("buype", "FAST paper buy ATM PE, live P&L every sec"), ("sell", "FAST paper sell all open"), ("chart", "NIFTY 1m 5m 15m 30m chart (or /chart RELIANCE 5m 1d)"), ("kc", "Kite-style chart of any share, all periods: /kc RELIANCE"), ("frev", "Failed-breakout paper trades: results (/frev on|off)"), ("day", "My day: chart with all my paper trades"), ("viewers", "People you share lists with (private)"), ("applink", "App link (for an OPEN button in the chat list)"), ("live", "LIVE NIFTY chart every 5 sec + paper Buy/Sell under it"), ("view", "View-only live chart group: /view on | off"), ("dip", "Dip-reversal CE signal: paper log and record"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
+        ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("web", "REAL-TIME NIFTY chart (works away from home)"), ("weblog", "Web chart link problem? Shows the reason"), ("modules", "Your modules with unread counts (pinned)"), ("brief", "Morning brief now: market news, block deals, EARLY WATCH, your stocks' news"), ("news", "Check big news on your stocks now"), ("buyce", "FAST paper buy ATM CE, live P&L every sec"), ("buype", "FAST paper buy ATM PE, live P&L every sec"), ("sell", "FAST paper sell all open"), ("chart", "NIFTY 1m 5m 15m 30m chart (or /chart RELIANCE 5m 1d)"), ("kc", "Kite-style chart of any share, all periods: /kc RELIANCE"), ("frev", "Failed-breakout paper trades: results (/frev on|off)"), ("day", "My day: chart with all my paper trades"), ("viewers", "People you share lists with (private)"), ("applink", "App link (for an OPEN button in the chat list)"), ("nightlock", "Night lock 23:00-06:00, unlock with your guardian's OTP"), ("live", "LIVE NIFTY chart every 5 sec + paper Buy/Sell under it"), ("view", "View-only live chart group: /view on | off"), ("dip", "Dip-reversal CE signal: paper log and record"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
         ("plan", "Buy / wait / don't buy: /plan RBLBANK (add a date or 'full')"), ("swing", "Stock swing scan now"),
         ("swingpaper", "Swing paper books (trail, run, big move)"), ("bigmove", "Big-move candidates (3-4 month holds)"),
         ("sectors", "Sector status: today / 1W / 1M / 3M"), ("movers", "Intraday movers now + levels"),
@@ -551,6 +552,31 @@ def handle(m, cfg, kite, tg, live):
             else:
                 tg.send("This invite link is used or expired. Ask for a new one.", chat)
             return
+        if txt.startswith("/start g_"):   # 🌙 guardian (wife) joins the night lock
+            who = (m.get("from") or {})
+            name = (who.get("first_name", "") + " " + who.get("last_name", "")).strip() or who.get("username", "")
+            if nightlock.join(chat, txt.split("g_", 1)[1].strip(), name):
+                tg.send("\U0001f319 You are now the night-lock guardian. When TradeBot is locked at night, the unlock OTP comes "
+                        "to you here. Only you can switch the lock off: /nightlock off  (and /nightlock on).", chat)
+                for c in tg.chats:
+                    if int(c) > 0:
+                        tg.send(f"\U0001f319 {name or chat} joined as your night-lock guardian.\n" + nightlock.status(), c)
+            else:
+                tg.send("This guardian link is used or expired. Ask for a new one.", chat)
+            return
+        if nightlock.is_guardian(chat):   # guardian: only on / off / status
+            t = txt.strip().lower()
+            if t in ("/nightlock off", "/nightlock on"):
+                S = nightlock.load()
+                S["on"] = t.endswith("on")
+                nightlock.save(S)
+                tg.send("\U0001f319 Night lock " + ("ON" if S["on"] else "OFF") + ".", chat)
+                for c in tg.chats:
+                    if int(c) > 0:
+                        tg.send("\U0001f319 Your guardian switched the night lock " + ("ON." if S["on"] else "OFF."), c)
+            else:
+                tg.send(nightlock.status() + "\nYou can send: /nightlock off  or  /nightlock on", chat)
+            return
         if viewers.is_viewer(chat):   # viewers: type a share name -> its chart picture (S/R, fake/failed), nothing else
             if txt.startswith("/start") or not txt.strip():
                 tg.send("\U0001f512 You get the lists the owner shares with you.\nType a share name for its chart, e.g. RBLBANK or RBL bank.", chat)
@@ -564,10 +590,33 @@ def handle(m, cfg, kite, tg, live):
             else:
                 tg.send(f"Not authorised. Your chat id is {chat}. Put it in config.json -> telegram_chat_ids.", chat)
         return
+    if nightlock.is_locked():   # 🌙 night lock: only Request unlock / the 6-digit OTP work
+        txt = (m.get("text") or "").strip()
+        cbd = (m.get("_cb") or {}).get("data", "")
+        if m.get("_cb"):
+            tg.answer_callback_quiet(m["_cb"]["id"])
+        if cbd == "tb:nl:req" or txt.lower() in ("/unlock", "unlock"):
+            tg.send(nightlock.request(cfg), chat)
+        elif txt.isdigit() and len(txt) == 6:
+            ok, msg = nightlock.check(cfg, txt)
+            tg.send(msg, chat, keyboard=ok)
+        else:
+            tg.send(nightlock.locked_text(), chat, inline=nightlock.locked_buttons())
+        return
     if m.get("_cb"):
         cq = m["_cb"]
         data = cq["data"][3:]
         tg.answer_callback_quiet(cq["id"])
+        if data == "nl:add":
+            tg.send("\U0001f319 Send this ONE-TIME link to your wife (WhatsApp). She opens it on HER phone and taps Start. "
+                    "Valid 24 h:\n" + nightlock.invite(cfg), chat)
+            return
+        if data == "nl:on":
+            S = nightlock.load()
+            S["on"] = True
+            nightlock.save(S)
+            tg.send(nightlock.status(), chat)
+            return
         if data.startswith("ch:"):   # timeframe buttons under a chart: tb:ch:<symbol>:<tf>
             _, sym, tf = data.split(":", 2)
             send_charts(cfg, kite, tg, chat, [sym, tf])
@@ -1083,6 +1132,25 @@ def handle(m, cfg, kite, tg, live):
             tg.send("\U0001f3e0 Your app link (stays the same every day; opens only on your own Tailscale devices):\n\n"
                     + lk.replace("/?k=", "/app?k=") + "\n\nTo get an OPEN button next to this bot in your chat list:\n"
                     "BotFather -> /mybots -> this bot -> Bot Settings -> Configure Mini App -> Enable Mini App -> paste the link.", chat)
+    elif cmd == "/nightlock":   # 🌙 owner: status, add guardian, times, switch ON (only the guardian can switch OFF)
+        S = nightlock.load()
+        if args[:1] == ["times"] and len(args) >= 3:
+            try:
+                nightlock._t(args[1]), nightlock._t(args[2])
+                S["start"], S["end"] = args[1], args[2]
+                nightlock.save(S)
+            except ValueError:
+                tg.send("Use: /nightlock times 23:00 06:00", chat)
+        elif args[:1] == ["on"]:
+            S["on"] = True
+            nightlock.save(S)
+        elif args[:1] == ["off"]:
+            if S["guardians"]:
+                tg.send("\U0001f319 Only your guardian can switch the night lock off (from her phone: /nightlock off).", chat)
+                return
+            S["on"] = False
+            nightlock.save(S)
+        tg.send(nightlock.status(), chat, inline=nightlock.buttons())
     elif cmd == "/viewers":   # 🔒 people you share lists with
         txt, rows = viewers.manage()
         tg.send(txt, chat, inline=rows)
