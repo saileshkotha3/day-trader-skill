@@ -608,4 +608,5 @@ Files: daytrades.py, day.html (served at /d by the web chart).
   "📤 Share privately" under a module message, or 🔒 Share on the Modules page -> pick a person / All. The bot sends the
   list with Telegram protect_content (no forward / copy / save), with a free TradingView chart link per share, then one chart PICTURE per share (up to 8, sharechart.py): daily candles,
   EMA 21/50, S/R lines and every breakout / breakdown marked ✓ ? wait ✗ fake ✗ failed (same rules as sr.js) + details.
-  Viewers can't use any command. ✖ Remove in /viewers.
+  Viewers can't use any command, but can TYPE A SHARE NAME (RBLBANK, RBL bank, Tata Motors) and get that share's chart
+  picture with S/R and ✓ ✗ fake ✗ failed marks (forward-protected, max 20 a day each, needs your Kite login). ✖ Remove in /viewers.

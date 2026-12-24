@@ -535,15 +535,19 @@ def handle(m, cfg, kite, tg, live):
             who = (m.get("from") or {})
             name = (who.get("first_name", "") + " " + who.get("last_name", "")).strip() or who.get("username", "")
             if viewers.join(chat, txt.split("v_", 1)[1].strip(), name):
-                tg.send("\U0001f512 Done. You will receive the lists the owner shares with you here.", chat)
+                tg.send("\U0001f512 Done. You will receive the lists the owner shares with you here.\n"
+                        "Type any share name (e.g. RBLBANK or RBL bank) to get its chart with support/resistance and fake/failed marks.", chat)
                 for c in tg.chats:
                     if int(c) > 0:
                         tg.send(f"\U0001f512 {name or chat} joined your viewers. Share with \U0001f4e4 under a module message.", c)
             else:
                 tg.send("This invite link is used or expired. Ask for a new one.", chat)
             return
-        if viewers.is_viewer(chat):
-            tg.send("\U0001f512 This bot only sends you the lists its owner shares with you.", chat)
+        if viewers.is_viewer(chat):   # viewers: type a share name -> its chart picture (S/R, fake/failed), nothing else
+            if txt.startswith("/start") or not txt.strip():
+                tg.send("\U0001f512 You get the lists the owner shares with you.\nType a share name for its chart, e.g. RBLBANK or RBL bank.", chat)
+            else:
+                viewers.chart_request(cfg, kite, chat, txt)
             return
         if txt.startswith("/start"):
             if str(chat).startswith("-"):   # a group: offer it as the view-only live chart group

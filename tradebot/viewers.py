@@ -165,3 +165,73 @@ def manage():
     rows = [[{"text": f"\u2716 Remove {v['name']}", "callback_data": f"tb:vw:del:{c}"}] for c, v in V.items()]
     rows.append([{"text": "\u2795 Add person", "callback_data": "tb:vw:add"}])
     return txt, rows
+
+
+DAILY_LIMIT = 20   # chart requests per viewer per day (protects your Kite limits)
+
+
+def find_symbol(text):
+    """'chart RBL bank' / 'rblbank' / 'Tata Motors' -> NSE symbol, or None."""
+    import re
+    t = re.sub(r"^(chart|show|send)\s+", "", text.strip(), flags=re.I).strip()
+    if not t or t.startswith("/"):
+        return None
+    try:
+        import brief
+        N = {k: v for k, v in brief.names().items() if not k.startswith("_")}
+    except Exception:
+        N = {}
+    key = re.sub(r"[^A-Z0-9&-]", "", t.upper())
+    if key in N:
+        return key
+    flat = re.sub(r"[^A-Z0-9]", "", t.upper())
+    for s in N:   # RBL BANK -> RBLBANK, BAJAJ AUTO -> BAJAJ-AUTO
+        if re.sub(r"[^A-Z0-9]", "", s) == flat:
+            return s
+    for s, name in N.items():   # company name starts with / contains the words
+        n = re.sub(r"[^A-Z0-9]", "", name.upper())
+        if n.startswith(flat) and len(flat) >= 3:
+            return s
+    for s, name in N.items():
+        if len(flat) >= 4 and flat in re.sub(r"[^A-Z0-9]", "", name.upper()):
+            return s
+    return key if 2 <= len(key) <= 20 and not N else None
+
+
+def _count(chat):
+    V = load()
+    v = V["viewers"].get(str(chat))
+    if not v:
+        return 99
+    today = dt.date.today().isoformat()
+    if v.get("day") != today:
+        v["day"], v["asked"] = today, 0
+    v["asked"] = v.get("asked", 0) + 1
+    save(V)
+    return v["asked"]
+
+
+def chart_request(cfg, kite, chat, text):
+    """A viewer typed a share name: send its chart picture (S/R, ✓ ✗ fake ✗ failed) forward-protected. In a thread."""
+    api = f"https://api.telegram.org/bot{cfg['telegram_bot_token']}"
+    say = lambda m: requests.post(api + "/sendMessage", timeout=15, data={"chat_id": chat, "text": m, "protect_content": "true"})
+    sym = find_symbol(text)
+    if not sym:
+        return say("Send a share name for its chart, e.g. RBLBANK or RBL bank.")
+    if _count(chat) > DAILY_LIMIT:
+        return say(f"Daily limit of {DAILY_LIMIT} charts reached - try again tomorrow.")
+    if kite is None or not kite.logged_in():
+        return say("Charts are not available right now (the owner's market data is offline). Try later.")
+
+    def run():
+        import sharechart
+        try:
+            with _lock:
+                png, details = sharechart.for_symbol(kite, sym)
+            with open(png, "rb") as fh:
+                requests.post(api + "/sendPhoto", timeout=60, files={"photo": fh},
+                              data={"chat_id": chat, "caption": details[:1000], "protect_content": "true"})
+        except Exception as e:
+            say(f"No chart for {sym}: {type(e).__name__}")
+    __import__("threading").Thread(target=run, daemon=True).start()
+    say(f"\U0001f4c8 {sym}: chart coming (support/resistance, \u2713 \u2717 fake \u2717 failed marked)...")
