@@ -597,8 +597,10 @@ def handle(m, cfg, kite, tg, live):
         elif data.startswith("shr:"):
             _, mod, to = data.split(":", 2)
             text = inbox.latest(mod)
-            sent = viewers.send(cfg, text, to) if text else []
-            tg.send(f"\U0001f512 Sent to {', '.join(sent)}." if sent else "Nothing sent (no viewer or no list yet).", chat)
+            sent = viewers.send(cfg, text, to, kite if kite.logged_in() else None) if text else []
+            n = min(len(viewers.share_syms(text)), viewers.MAX_CHARTS) if kite.logged_in() else 0
+            tg.send((f"\U0001f512 Sent to {', '.join(sent)}." + (f" {n} chart pictures follow (fake/failed marked)." if n else ""))
+                    if sent else "Nothing sent (no viewer or no list yet).", chat)
         elif data == "vw:add":
             tg.send("\u2795 Send this ONE-TIME link to the person (WhatsApp/SMS). They open it and tap Start. Valid 24 h, works once:\n"
                     + viewers.invite(cfg), chat)

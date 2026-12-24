@@ -606,5 +606,6 @@ Files: daytrades.py, day.html (served at /d by the web chart).
   Modules page tile 🪤 Failed breakouts (two tabs) and the module inbox (stock_swing.trap_rows / fbo_rows).
 - 🔒 Share (viewers.py): /viewers -> ➕ Add person makes a one-time invite link (24 h); the person opens it and taps Start.
   "📤 Share privately" under a module message, or 🔒 Share on the Modules page -> pick a person / All. The bot sends the
-  list with Telegram protect_content (no forward / copy / save), with a free TradingView chart link per share.
+  list with Telegram protect_content (no forward / copy / save), with a free TradingView chart link per share, then one chart PICTURE per share (up to 8, sharechart.py): daily candles,
+  EMA 21/50, S/R lines and every breakout / breakdown marked ✓ ? wait ✗ fake ✗ failed (same rules as sr.js) + details.
   Viewers can't use any command. ✖ Remove in /viewers.

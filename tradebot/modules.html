@@ -166,7 +166,7 @@ const SCREENS={
 };
 async function shareText(t){t=String(t||'').trim();if(!t){toast('Nothing to share yet');return}
   let V=[];try{V=await (await fetch('/viewers'+Q)).json()}catch(e){}
-  const box=document.getElementById('shbox');box.innerHTML=`<b>🔒 Send privately to</b><small>Forward-protected: only that person can read it.</small>`+
+  const box=document.getElementById('shbox');box.innerHTML=`<b>🔒 Send privately to</b><small>Forward-protected: only that person can read it. Each share's chart picture (✗ fake / ✗ failed marked) follows.</small>`+
    (V.length?V.map(([c,n])=>`<button onclick="sendTo('${c}')">📤 ${esc(n)}</button>`).join('')+(V.length>1?`<button onclick="sendTo('all')">📤 All (${V.length})</button>`:''):'<p>No viewers yet. In Telegram send /viewers → ➕ Add person.</p>')+
    `<button class="cx" onclick="this.parentNode.style.display='none'">Cancel</button>`;
   box._t=t;box.style.display='block'}

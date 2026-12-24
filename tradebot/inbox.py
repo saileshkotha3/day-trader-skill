@@ -143,7 +143,7 @@ def chart_url(sym):
 def _with_chart(line):
     """Share lines that start with ✅ / ⚠️ SYMBOL get that share's chart link on the next line."""
     p = line.split()
-    if len(p) > 1 and p[0].replace("\ufe0f", "") in ("\u2705", "\u26a0", "\U0001f53b") and p[1].replace("&", "").replace("-", "").isalnum():
+    if len(p) > 1 and p[0].replace("\ufe0f", "") in ("\u2705", "\u26a0", "\U0001f53b") and p[1].replace("&", "").replace("-", "").isalnum() and len(p) > 2 and p[2] == "\u2717":   # "🔻 SYM ✗ fake ..."
         return line + "\n   \U0001f4c8 " + chart_url(p[1])
     return line
 

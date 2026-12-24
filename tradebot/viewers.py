@@ -81,8 +81,43 @@ def remove(chat):
     return v
 
 
-def send(cfg, text, to="all"):
-    """Send `text` to one viewer id or all, forward-protected. Returns (sent, names)."""
+MAX_CHARTS = 8
+_lock = __import__("threading").Lock()
+
+
+def share_syms(text):
+    """(symbol, line) for list lines that start with ✅ / ⚠️ / 🔻 SYMBOL."""
+    out = []
+    for line in text.split("\n"):
+        p = line.split()
+        if len(p) > 1 and p[0].replace("\ufe0f", "") in ("\u2705", "\u26a0", "\U0001f53b") and p[1].replace("&", "").replace("-", "").isalnum() and len(p) > 2 and p[2] == "\u2717":   # "🔻 SYM ✗ fake ..."
+            out.append((p[1], line.strip()))
+    return out
+
+
+def _charts(cfg, kite, ids, text):
+    """Background: one chart picture per share (✓ ✗ fake ✗ failed markers, S/R, details), forward-protected."""
+    import sharechart
+    api = f"https://api.telegram.org/bot{cfg['telegram_bot_token']}/sendPhoto"
+    with _lock:
+        for sym, line in share_syms(text)[:MAX_CHARTS]:
+            try:
+                png, details = sharechart.for_symbol(kite, sym, line)
+            except Exception as e:
+                print("share chart", sym, e)
+                continue
+            for c in ids:
+                try:
+                    with open(png, "rb") as fh:
+                        requests.post(api, timeout=60, files={"photo": fh}, data={"chat_id": c, "caption": details[:1000],
+                                                                                   "protect_content": "true"})
+                except requests.RequestException as e:
+                    print("viewer photo failed:", e)
+
+
+def send(cfg, text, to="all", kite=None):
+    """Send `text` to one viewer id or all, forward-protected; with kite, also each share's chart picture.
+    Returns the names it went to."""
     V = load()["viewers"]
     ids = list(V) if to == "all" else [str(to)] if str(to) in V else []
     api = f"https://api.telegram.org/bot{cfg['telegram_bot_token']}/sendMessage"
@@ -95,6 +130,9 @@ def send(cfg, text, to="all"):
                 sent.append(V[c]["name"])
         except requests.RequestException as e:
             print("viewer send failed:", e)
+    if sent and kite is not None and share_syms(text):
+        ok = [c for c in ids if V[c]["name"] in sent]
+        __import__("threading").Thread(target=_charts, args=(cfg, kite, ok, text), daemon=True).start()
     return sent
 
 

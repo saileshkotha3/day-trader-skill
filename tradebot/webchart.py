@@ -295,7 +295,7 @@ class Web:
                     import viewers
                     n = int(self.headers.get("Content-Length") or 0)
                     text = self.rfile.read(n).decode("utf-8", "replace") if n else ""
-                    sent = viewers.send(web.cfg, text, q.get("to", ["all"])[0]) if text.strip() else []
+                    sent = viewers.send(web.cfg, text, q.get("to", ["all"])[0], kite if kite.logged_in() else None) if text.strip() else []
                     return self._ok(json.dumps({"ok": bool(sent), "msg": ("Sent to " + ", ".join(sent)) if sent else "Nothing sent"}),
                                     "application/json")
                 if u.path == "/mread":   # Modules page: this module's messages are read now
