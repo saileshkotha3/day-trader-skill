@@ -376,11 +376,11 @@ class Web:
 
             def do_GET(self):
                 u = urlparse(self.path)
-                if u.path in ("/sw.js", "/icon-192.png", "/icon-512.png", "/icon-maskable.png"):   # 📲 phone app files (no data)
+                if u.path in ("/sw.js", "/icon-192.png", "/icon-512.png", "/icon-maskable.png", "/open.mp3"):   # 📲 phone app files (no data)
                     with open(os.path.join(HERE, "static", u.path[1:]), "rb") as f:
                         body = f.read()
                     self.send_response(200)
-                    self.send_header("Content-Type", "application/javascript" if u.path.endswith(".js") else "image/png")
+                    self.send_header("Content-Type", "application/javascript" if u.path.endswith(".js") else "audio/mpeg" if u.path.endswith(".mp3") else "image/png")
                     self.send_header("Content-Length", str(len(body)))
                     if u.path == "/sw.js":
                         self.send_header("Service-Worker-Allowed", "/")
