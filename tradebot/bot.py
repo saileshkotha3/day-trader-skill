@@ -1142,6 +1142,16 @@ def handle(m, cfg, kite, tg, live):
                     + lk.replace("/?k=", "/app?k=") + "\n\n2. Open Chrome on the phone, paste it, open it (Tailscale must be ON).\n"
                     "3. Tap the blue \U0001f4f2 Install card on Home - or Chrome menu \u22ee -> Install app / Add to Home screen.\n"
                     "4. The 369Krishna icon appears on your home screen.\n\nDon't share this link: it opens your account (only on your own Tailscale devices anyway).", chat)
+    elif cmd == "/apppin":   # forgot the app PIN: /apppin off (removes PIN and fingerprint lock; set again in the app)
+        if args[:1] == ["off"]:
+            for fn in ("app_pin.json", "app_bio.json"):
+                try:
+                    os.remove(os.path.join(HERE, "data", fn))
+                except OSError:
+                    pass
+            tg.send("\U0001f513 App PIN and fingerprint lock removed. Set them again in the app: \u2699\ufe0f Settings.", chat)
+        else:
+            tg.send("App lock is set in the app (\u2699\ufe0f Settings). Forgot the PIN? Send: /apppin off", chat)
     elif cmd == "/nightlock":   # 🌙 owner: status, add guardian, times, switch ON (only the guardian can switch OFF)
         S = nightlock.load()
         if args[:1] == ["times"] and len(args) >= 3:
@@ -2023,6 +2033,8 @@ def main():
             webchart.WEB.start(cfg, kite, MAN, tg)
         except Exception as e:
             print("web chart start failed:", e)
+    owner = next((c for c in tg.chats if int(c) > 0), None)
+    webchart.WEB.post_cmd = lambda text: inbox.put({"chat": {"id": owner}, "text": text})   # app buttons -> bot commands
 
     def queued():
         out = []

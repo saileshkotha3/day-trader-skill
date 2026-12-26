@@ -291,6 +291,49 @@ class Web:
                 if u.path == "/openpc":   # 🖥 icon on the pages: open this page in the PC's browser
                     err = open_on_pc(q.get("page", ["chart"])[0])
                     return self._ok(json.dumps({"ok": not err, "msg": err or "Opened on your PC"}), "application/json")
+                if u.path == "/appcmd":   # 369Krishna app buttons: 🔄 Update runs the bot's /update (Telegram shows progress)
+                    c = q.get("c", [""])[0]
+                    if c == "update" and getattr(web, "post_cmd", None):
+                        web.post_cmd("/update")
+                        return self._ok(json.dumps({"msg": "Updating - the bot restarts in about a minute. Reopen the app after that."}), "application/json")
+                    return self._ok(json.dumps({"msg": "Not available"}), "application/json")
+                if u.path in ("/pinset", "/pincheck"):   # 🔢 app PIN (hash kept on the PC; 5 wrong = wait 5 min)
+                    import hashlib
+                    path = os.path.join(DATA, "app_pin.json")
+                    try:
+                        with open(path) as f:
+                            P = json.load(f)
+                    except (OSError, ValueError):
+                        P = {}
+                    H = lambda pin: hashlib.sha256((P.get("salt", "") + pin).encode()).hexdigest()
+                    pin = q.get("pin", [""])[0]
+                    if time.time() < P.get("wait", 0):
+                        return self._ok(json.dumps({"ok": False, "msg": "Too many wrong PINs - wait 5 minutes"}), "application/json")
+                    if u.path == "/pincheck" or (P.get("hash") and u.path == "/pinset"):
+                        good = bool(P.get("hash")) and H(pin) == P["hash"]
+                        if not good:
+                            P["bad"] = P.get("bad", 0) + 1
+                            if P["bad"] >= 5:
+                                P["wait"], P["bad"] = time.time() + 300, 0
+                            with open(path, "w") as f:
+                                json.dump(P, f)
+                            return self._ok(json.dumps({"ok": False, "msg": "Wrong PIN"}), "application/json")
+                        P["bad"] = 0
+                    if u.path == "/pinset":
+                        new = q.get("new", [""])[0]
+                        if new and not (new.isdigit() and len(new) == 4):
+                            return self._ok(json.dumps({"ok": False, "msg": "PIN must be 4 digits"}), "application/json")
+                        P["salt"] = secrets.token_hex(8)
+                        P["hash"] = hashlib.sha256((P["salt"] + new).encode()).hexdigest() if new else ""
+                    with open(path, "w") as f:
+                        json.dump(P, f)
+                    return self._ok(json.dumps({"ok": True}), "application/json")
+                if u.path == "/bio":   # 👆 fingerprint lock on/off for the phone app (credential id kept on the PC)
+                    path = os.path.join(DATA, "app_bio.json")
+                    cid = q.get("id", [""])[0]
+                    with open(path, "w") as f:
+                        json.dump({"on": bool(cid), "id": cid}, f)
+                    return self._ok(json.dumps({"ok": True}), "application/json")
                 if u.path in ("/nlreq", "/nlotp"):   # 🌙 lock page: request the guardian OTP / unlock
                     import nightlock
                     if u.path == "/nlreq":
@@ -364,6 +407,28 @@ class Web:
                             '<meta name="theme-color" content="#131722"><link rel="apple-touch-icon" href="/icon-192.png">'
                             '<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">'
                         ) % web.key, 1), "text/html; charset=utf-8")
+                elif u.path == "/appinfo":   # app: Kite login link + fingerprint state
+                    try:
+                        with open(os.path.join(DATA, "app_bio.json")) as f:
+                            bio = json.load(f)
+                    except (OSError, ValueError):
+                        bio = {"on": False, "id": ""}
+                    url = ""
+                    try:
+                        url = web.kite.login_url() if web.kite else ""
+                    except Exception:
+                        pass
+                    li = False
+                    try:
+                        li = bool(web.kite and web.kite.logged_in())
+                    except Exception:
+                        pass
+                    try:
+                        with open(os.path.join(DATA, "app_pin.json")) as f:
+                            pin_on = bool(json.load(f).get("hash"))
+                    except (OSError, ValueError):
+                        pin_on = False
+                    self._ok(json.dumps({"bio": bio, "pin": pin_on, "kite_url": url, "kite_ok": li}), "application/json")
                 elif u.path == "/manifest.json":   # 📲 makes /app installable as a phone app (own icon, full screen)
                     self._ok(json.dumps({
                         "name": "369Krishna", "short_name": "369Krishna", "id": "/app",

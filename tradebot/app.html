@@ -33,6 +33,12 @@ iframe{border:0;width:100%;height:100%;display:none;background:#fff}iframe.on{di
  <button data-t="day"><b>📒</b>My day</button><button data-t="set"><b>⚙️</b>Settings</button>
 </div>
 <div id="toast"></div>
+<div id="lock" style="display:none;position:fixed;inset:0;z-index:50;background:#1565c0;color:#fff;text-align:center;flex-direction:column;align-items:center;justify-content:center">
+ <img src="/icon-maskable.png" style="width:110px;border-radius:50%"><h2 style="margin:16px 0 4px">369Krishna</h2><div style="opacity:.85;font-size:14px">Locked</div>
+ <div id="dots" style="font-size:30px;letter-spacing:14px;margin:18px 0 6px;height:36px">○○○○</div><div id="lmsg" style="height:18px;font-size:13px;color:#ffd54f"></div>
+ <div id="pad" style="display:grid;grid-template-columns:repeat(3,72px);gap:12px;margin-top:10px"></div>
+ <button id="bbtn" onclick="bioUnlock()" style="display:none;margin-top:18px;border:0;border-radius:14px;padding:12px 22px;font-size:16px;font-weight:700;background:#fff;color:#1565c0">👆 Use fingerprint</button>
+ <div style="font-size:11px;opacity:.7;margin-top:14px">Forgot PIN? Send /apppin off in the bot</div></div>
 <script>
 try{Telegram.WebApp.ready();Telegram.WebApp.expand();Telegram.WebApp.setHeaderColor('#ffffff')}catch(e){}
 const Q=location.search,K=new URLSearchParams(Q).get('k');
@@ -43,7 +49,7 @@ function ist(){return new Date(Date.now()+5.5*3600e3)}
 function marketOpen(){const d=ist(),m=d.getUTCHours()*60+d.getUTCMinutes(),w=d.getUTCDay();return w>0&&w<6&&m>=555&&m<=930}
 let cur=null;
 function show(t,hash){
- if(t=='set'){try{Telegram.WebApp.openTelegramLink?null:null}catch(e){};toast('Settings: send /config in the chat (switches coming here next)');return}
+ if(t=='set'){settings();return}
  cur=t;document.querySelectorAll('#tabs button').forEach(b=>b.className=b.dataset.t==t?'on':'');
  $('home').className=t=='home'?'on':'';
  for(const k of ['chart','mod','day']){const f=$('f_'+k);
@@ -68,6 +74,7 @@ async function loadHome(){
  let h=`<div class="hd"><b>🏠 369Krishna</b><span class="${d.error?'bad':'ok'}">● ${d.error?'Kite not logged in':'Kite OK · '+(d.time||'')}</span></div>`;
  h+=`<div class="card" onclick="show('chart')"><span class="m">NIFTY 50 ${marketOpen()?'· market open':'· market closed'}</span><div class="px">${spot?spot.toLocaleString('en-IN',{maximumFractionDigits:2}):'--'} ${chg!=null?`<span class="${chg>=0?'g':'r'}" style="font-size:14px">${chg>=0?'+':''}${chg.toFixed(1)} (${(100*chg/prev).toFixed(2)}%)</span>`:''}</div>
   <div style="font-size:13px;margin-top:3px">Today paper: <b class="${(day.total||0)>=0?'g':'r'}">${rs(day.total||0)}</b> · ${day.n||0} closed${tr.length?` · <b>${tr.length} open ${rs(open)}</b>`:''}</div></div>`;
+ h+=`<div style="display:flex;gap:8px;margin:0 12px 4px">${[['🔑','Kite login','kiteLogin()'],['🔄','Update','updateBot()'],['📒','My day',"show('day')"]].map(x=>`<div class="t" style="flex:1;text-align:center;min-height:0" onclick="${x[2]}"><div style="font-size:20px">${x[0]}</div>${x[1]}</div>`).join('')}</div>`;
  if(d.alert&&d.alert.text)h+=`<div class="card" onclick="show('chart')"><b>⭐ Last good alert ${esc(d.alert.time||'')}</b><div class="alert">${esc(d.alert.text).split('\n').slice(0,4).join('\n')}</div></div>`;
  h+='<div class="tiles">'+
   tile('🪤','Failed breakouts',S.trap,"show('mod','m/trap')",C.trap)+tile('🚀','Breakouts',S.breakout,"show('mod','m/breakout')",C.breakout)+
@@ -80,8 +87,51 @@ async function loadHome(){
 }
 show(marketOpen()?'chart':'home');
 // 📲 phone app: register the service worker; offer "Install" on Home when Chrome allows it
-const inTG=!!(window.Telegram&&Telegram.WebApp&&Telegram.WebApp.platform&&Telegram.WebApp.platform!='unknown');
+var inTG=!!(window.Telegram&&Telegram.WebApp&&Telegram.WebApp.platform&&Telegram.WebApp.platform!='unknown');
 if('serviceWorker' in navigator&&!inTG)navigator.serviceWorker.register('/sw.js',{scope:'/'}).catch(()=>{});
+// ---- 🔑 Kite login · 🔄 Update · 👆 fingerprint lock ----
+let INFO={bio:{on:false}};
+async function info(){INFO=await J('/appinfo');return INFO}
+async function kiteLogin(){await info();if(!INFO.kite_url)return toast('Kite login link not available');if(inTG){try{Telegram.WebApp.openLink(INFO.kite_url);return}catch(e){}}window.open(INFO.kite_url,'_blank')}
+async function updateBot(){if(!confirm('Update the bot from GitHub now? It restarts in about a minute.'))return;const r=await (await fetch('/appcmd'+Q+'&c=update',{method:'POST'})).json();toast(r.msg)}
+const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,'');
+const unb64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+const canBio=()=>!inTG&&window.PublicKeyCredential&&navigator.credentials;
+async function bioOn(){if(!INFO.pin)return toast('Set the PIN first - it is the backup when the finger does not work');if(!canBio())return toast('Fingerprint works in the installed 369Krishna app (Chrome), not inside Telegram');
+ try{const c=await navigator.credentials.create({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),rp:{name:'369Krishna',id:location.hostname},
+  user:{id:crypto.getRandomValues(new Uint8Array(16)),name:'owner',displayName:'369Krishna owner'},pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],
+  authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required',residentKey:'discouraged'},timeout:60000}});
+  await fetch('/bio'+Q+'&id='+b64(c.rawId),{method:'POST'});toast('👆 Fingerprint lock ON');settings()}catch(e){toast('Fingerprint not set: '+e.name)}}
+async function bioOff(){if(!confirm('Switch off the fingerprint lock?'))return;if(!(await bioCheck()))return;await fetch('/bio'+Q+'&id=',{method:'POST'});toast('Fingerprint lock OFF');settings()}
+async function bioCheck(){try{await navigator.credentials.get({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),rpId:location.hostname,
+  allowCredentials:[{type:'public-key',id:unb64(INFO.bio.id),transports:['internal']}],userVerification:'required',timeout:60000}});return true}catch(e){toast('Not unlocked');return false}}
+function unlocked(){$('lock').style.display='none';sessionStorage.setItem('ok','1');pinBuf=''}
+async function bioUnlock(){if(await bioCheck())unlocked()}
+let hiddenAt=0,pinBuf='';
+const bioReady=()=>INFO.bio&&INFO.bio.on&&canBio();
+function needLock(){if(!INFO.pin&&!bioReady())return;pinBuf='';drawDots();$('lmsg').textContent='';$('lock').style.display='flex';
+ $('pad').style.display=INFO.pin?'grid':'none';$('dots').style.display=INFO.pin?'block':'none';$('bbtn').style.display=bioReady()?'inline-block':'none';if(bioReady())bioUnlock()}
+function drawDots(){$('dots').textContent='●'.repeat(pinBuf.length)+'○'.repeat(4-pinBuf.length)}
+$('pad').innerHTML=['1','2','3','4','5','6','7','8','9','','0','⌫'].map(k=>k?`<button onclick="key('${k}')" style="height:60px;border:0;border-radius:50%;font-size:24px;font-weight:600;background:rgba(255,255,255,.18);color:#fff">${k}</button>`:'<div></div>').join('');
+async function key(k){if(k=='⌫'){pinBuf=pinBuf.slice(0,-1);return drawDots()}if(pinBuf.length>=4)return;pinBuf+=k;drawDots();
+ if(pinBuf.length==4){const r=await (await fetch('/pincheck'+Q+'&pin='+pinBuf,{method:'POST'})).json();if(r.ok)unlocked();else{$('lmsg').textContent=r.msg;pinBuf='';setTimeout(drawDots,300)}}}
+async function setPin(){const old=INFO.pin?prompt('Current PIN:'):'';if(INFO.pin&&old==null)return;
+ const n=prompt(INFO.pin?'New 4-digit PIN (leave empty to remove the PIN):':'Choose a 4-digit PIN:');if(n==null)return;
+ if(n&&n!==prompt('Type the PIN again:'))return toast('PINs did not match');
+ const r=await (await fetch('/pinset'+Q+'&pin='+encodeURIComponent(old||'')+'&new='+encodeURIComponent(n),{method:'POST'})).json();toast(r.ok?(n?'🔢 PIN set':'PIN removed'):r.msg);settings()}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)hiddenAt=Date.now();else if(hiddenAt&&Date.now()-hiddenAt>5*60e3)needLock()});
+info().then(()=>{if(!sessionStorage.getItem('ok'))needLock()});
+async function settings(){await info();cur='set';document.querySelectorAll('#tabs button').forEach(b=>b.className=b.dataset.t=='set'?'on':'');
+ for(const k of ['chart','mod','day'])$('f_'+k).className='';$('home').className='on';$('bar').className='';
+ const row=(ic,t,sub,fn)=>`<div class="card" onclick="${fn}" style="display:flex;gap:12px;align-items:center"><div style="font-size:24px">${ic}</div><div><b>${t}</b><div class="m">${sub}</div></div></div>`;
+ $('home').innerHTML=`<div class="hd"><b>⚙️ Settings</b></div>`+
+  row('🔑','Kite login',INFO.kite_ok?'<span class="g">Logged in today ✓</span>':'<span class="r">Not logged in - tap to sign in to Zerodha</span>','kiteLogin()')+
+  row('🔄','Update the bot','Get the latest version from GitHub (restarts in ~1 min)','updateBot()')+
+  row('📒','My day','Today\'s chart with your paper trades',"show('day')")+
+  row('🔢',INFO.pin?'App PIN: ON':'App PIN: OFF',INFO.pin?'Asks the PIN when the app opens (or after 5 min away) - tap to change/remove':'Tap to set a 4-digit PIN','setPin()')+
+  (INFO.bio&&INFO.bio.on?row('👆','Fingerprint lock: ON','Asks fingerprint/face when the app opens - tap to switch off','bioOff()')
+   :row('👆','Fingerprint lock: OFF',canBio()?'Tap to switch on (fingerprint/face, or phone screen lock)':'Works in the installed app (Chrome), not inside Telegram','bioOn()'))+
+  `<div class="m" style="padding:8px 14px">More settings: send /config in the bot chat. Night lock: /nightlock.</div>`}
 let instEvt=null;window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();instEvt=e;if(cur=='home')loadHome()});
 async function installApp(){if(!instEvt)return;instEvt.prompt();await instEvt.userChoice;instEvt=null;loadHome()}
 setInterval(()=>{if(cur=='home')loadHome()},20000);

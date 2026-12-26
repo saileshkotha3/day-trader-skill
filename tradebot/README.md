@@ -627,3 +627,8 @@ Change times: /nightlock times 23:00 06:00. Only the guardian can switch it off 
 /phoneapp → copy the link → open it in Chrome on the phone (Tailscale ON) → tap 📲 Install (or ⋮ → Install app).
 The 369Krishna icon goes on the home screen and opens the app full screen (chart in trade hours, Home otherwise).
 Always live data; if the PC/Tailscale is off it says "not reachable". Files: static/ (icons, sw.js), /manifest.json.
+
+### 🔢👆 App PIN + fingerprint, 🔑 Kite login, 🔄 Update in the app
+⚙️ Settings in the app: Kite login (opens Zerodha sign-in), Update the bot, My day, App PIN (4 digits), Fingerprint lock
+(installed app in Chrome; set the PIN first as backup). Locks when the app opens or after 5 min away. 5 wrong PINs = wait
+5 min. Forgot the PIN: send /apppin off in the bot. Home also has 🔑 Kite login · 🔄 Update · 📒 My day buttons.
