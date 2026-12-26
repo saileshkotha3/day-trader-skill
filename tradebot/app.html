@@ -65,7 +65,7 @@ async function loadHome(){
  const tr=d.trades||[],open=tr.reduce((a,t)=>a+(t.net||0),0);
  const S=md.summary||{},C=md.counts||{};
  const tile=(ic,name,sub,go,n)=>`<div class="t" onclick="${go}">${n?`<span class="bd">${n}</span>`:''}<b>${ic} ${name}</b>${esc(sub||'')}</div>`;
- let h=`<div class="hd"><b>🏠 TradeBot</b><span class="${d.error?'bad':'ok'}">● ${d.error?'Kite not logged in':'Kite OK · '+(d.time||'')}</span></div>`;
+ let h=`<div class="hd"><b>🏠 369Krishna</b><span class="${d.error?'bad':'ok'}">● ${d.error?'Kite not logged in':'Kite OK · '+(d.time||'')}</span></div>`;
  h+=`<div class="card" onclick="show('chart')"><span class="m">NIFTY 50 ${marketOpen()?'· market open':'· market closed'}</span><div class="px">${spot?spot.toLocaleString('en-IN',{maximumFractionDigits:2}):'--'} ${chg!=null?`<span class="${chg>=0?'g':'r'}" style="font-size:14px">${chg>=0?'+':''}${chg.toFixed(1)} (${(100*chg/prev).toFixed(2)}%)</span>`:''}</div>
   <div style="font-size:13px;margin-top:3px">Today paper: <b class="${(day.total||0)>=0?'g':'r'}">${rs(day.total||0)}</b> · ${day.n||0} closed${tr.length?` · <b>${tr.length} open ${rs(open)}</b>`:''}</div></div>`;
  if(d.alert&&d.alert.text)h+=`<div class="card" onclick="show('chart')"><b>⭐ Last good alert ${esc(d.alert.time||'')}</b><div class="alert">${esc(d.alert.text).split('\n').slice(0,4).join('\n')}</div></div>`;
@@ -75,8 +75,14 @@ async function loadHome(){
   tile('📰','News',S.news,"show('mod','m/news')",C.news)+tile('💼','Block deals',S.deals,"show('mod','m/deals')",C.deals)+
   tile('📒','My day',`${(day.trades||[]).length} trades today`,"show('day')")+tile('🌍','Indices',S.indices,"show('mod','m/indices')")+'</div>';
  h+=`<div class="m" style="padding:10px 14px">During market hours (9:15-3:30) this app opens on the live chart. Paper trading only.</div>`;
+ if(instEvt)h=`<div class="card" style="background:#2962ff;color:#fff;border:0" onclick="installApp()"><b>📲 Install 369Krishna on this phone</b><div style="font-size:12px;margin-top:2px">Own icon on your home screen, opens full screen</div></div>`+h;
  $('home').innerHTML=h;
 }
 show(marketOpen()?'chart':'home');
+// 📲 phone app: register the service worker; offer "Install" on Home when Chrome allows it
+const inTG=!!(window.Telegram&&Telegram.WebApp&&Telegram.WebApp.platform&&Telegram.WebApp.platform!='unknown');
+if('serviceWorker' in navigator&&!inTG)navigator.serviceWorker.register('/sw.js',{scope:'/'}).catch(()=>{});
+let instEvt=null;window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();instEvt=e;if(cur=='home')loadHome()});
+async function installApp(){if(!instEvt)return;instEvt.prompt();await instEvt.userChoice;instEvt=null;loadHome()}
 setInterval(()=>{if(cur=='home')loadHome()},20000);
 </script></body></html>

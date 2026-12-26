@@ -333,6 +333,18 @@ class Web:
 
             def do_GET(self):
                 u = urlparse(self.path)
+                if u.path in ("/sw.js", "/icon-192.png", "/icon-512.png", "/icon-maskable.png"):   # 📲 phone app files (no data)
+                    with open(os.path.join(HERE, "static", u.path[1:]), "rb") as f:
+                        body = f.read()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/javascript" if u.path.endswith(".js") else "image/png")
+                    self.send_header("Content-Length", str(len(body)))
+                    if u.path == "/sw.js":
+                        self.send_header("Service-Worker-Allowed", "/")
+                        self.send_header("Cache-Control", "no-cache")
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
                 if parse_qs(u.query).get("k", [""])[0] != web.key:
                     self.send_response(403)
                     self.end_headers()
@@ -347,7 +359,20 @@ class Web:
                         self._ok(f.read(), "text/html; charset=utf-8")
                 elif u.path == "/app":   # one app: Home dashboard + live chart + Modules + My day (chart first in market hours)
                     with open(os.path.join(HERE, "app.html"), encoding="utf-8") as f:
-                        self._ok(f.read(), "text/html; charset=utf-8")
+                        self._ok(f.read().replace("<title>TradeBot</title>", (
+                            '<title>369Krishna</title><link rel="manifest" href="/manifest.json?k=%s">'
+                            '<meta name="theme-color" content="#131722"><link rel="apple-touch-icon" href="/icon-192.png">'
+                            '<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">'
+                        ) % web.key, 1), "text/html; charset=utf-8")
+                elif u.path == "/manifest.json":   # 📲 makes /app installable as a phone app (own icon, full screen)
+                    self._ok(json.dumps({
+                        "name": "369Krishna", "short_name": "369Krishna", "id": "/app",
+                        "start_url": "/app?k=" + web.key, "scope": "/", "display": "standalone",
+                        "background_color": "#1565c0", "theme_color": "#1565c0",
+                        "icons": [{"src": "/icon-192.png", "sizes": "192x192", "type": "image/png"},
+                                  {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png"},
+                                  {"src": "/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}]}),
+                        "application/manifest+json")
                 elif u.path == "/d":   # 📒 My day: one day's chart with your paper trades
                     with open(os.path.join(HERE, "day.html"), encoding="utf-8") as f:
                         self._ok(f.read(), "text/html; charset=utf-8")

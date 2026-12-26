@@ -622,3 +622,8 @@ Sell are always at the bottom right (right thumb). Paper only.
 23:00-06:00 the bot and the app are locked (alerts still come). Request unlock → a 6-digit OTP goes only to her Telegram
 (works once, 10 min; 3 wrong = blocked 1 h). After her OTP it stays unlocked until morning; next night it locks again.
 Change times: /nightlock times 23:00 06:00. Only the guardian can switch it off (/nightlock off from her phone).
+
+### 📲 369Krishna phone app
+/phoneapp → copy the link → open it in Chrome on the phone (Tailscale ON) → tap 📲 Install (or ⋮ → Install app).
+The 369Krishna icon goes on the home screen and opens the app full screen (chart in trade hours, Home otherwise).
+Always live data; if the PC/Tailscale is off it says "not reachable". Files: static/ (icons, sw.js), /manifest.json.

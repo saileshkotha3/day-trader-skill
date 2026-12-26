@@ -155,7 +155,7 @@ class Telegram:
                              ["Sell all", "\U0001f4b0"]],
                 "resize_keyboard": True, "is_persistent": True}
     COMMANDS = [  # Telegram's blue Menu button (max 100); order = most used first
-        ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("web", "REAL-TIME NIFTY chart (works away from home)"), ("weblog", "Web chart link problem? Shows the reason"), ("modules", "Your modules with unread counts (pinned)"), ("brief", "Morning brief now: market news, block deals, EARLY WATCH, your stocks' news"), ("news", "Check big news on your stocks now"), ("buyce", "FAST paper buy ATM CE, live P&L every sec"), ("buype", "FAST paper buy ATM PE, live P&L every sec"), ("sell", "FAST paper sell all open"), ("chart", "NIFTY 1m 5m 15m 30m chart (or /chart RELIANCE 5m 1d)"), ("kc", "Kite-style chart of any share, all periods: /kc RELIANCE"), ("frev", "Failed-breakout paper trades: results (/frev on|off)"), ("day", "My day: chart with all my paper trades"), ("viewers", "People you share lists with (private)"), ("applink", "App link (for an OPEN button in the chat list)"), ("nightlock", "Night lock 23:00-06:00, unlock with your guardian's OTP"), ("live", "LIVE NIFTY chart every 5 sec + paper Buy/Sell under it"), ("view", "View-only live chart group: /view on | off"), ("dip", "Dip-reversal CE signal: paper log and record"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
+        ("login", "Kite sign-in link (every morning)"), ("trade", "PAPER Buy CE / Buy PE / Sell buttons with live P&L"), ("web", "REAL-TIME NIFTY chart (works away from home)"), ("weblog", "Web chart link problem? Shows the reason"), ("modules", "Your modules with unread counts (pinned)"), ("brief", "Morning brief now: market news, block deals, EARLY WATCH, your stocks' news"), ("news", "Check big news on your stocks now"), ("buyce", "FAST paper buy ATM CE, live P&L every sec"), ("buype", "FAST paper buy ATM PE, live P&L every sec"), ("sell", "FAST paper sell all open"), ("chart", "NIFTY 1m 5m 15m 30m chart (or /chart RELIANCE 5m 1d)"), ("kc", "Kite-style chart of any share, all periods: /kc RELIANCE"), ("frev", "Failed-breakout paper trades: results (/frev on|off)"), ("day", "My day: chart with all my paper trades"), ("viewers", "People you share lists with (private)"), ("applink", "App link (for an OPEN button in the chat list)"), ("phoneapp", "Install the app on your phone (own icon)"), ("nightlock", "Night lock 23:00-06:00, unlock with your guardian's OTP"), ("live", "LIVE NIFTY chart every 5 sec + paper Buy/Sell under it"), ("view", "View-only live chart group: /view on | off"), ("dip", "Dip-reversal CE signal: paper log and record"), ("help", "All commands with details"), ("status", "Kite login + today's paper trades"),
         ("plan", "Buy / wait / don't buy: /plan RBLBANK (add a date or 'full')"), ("swing", "Stock swing scan now"),
         ("swingpaper", "Swing paper books (trail, run, big move)"), ("bigmove", "Big-move candidates (3-4 month holds)"),
         ("sectors", "Sector status: today / 1W / 1M / 3M"), ("movers", "Intraday movers now + levels"),
@@ -1132,6 +1132,16 @@ def handle(m, cfg, kite, tg, live):
             tg.send("\U0001f3e0 Your app link (stays the same every day; opens only on your own Tailscale devices):\n\n"
                     + lk.replace("/?k=", "/app?k=") + "\n\nTo get an OPEN button next to this bot in your chat list:\n"
                     "BotFather -> /mybots -> this bot -> Bot Settings -> Configure Mini App -> Enable Mini App -> paste the link.", chat)
+    elif cmd in ("/phoneapp", "/install"):   # 📲 install the app on the phone (PWA via Chrome)
+        webchart.WEB.start(cfg, kite, MAN, tg)
+        lk = webchart.WEB.link() or ""
+        if not lk.startswith("https://"):
+            tg.send("The phone app needs the Tailscale https link (Tailscale on the PC). Tap \U0001f4ca Web chart once, then /phoneapp again.", chat)
+        else:
+            tg.send("\U0001f4f2 Install the 369Krishna phone app (own icon, full screen):\n\n1. Long-press this link -> Copy:\n"
+                    + lk.replace("/?k=", "/app?k=") + "\n\n2. Open Chrome on the phone, paste it, open it (Tailscale must be ON).\n"
+                    "3. Tap the blue \U0001f4f2 Install card on Home - or Chrome menu \u22ee -> Install app / Add to Home screen.\n"
+                    "4. The 369Krishna icon appears on your home screen.\n\nDon't share this link: it opens your account (only on your own Tailscale devices anyway).", chat)
     elif cmd == "/nightlock":   # 🌙 owner: status, add guardian, times, switch ON (only the guardian can switch OFF)
         S = nightlock.load()
         if args[:1] == ["times"] and len(args) >= 3:
