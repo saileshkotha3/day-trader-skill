@@ -39,16 +39,18 @@ iframe{border:0;width:100%;height:100%;display:none;background:#fff}iframe.on{di
 #sp.calm .sp-sun,#sp.calm .sp-rays{opacity:0!important}
 #sp.out{animation:spOut .4s forwards}@keyframes spOut{to{opacity:0;transform:scale(1.04)}}
 </style></head><body>
-<div id="sp" onclick="spDone()"><div class="sp-rays"></div><div class="sp-sun"></div>
+<script>const spToday=new Date().toDateString(),spShown=localStorage.getItem('sp_day')===spToday;</script>
+<div id="sp" onclick="spDone()" style="display:none"><div class="sp-rays"></div><div class="sp-sun"></div>
 <svg class="sp-sym" viewBox="14 8 72 86"><g transform="translate(50,38) scale(.85)"><ellipse cx="0" cy="0" rx="16" ry="24" fill="#00897b"/><ellipse cx="0" cy="3" rx="11" ry="16" fill="#26c6da"/><ellipse cx="0" cy="6" rx="7" ry="9" fill="#1a237e"/><ellipse cx="0" cy="7" rx="3.5" ry="4.5" fill="#f9a825"/><line x1="0" y1="24" x2="0" y2="52" stroke="#00897b" stroke-width="2"/></g>
 <polyline class="sp-line" points="24,70 38,60 50,66 74,46" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
 <text class="sp-369" x="50" y="86" font-size="11" font-weight="900" fill="#ffd54f" text-anchor="middle" font-family="Arial">369</text></svg>
 <div class="sp-name">KRISHNA</div></div>
 <script>
-// divine opening sound (bowl, flute, bell). Plays in the installed app; off switch in Settings
-if(localStorage.getItem('snd')!=='off'){try{const a=new Audio('/open.mp3');a.volume=.8;a.play().catch(()=>{})}catch(e){}}
 let spGone=false;function spDone(){if(spGone)return;spGone=true;const e=document.getElementById('sp');e.classList.add('out');setTimeout(()=>e.remove(),400)}
+if(!spShown){document.getElementById('sp').style.display='';localStorage.setItem('sp_day',spToday);
+if(localStorage.getItem('snd')!=='off'){try{const a=new Audio('/open.mp3');a.volume=.8;a.play().catch(()=>{})}catch(e){}}
 setTimeout(()=>{const e=document.getElementById('sp');e&&e.classList.add('calm')},2000);setTimeout(spDone,2300);
+}else{document.getElementById('sp').remove();}
 </script>
 <div id="view">
  <div id="home"></div>
@@ -147,7 +149,7 @@ async function setPin(){const old=INFO.pin?prompt('Current PIN:'):'';if(INFO.pin
  if(n&&n!==prompt('Type the PIN again:'))return toast('PINs did not match');
  const r=await (await fetch('/pinset'+Q+'&pin='+encodeURIComponent(old||'')+'&new='+encodeURIComponent(n),{method:'POST'})).json();toast(r.ok?(n?'🔢 PIN set':'PIN removed'):r.msg);settings()}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)hiddenAt=Date.now();else if(hiddenAt&&Date.now()-hiddenAt>5*60e3)needLock()});
-info().then(()=>{if(!sessionStorage.getItem('ok')){$('lock').style.display=(INFO.pin||bioReady())?'flex':'none';setTimeout(needLock,2350)}});  // lock shows under the opening; fingerprint asks after it
+info().then(()=>{if(!sessionStorage.getItem('ok')){$('lock').style.display=(INFO.pin||bioReady())?'flex':'none';setTimeout(needLock,spShown?100:2350)}});  // lock shows under the opening; fingerprint asks after it
 async function settings(){await info();cur='set';document.querySelectorAll('#tabs button').forEach(b=>b.className=b.dataset.t=='set'?'on':'');
  for(const k of ['chart','mod','day'])$('f_'+k).className='';$('home').className='on';$('bar').className='';
  const row=(ic,t,sub,fn)=>`<div class="card" onclick="${fn}" style="display:flex;gap:12px;align-items:center"><div style="font-size:24px">${ic}</div><div><b>${t}</b><div class="m">${sub}</div></div></div>`;
