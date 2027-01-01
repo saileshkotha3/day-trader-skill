@@ -167,19 +167,21 @@ function srUpdate(force){const el=document.getElementById('srinfo');if(!window.S
  if(!SRON){if(srDrawn)srClear();return}
  const spot=lastSpot;if(!spot)return;
  if(!force&&Date.now()-srT<30000&&srDrawn)return;srT=Date.now();srDrawn=true;
- const S=SR.srLevels(agg(5),{each:3,price:spot});
+ const vS=view?SR.srLevels(agg(view),{each:3,price:spot}):SR.srLevels(agg(5),{each:3,price:spot});
  C.forEach(o=>{(o.srl||[]).forEach(l=>o.cs.removePriceLine(l));o.srl=[];
+  const S=SR.srLevels(agg(o.m),{each:3,price:spot});
   S.res.forEach((l,k)=>o.srl.push(o.cs.createPriceLine({price:l.p,color:'#e53935',lineWidth:k?1:2,lineStyle:k?2:0,axisLabelVisible:true,title:'R'+(k+1)})));
   S.sup.forEach((l,k)=>o.srl.push(o.cs.createPriceLine({price:l.p,color:'#00897b',lineWidth:k?1:2,lineStyle:k?2:0,axisLabelVisible:true,title:'S'+(k+1)})))});
- const R=S.res[0],Su=S.sup[0],pt=x=>(x>=0?'+':'')+x.toFixed(0),tr=lastTrades,side=tr.length?tr[0].side:null;
+ const R=vS.res[0],Su=vS.sup[0],pt=x=>(x>=0?'+':'')+x.toFixed(0),tr=lastTrades,side=tr.length?tr[0].side:null;
+ const tf=view||5;
  el.style.display='block';
- el.innerHTML=`<span class="r">R ${R?R.p.toFixed(0)+' ('+pt(R.p-spot)+')':'–'}</span> · <span class="g">S ${Su?Su.p.toFixed(0)+' ('+pt(Su.p-spot)+')':'–'}</span> <span style="color:#787b86">· 5m swing levels</span>`
-  +((side=='CE'&&R&&R.p-spot<0.5*(S.atr||10))||(side=='PE'&&Su&&spot-Su.p<0.5*(S.atr||10))?' <b style="color:#e65100">⚠️ right at '+(side=='CE'?'resistance':'support')+'</b>':'');place()}
+ el.innerHTML=`<span class="r">R ${R?R.p.toFixed(0)+' ('+pt(R.p-spot)+')':'–'}</span> · <span class="g">S ${Su?Su.p.toFixed(0)+' ('+pt(Su.p-spot)+')':'–'}</span> <span style="color:#787b86">· ${tf}m swing levels</span>`
+  +((side=='CE'&&R&&R.p-spot<0.5*(vS.atr||10))||(side=='PE'&&Su&&spot-Su.p<0.5*(vS.atr||10))?' <b style="color:#e65100">⚠️ right at '+(side=='CE'?'resistance':'support')+'</b>':'');place()}
 function srTrade(tr,spot){lastTrades=tr;lastSpot=spot;srUpdate()}
 function onTick(d){head(d);if(!d.spot)return;lastSpot=d.spot;const t=d.t,s=t%86400;if(s<OFF||s>=CLOSE)return;const m=t-t%60,l=base[base.length-1];
  if(l&&l[0]==m){l[2]=Math.max(l[2],d.spot);l[3]=Math.min(l[3],d.spot);l[4]=d.spot}else{base.push([m,d.spot,d.spot,d.spot,d.spot]);srUpdate()}
  C.forEach(o=>o.draw(false))}
-document.querySelectorAll('#tf button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#tf button').forEach(x=>x.classList.remove('on'));b.classList.add('on');view=+b.dataset.m;layout()});
+document.querySelectorAll('#tf button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#tf button').forEach(x=>x.classList.remove('on'));b.classList.add('on');view=+b.dataset.m;layout();srUpdate(true)});
 document.querySelectorAll('.cell').forEach(c=>c.ondblclick=()=>document.querySelector(`#tf button[data-m="${view?0:c.dataset.m}"]`).click());
 async function load(keep){const r=await fetch('data?k='+K);const d=await r.json();if(d.error){document.getElementById('err').textContent=d.error;return}
  document.getElementById('err').textContent='';base=d.candles;cpr=d.cpr;C.forEach(o=>{o.cpr();o.draw(true,keep)});head(d)}
