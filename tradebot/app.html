@@ -125,17 +125,21 @@ async function kiteLogin(){await info();if(!INFO.kite_url)return toast('Kite log
 async function updateBot(){if(!confirm('Update the bot from GitHub now? It restarts in about a minute.'))return;const r=await (await fetch('/appcmd'+Q+'&c=update',{method:'POST'})).json();toast(r.msg)}
 const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,'');
 const unb64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
-const canBio=()=>!inTG&&window.PublicKeyCredential&&navigator.credentials;
-async function bioOn(){if(!INFO.pin)return toast('Set the PIN first - it is the backup when the finger does not work');if(!canBio())return toast('Fingerprint works in the installed 369Krishna app (Chrome), not inside Telegram');
+const canBio=()=>!inTG&&(window.AndroidBio?AndroidBio.isAvailable():(window.PublicKeyCredential&&navigator.credentials));
+async function bioOn(){if(!INFO.pin)return toast('Set the PIN first - it is the backup when the finger does not work');if(!canBio())return toast('Fingerprint works in the installed 369Krishna app, not inside Telegram');
+ if(window.AndroidBio){AndroidBio.setEnabled(true);await fetch('/bio'+Q+'&id=android',{method:'POST'});toast('👆 Fingerprint lock ON');settings();return}
  try{const c=await navigator.credentials.create({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),rp:{name:'369Krishna',id:location.hostname},
   user:{id:crypto.getRandomValues(new Uint8Array(16)),name:'owner',displayName:'369Krishna owner'},pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],
   authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required',residentKey:'discouraged'},timeout:60000}});
   await fetch('/bio'+Q+'&id='+b64(c.rawId),{method:'POST'});toast('👆 Fingerprint lock ON');settings()}catch(e){toast('Fingerprint not set: '+e.name)}}
-async function bioOff(){if(!confirm('Switch off the fingerprint lock?'))return;if(!(await bioCheck()))return;await fetch('/bio'+Q+'&id=',{method:'POST'});toast('Fingerprint lock OFF');settings()}
-async function bioCheck(){try{await navigator.credentials.get({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),rpId:location.hostname,
+async function bioOff(){if(!confirm('Switch off the fingerprint lock?'))return;
+ if(window.AndroidBio){AndroidBio.setEnabled(false);await fetch('/bio'+Q+'&id=',{method:'POST'});toast('Fingerprint lock OFF');settings();return}
+ if(!(await bioCheck()))return;await fetch('/bio'+Q+'&id=',{method:'POST'});toast('Fingerprint lock OFF');settings()}
+async function bioCheck(){if(window.AndroidBio)return true;
+ try{await navigator.credentials.get({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),rpId:location.hostname,
   allowCredentials:[{type:'public-key',id:unb64(INFO.bio.id),transports:['internal']}],userVerification:'required',timeout:60000}});return true}catch(e){toast('Not unlocked');return false}}
 function unlocked(){$('lock').style.display='none';sessionStorage.setItem('ok','1');pinBuf=''}
-async function bioUnlock(){if(await bioCheck())unlocked()}
+async function bioUnlock(){if(window.AndroidBio){AndroidBio.authenticate();return}if(await bioCheck())unlocked()}
 let hiddenAt=0,pinBuf='';
 const bioReady=()=>INFO.bio&&INFO.bio.on&&canBio();
 function needLock(){if(!INFO.pin&&!bioReady())return;pinBuf='';drawDots();$('lmsg').textContent='';$('lock').style.display='flex';
